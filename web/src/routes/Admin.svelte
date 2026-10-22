@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { admin, type AdminUser, type Org } from '../lib/api';
   import { session } from '../lib/session.svelte';
+  import { confirmAction } from '../lib/ui/feedback.svelte';
 
   let orgs = $state<Org[]>([]);
   let users = $state<AdminUser[]>([]);
@@ -61,8 +62,14 @@
     });
   }
 
-  function removeDomain(org: Org, domain: string) {
-    if (!confirm(`Remove ${domain} from ${org.name}? Users on ${domain} will leave the org and lose its org-wide access.`)) return;
+  async function removeDomain(org: Org, domain: string) {
+    const ok = await confirmAction({
+      title: `Remove ${domain}?`,
+      message: `People on ${domain} will leave ${org.name} and lose its org-wide access.`,
+      confirmLabel: 'Remove domain',
+      danger: true,
+    });
+    if (!ok) return;
     run(async () => replaceOrg(await admin.removeDomain(org.id, domain)));
   }
 
@@ -76,9 +83,14 @@
     });
   }
 
-  function toggleAdmin(u: AdminUser) {
-    const verb = u.is_admin ? 'Revoke admin from' : 'Make admin:';
-    if (!confirm(`${verb} ${u.email}?`)) return;
+  async function toggleAdmin(u: AdminUser) {
+    const ok = await confirmAction({
+      title: u.is_admin ? `Revoke admin from ${u.display_name}?` : `Make ${u.display_name} an admin?`,
+      message: u.is_admin ? `${u.email} will no longer manage organizations.` : `${u.email} will be able to manage organizations and admins. Admins get no access to anyone's procedures.`,
+      confirmLabel: u.is_admin ? 'Revoke admin' : 'Make admin',
+      danger: u.is_admin,
+    });
+    if (!ok) return;
     run(async () => {
       const updated = await admin.setAdmin(u.id, !u.is_admin);
       users = users.map((x) => (x.id === u.id ? updated : x));

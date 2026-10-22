@@ -2,6 +2,7 @@
   import { sharing, type Kind, type NewShare, type ShareEntry, type Shares } from '../api';
   import { session } from '../session.svelte';
   import Dialog from './Dialog.svelte';
+  import { confirmAction } from '../ui/feedback.svelte';
 
   let { open = $bindable(false), kind, id, name, onchange }: { open: boolean; kind: Kind; id: string; name: string; onchange?: () => void } =
     $props();
@@ -57,8 +58,8 @@
     return add({ kind: 'email', email: target, role: next });
   }
 
-  function remove(g: ShareEntry) {
-    if (!confirm(`Remove ${g.label}'s access?`)) return;
+  async function remove(g: ShareEntry) {
+    if (!(await confirmAction({ title: `Remove ${g.label}?`, message: `They will lose access to "${name}" right away.`, confirmLabel: 'Remove access', danger: true }))) return;
     run(() => sharing.remove(kind, id, g.id));
   }
 
@@ -72,11 +73,17 @@
     else if (everyoneGrant) run(() => sharing.remove(kind, id, everyoneGrant.id));
   }
 
-  function transfer(e: SubmitEvent) {
+  async function transfer(e: SubmitEvent) {
     e.preventDefault();
     const target = newOwner.trim();
     if (!target) return;
-    if (!confirm(`Make ${target} the owner of "${name}"? You'll keep editor access, but only they can transfer it again.`)) return;
+    const ok = await confirmAction({
+      title: 'Transfer ownership?',
+      message: `${target} will own "${name}". You'll keep editor access, but only they can transfer it again.`,
+      confirmLabel: 'Transfer',
+      danger: true,
+    });
+    if (!ok) return;
     run(async () => {
       const result = await sharing.transfer(kind, id, target);
       newOwner = '';

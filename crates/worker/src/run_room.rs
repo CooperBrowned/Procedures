@@ -1,0 +1,558 @@
+//! One Durable Object per run (§8, §9, §10.4). Owns the append-only, hash-chained event log
+//! (RT-01, HIST-02/03) in its SQLite storage, validates every event with
+//! `procedures_core::run::ingest`, pushes derived state to everyone watching (RUN-09), and runs
+//! the text-verification leases (RT-04). The D1 `runs` row is a list index kept in step here.
+//!
+//! WebSocket messages are JSON text. Client → server: `submit`, `lease`, `release`, `typing`,
+//! `ping`. Server → client: `hello`, `state`, `ack`, `leases`, `typing`, `error`.
+
+use crate::db::{audit, d1, first, n, opt, s, stmt, User, USER_COLUMNS};
+use procedures_core::access::Role;
+use procedures_core::event::{verify_chain, Event, EventBody, EventDraft, EventStatus};
+use procedures_core::revision::RevisionContent;
+use procedures_core::run::{derive, ingest, Decision, IngestContext, Issue, Progress, Remaining, RunState};
+use serde::{Deserialize, Serialize};
+use std::cell::RefCell;
+use worker::*;
+
+/// RT-04 [ASSUMED]: a text lease lapses 30 s after the holder's last heartbeat.
+const LEASE_MS: u64 = 30_000;
+/// SHR-08: re-check a connected user's access at least this often.
+const ROLE_RECHECK_MS: u64 = 60_000;
+/// SEC-02: events per submission.
+const MAX_BATCH: usize = 500;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Session {
+    key: String,
+    user_id: String,
+    name: String,
+    role: Option<Role>,
+    role_checked_ms: u64,
+    /// SYNC-06: device wall clock reported when it connected.
+    connect_wall_ms: Option<u64>,
+    lease: Option<Lease>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Lease {
+    verification_id: String,
+    expires_ms: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+enum ClientMsg {
+    Submit { events: Vec<EventDraft> },
+    Lease { verification_id: String },
+    Release { verification_id: String },
+    Typing { verification_id: String, text: String },
+    Ping,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+struct Meta {
+    run_id: String,
+    procedure_id: String,
+    revision_id: String,
+    content_hash: String,
+}
+
+struct Loaded {
+    meta: Meta,
+    content: RevisionContent,
+    events: Vec<Event>,
+}
+
+#[derive(Serialize)]
+pub struct EventResult {
+    id: String,
+    /// accepted | rejected | duplicate | invalid
+    status: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reason: Option<String>,
+}
+
+/// What clients render: the frozen revision plus everything derived from the log.
+#[derive(Serialize)]
+struct StatePayload<'a> {
+    run_id: &'a str,
+    procedure_id: &'a str,
+    revision_id: &'a str,
+    content_hash: &'a str,
+    content: &'a RevisionContent,
+    state: &'a RunState,
+    progress: Progress,
+    issues: Vec<Issue>,
+    remaining: Vec<Remaining>,
+    event_count: usize,
+    head_hash: String,
+}
+
+#[durable_object]
+pub struct RunRoom {
+    state: State,
+    env: Env,
+    loaded: RefCell<Option<Loaded>>,
+}
+
+fn json_response<T: Serialize>(v: &T, status: u16) -> Result<Response> {
+    Ok(Response::from_json(v)?.with_status(status))
+}
+
+fn api_err(e: crate::http::ApiError) -> Error {
+    Error::RustError(e.message)
+}
+
+fn header(req: &Request, name: &str) -> String {
+    req.headers().get(name).ok().flatten().unwrap_or_default()
+}
+
+impl RunRoom {
+    fn sql(&self) -> SqlStorage {
+        self.state.storage().sql()
+    }
+
+    fn init_schema(&self) -> Result<()> {
+        let sql = self.sql();
+        sql.exec("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)", None)?;
+        sql.exec("CREATE TABLE IF NOT EXISTS events (seq INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, json TEXT NOT NULL)", None)?;
+        Ok(())
+    }
+
+    fn load(&self) -> Result<bool> {
+        if self.loaded.borrow().is_some() {
+            return Ok(true);
+        }
+        self.init_schema()?;
+        #[derive(Deserialize)]
+        struct Row {
+            key: String,
+            value: String,
+        }
+        let rows: Vec<Row> = self.sql().exec("SELECT key, value FROM meta", None)?.to_array()?;
+        let get = |k: &str| rows.iter().find(|r| r.key == k).map(|r| r.value.clone());
+        let (Some(meta), Some(content)) = (get("meta"), get("content")) else { return Ok(false) };
+        #[derive(Deserialize)]
+        struct E {
+            json: String,
+        }
+        let events: Vec<E> = self.sql().exec("SELECT json FROM events ORDER BY seq", None)?.to_array()?;
+        let events = events.into_iter().map(|e| serde_json::from_str(&e.json)).collect::<serde_json::Result<Vec<Event>>>()?;
+        *self.loaded.borrow_mut() = Some(Loaded { meta: serde_json::from_str(&meta)?, content: serde_json::from_str(&content)?, events });
+        Ok(true)
+    }
+
+    fn payload_json(&self) -> Result<String> {
+        let guard = self.loaded.borrow();
+        let l = guard.as_ref().ok_or_else(|| Error::RustError("run not created".into()))?;
+        let state = derive(&l.content, &l.events);
+        let payload = StatePayload {
+            run_id: &l.meta.run_id,
+            procedure_id: &l.meta.procedure_id,
+            revision_id: &l.meta.revision_id,
+            content_hash: &l.meta.content_hash,
+            content: &l.content,
+            progress: state.progress(),
+            issues: state.issues(&l.content),
+            remaining: state.remaining(&l.content),
+            event_count: l.events.len(),
+            head_hash: l.events.last().map(|e| e.hash.clone()).unwrap_or_default(),
+            state: &state,
+        };
+        Ok(serde_json::to_string(&serde_json::json!({ "type": "state", "run": payload }))?)
+    }
+
+    fn sessions(&self) -> Vec<(WebSocket, Session)> {
+        self.state
+            .get_websockets()
+            .into_iter()
+            .filter_map(|ws| ws.deserialize_attachment::<Session>().ok().flatten().map(|s| (ws, s)))
+            .collect()
+    }
+
+    fn broadcast(&self, msg: &str) {
+        for (ws, _) in self.sessions() {
+            let _ = ws.send_with_str(msg);
+        }
+    }
+
+    fn leases_json(&self, now: u64) -> String {
+        let leases: Vec<_> = self
+            .sessions()
+            .into_iter()
+            .filter_map(|(_, s)| {
+                let l = s.lease?;
+                (l.expires_ms > now).then(|| serde_json::json!({ "verification_id": l.verification_id, "user_id": s.user_id, "name": s.name, "key": s.key, "expires_ms": l.expires_ms }))
+            })
+            .collect();
+        serde_json::json!({ "type": "leases", "leases": leases }).to_string()
+    }
+
+    /// Ingest a batch as `actor` and persist what's accepted or rejected. Returns per-event
+    /// results; the caller broadcasts state when anything was appended.
+    async fn submit(
+        &self,
+        drafts: Vec<EventDraft>,
+        actor: &str,
+        role: Option<Role>,
+        connect_wall_ms: Option<u64>,
+        revision_inactive: bool,
+    ) -> Result<(Vec<EventResult>, bool)> {
+        if drafts.len() > MAX_BATCH {
+            return Err(Error::RustError(format!("at most {MAX_BATCH} events per submission")));
+        }
+        let db = d1(&self.env).map_err(api_err)?;
+        let now = Date::now().as_millis();
+        let mut results = Vec::with_capacity(drafts.len());
+        let mut appended: Vec<Event> = Vec::new();
+        for draft in drafts {
+            let draft_id = draft.id.clone();
+            // SYNC-02: a retransmitted event is acknowledged, never stored twice.
+            if self.loaded.borrow().as_ref().is_some_and(|l| l.events.iter().any(|e| e.id == draft_id)) {
+                results.push(EventResult { id: draft_id, status: "duplicate", reason: None });
+                continue;
+            }
+            // RUN-04: assignees must be verified users in the assigner's org.
+            if let EventBody::RunAssigned { user_id } = &draft.body {
+                if !same_org(&db, actor, user_id).await? {
+                    let reason = "assignee must be in your organization".to_string();
+                    results.push(EventResult { id: draft_id, status: "rejected", reason: Some(reason.clone()) });
+                    appended.push(self.append(draft, actor, now, EventStatus::Rejected(reason), vec![])?);
+                    continue;
+                }
+            }
+            let decision = {
+                let guard = self.loaded.borrow();
+                let l = guard.as_ref().ok_or_else(|| Error::RustError("run not created".into()))?;
+                let ctx = IngestContext {
+                    role,
+                    run_id: &l.meta.run_id,
+                    revision_id: &l.meta.revision_id,
+                    content_hash: &l.meta.content_hash,
+                    revision_inactive,
+                    server_ms: now,
+                    device_connect_wall_ms: connect_wall_ms,
+                };
+                ingest(&l.content, &l.events, draft, &ctx)
+            };
+            match decision {
+                Decision::Duplicate => results.push(EventResult { id: draft_id, status: "duplicate", reason: None }),
+                Decision::Invalid(reason) => results.push(EventResult { id: draft_id, status: "invalid", reason: Some(reason) }),
+                Decision::Accept { draft, labels } => {
+                    results.push(EventResult { id: draft.id.clone(), status: "accepted", reason: None });
+                    appended.push(self.append(draft, actor, now, EventStatus::Accepted, labels)?);
+                }
+                Decision::Reject { draft, reason } => {
+                    results.push(EventResult { id: draft.id.clone(), status: "rejected", reason: Some(reason.clone()) });
+                    appended.push(self.append(draft, actor, now, EventStatus::Rejected(reason), vec![])?);
+                }
+            }
+        }
+        let changed = !appended.is_empty();
+        if changed {
+            self.sync_index(&db, &appended, actor, now).await?;
+        }
+        Ok((results, changed))
+    }
+
+    fn append(
+        &self,
+        draft: EventDraft,
+        actor: &str,
+        now: u64,
+        status: EventStatus,
+        labels: Vec<procedures_core::event::Label>,
+    ) -> Result<Event> {
+        let mut guard = self.loaded.borrow_mut();
+        let l = guard.as_mut().ok_or_else(|| Error::RustError("run not created".into()))?;
+        let event = Event::seal(draft, l.events.last(), actor.to_string(), now, status, labels);
+        self.sql().exec(
+            "INSERT INTO events (seq, id, json) VALUES (?, ?, ?)",
+            vec![(event.seq as i64).into(), event.id.as_str().into(), serde_json::to_string(&event)?.into()],
+        )?;
+        l.events.push(event.clone());
+        Ok(event)
+    }
+
+    /// Keep the D1 list row (RUN-08) and audit log (AUD-01) in step with the log.
+    async fn sync_index(&self, db: &D1Database, appended: &[Event], actor: &str, now: u64) -> Result<()> {
+        let (meta, state, issues, progress, completed_ms) = {
+            let guard = self.loaded.borrow();
+            let l = guard.as_ref().expect("loaded");
+            let st = derive(&l.content, &l.events);
+            let completed_ms = st.completion.as_ref().and_then(|c| l.events.iter().find(|e| e.id == c.event_id)).map(|e| e.received_ms);
+            (l.meta.clone(), st.clone(), st.issues(&l.content).len(), st.progress(), completed_ms)
+        };
+        let mut batch = vec![stmt(
+            db,
+            "UPDATE runs SET name = ?2, state = ?3, inactive = ?4, deadline_ms = ?5, deadline_tz = ?6, completed_by = ?7, completed_ms = ?8,
+               progress_total = ?9, progress_completed = ?10, progress_skipped = ?11, issue_count = ?12, updated_ms = ?13 WHERE id = ?1",
+            &[
+                s(&meta.run_id),
+                s(&state.name),
+                s(if state.is_completed() { "completed" } else { "open" }),
+                n(state.inactive as u64),
+                state.deadline.as_ref().map_or(wasm_bindgen::JsValue::NULL, |d| wasm_bindgen::JsValue::from_f64(d.utc_ms as f64)),
+                opt(state.deadline.as_ref().map(|d| d.tz.as_str())),
+                opt(state.completion.as_ref().map(|c| c.by.as_str())),
+                completed_ms.map_or(wasm_bindgen::JsValue::NULL, n),
+                n(progress.total as u64),
+                n(progress.completed as u64),
+                n(progress.skipped as u64),
+                n(issues as u64),
+                n(now),
+            ],
+        )
+        .map_err(api_err)?];
+        batch.push(stmt(db, "DELETE FROM run_assignees WHERE run_id = ?1", &[s(&meta.run_id)]).map_err(api_err)?);
+        for a in &state.assignees {
+            batch.push(
+                stmt(
+                    db,
+                    "INSERT OR IGNORE INTO run_assignees (run_id, user_id) SELECT ?1, ?2 WHERE EXISTS (SELECT 1 FROM users WHERE id = ?2)",
+                    &[s(&meta.run_id), s(a)],
+                )
+                .map_err(api_err)?,
+            );
+        }
+        for e in appended {
+            let action = match (&e.status, &e.body) {
+                (EventStatus::Rejected(_), _) => Some("sync.rejected"),
+                (_, EventBody::RunCreated { .. }) => Some("run.created"),
+                (_, EventBody::RunCompleted {}) => Some("run.completed"),
+                (_, EventBody::RunInactiveSet { .. }) => Some("run.inactive_set"),
+                (_, EventBody::RunAssigned { .. }) => Some("run.assigned"),
+                (_, EventBody::RunUnassigned { .. }) => Some("run.unassigned"),
+                _ => None,
+            };
+            if let Some(action) = action {
+                let details = match &e.status {
+                    EventStatus::Rejected(reason) => serde_json::json!({ "event_id": e.id, "type": e.body.type_name(), "reason": reason }),
+                    _ => serde_json::json!({ "event_id": e.id }),
+                };
+                batch.push(audit(db, now, Some(actor), action, "run", &meta.run_id, Some(&meta.procedure_id), details).map_err(api_err)?);
+            }
+        }
+        db.batch(batch).await?;
+        Ok(())
+    }
+
+    /// SHR-08: re-resolve a long-lived connection's role so revoked users are refused.
+    async fn current_role(&self, ws: &WebSocket, session: &mut Session) -> Result<Option<Role>> {
+        let now = Date::now().as_millis();
+        if now.saturating_sub(session.role_checked_ms) < ROLE_RECHECK_MS {
+            return Ok(session.role);
+        }
+        let db = d1(&self.env).map_err(api_err)?;
+        let procedure_id = self.loaded.borrow().as_ref().map(|l| l.meta.procedure_id.clone()).unwrap_or_default();
+        let user: Option<User> = first(
+            &db,
+            &format!("SELECT {USER_COLUMNS} FROM users u LEFT JOIN orgs o ON o.id = u.org_id WHERE u.id = ?1"),
+            &[s(&session.user_id)],
+        )
+        .await
+        .map_err(api_err)?;
+        session.role = match user {
+            Some(u) => crate::acl::resolve(&db, &u, crate::acl::Kind::Procedure, &procedure_id).await.map_err(api_err)?.map(|a| a.role),
+            None => None,
+        };
+        session.role_checked_ms = now;
+        ws.serialize_attachment(&*session)?;
+        Ok(session.role)
+    }
+}
+
+async fn same_org(db: &D1Database, a: &str, b: &str) -> Result<bool> {
+    #[derive(Deserialize)]
+    struct C {
+        c: f64,
+    }
+    let row: Option<C> = first(
+        db,
+        "SELECT COUNT(*) AS c FROM users x JOIN users y ON x.org_id = y.org_id WHERE x.id = ?1 AND y.id = ?2 AND x.org_id IS NOT NULL",
+        &[s(a), s(b)],
+    )
+    .await
+    .map_err(api_err)?;
+    Ok(row.is_some_and(|r| r.c > 0.0))
+}
+
+#[derive(Deserialize)]
+struct CreateBody {
+    meta: Meta,
+    content: RevisionContent,
+    revision_inactive: bool,
+    event: EventDraft,
+}
+
+#[derive(Deserialize)]
+struct SubmitBody {
+    events: Vec<EventDraft>,
+    connect_wall_ms: Option<u64>,
+}
+
+impl DurableObject for RunRoom {
+    fn new(state: State, env: Env) -> Self {
+        Self { state, env, loaded: RefCell::new(None) }
+    }
+
+    async fn fetch(&self, mut req: Request) -> Result<Response> {
+        let exists = self.load()?;
+        let actor = header(&req, "X-Session-User");
+        let role = Role::parse(&header(&req, "X-Session-Role"));
+        let path = req.path();
+        match (req.method(), path.as_str()) {
+            (Method::Post, "/create") => {
+                let body: CreateBody = req.json().await?;
+                if !exists {
+                    self.init_schema()?;
+                    let sql = self.sql();
+                    sql.exec("INSERT INTO meta (key, value) VALUES ('meta', ?)", vec![serde_json::to_string(&body.meta)?.into()])?;
+                    sql.exec("INSERT INTO meta (key, value) VALUES ('content', ?)", vec![serde_json::to_string(&body.content)?.into()])?;
+                    *self.loaded.borrow_mut() = Some(Loaded { meta: body.meta, content: body.content, events: Vec::new() });
+                }
+                let (results, changed) = self.submit(vec![body.event], &actor, role, None, body.revision_inactive).await?;
+                if changed {
+                    self.broadcast(&self.payload_json()?);
+                }
+                json_response(&serde_json::json!({ "results": results }), 200)
+            }
+            _ if !exists => json_response(&serde_json::json!({ "error": "no_access" }), 403),
+            (Method::Get, "/state") => {
+                let headers = Headers::new();
+                headers.set("Content-Type", "application/json")?;
+                Ok(Response::ok(self.payload_json()?)?.with_headers(headers))
+            }
+            (Method::Get, "/events") => {
+                let guard = self.loaded.borrow();
+                let l = guard.as_ref().expect("loaded");
+                let state = derive(&l.content, &l.events);
+                // HIST-03: verify the whole chain on every history read.
+                let verified = verify_chain(&l.events);
+                json_response(
+                    &serde_json::json!({
+                        "events": l.events,
+                        "labels": state.labels,
+                        "chain": match verified { Ok(head) => serde_json::json!({ "ok": true, "head": head }), Err(seq) => serde_json::json!({ "ok": false, "broken_at": seq }) },
+                    }),
+                    200,
+                )
+            }
+            (Method::Post, "/events") => {
+                let body: SubmitBody = req.json().await?;
+                let (results, changed) = self.submit(body.events, &actor, role, body.connect_wall_ms, false).await?;
+                if changed {
+                    self.broadcast(&self.payload_json()?);
+                }
+                json_response(&serde_json::json!({ "results": results }), 200)
+            }
+            (Method::Get, "/ws") => {
+                let session = Session {
+                    key: header(&req, "X-Session-Key"),
+                    user_id: actor,
+                    name: header(&req, "X-Session-Name"),
+                    role,
+                    role_checked_ms: Date::now().as_millis(),
+                    connect_wall_ms: header(&req, "X-Device-Wall-Ms").parse().ok(),
+                    lease: None,
+                };
+                let pair = WebSocketPair::new()?;
+                self.state.accept_web_socket(&pair.server);
+                pair.server.serialize_attachment(&session)?;
+                pair.server.send_with_str(serde_json::json!({ "type": "hello", "key": session.key, "role": session.role }).to_string())?;
+                pair.server.send_with_str(self.payload_json()?)?;
+                pair.server.send_with_str(self.leases_json(Date::now().as_millis()))?;
+                Response::from_websocket(pair.client)
+            }
+            _ => json_response(&serde_json::json!({ "error": "not found" }), 404),
+        }
+    }
+
+    async fn websocket_message(&self, ws: WebSocket, message: WebSocketIncomingMessage) -> Result<()> {
+        if !self.load()? {
+            return Ok(());
+        }
+        let Some(mut session) = ws.deserialize_attachment::<Session>()? else { return Ok(()) };
+        let WebSocketIncomingMessage::String(text) = message else { return Ok(()) };
+        // SEC-02: bounded message size before parsing.
+        if text.len() > crate::http::MAX_JSON_BODY {
+            return ws.send_with_str(r#"{"type":"error","message":"message too large"}"#);
+        }
+        let msg: ClientMsg = match serde_json::from_str(&text) {
+            Ok(m) => m,
+            Err(e) => return ws.send_with_str(serde_json::json!({ "type": "error", "message": format!("bad message: {e}") }).to_string()),
+        };
+        let now = Date::now().as_millis();
+        match msg {
+            ClientMsg::Submit { events } => {
+                let role = self.current_role(&ws, &mut session).await?;
+                match self.submit(events, &session.user_id, role, session.connect_wall_ms, false).await {
+                    Ok((results, changed)) => {
+                        ws.send_with_str(serde_json::json!({ "type": "ack", "results": results }).to_string())?;
+                        if changed {
+                            self.broadcast(&self.payload_json()?);
+                        }
+                    }
+                    Err(e) => ws.send_with_str(serde_json::json!({ "type": "error", "message": e.to_string() }).to_string())?,
+                }
+            }
+            ClientMsg::Lease { verification_id } => {
+                if session.role.is_none_or(|r| !r.can_edit()) {
+                    return Ok(());
+                }
+                let held_by_other = self.sessions().into_iter().any(|(_, s)| {
+                    s.key != session.key && s.lease.as_ref().is_some_and(|l| l.verification_id == verification_id && l.expires_ms > now)
+                });
+                if held_by_other {
+                    ws.send_with_str(serde_json::json!({ "type": "lease_denied", "verification_id": verification_id }).to_string())?;
+                } else {
+                    session.lease = Some(Lease { verification_id, expires_ms: now + LEASE_MS });
+                    ws.serialize_attachment(&session)?;
+                    self.broadcast(&self.leases_json(now));
+                }
+            }
+            ClientMsg::Release { verification_id } => {
+                if session.lease.as_ref().is_some_and(|l| l.verification_id == verification_id) {
+                    session.lease = None;
+                    ws.serialize_attachment(&session)?;
+                    self.broadcast(&self.leases_json(now));
+                }
+            }
+            ClientMsg::Typing { verification_id, text } => {
+                // RT-04/05: live keystrokes go to others but are never stored.
+                let holds = session.lease.as_ref().is_some_and(|l| l.verification_id == verification_id && l.expires_ms > now);
+                if holds && text.chars().count() <= 10_000 {
+                    let msg = serde_json::json!({ "type": "typing", "verification_id": verification_id, "text": text, "name": session.name, "key": session.key }).to_string();
+                    for (other, s) in self.sessions() {
+                        if s.key != session.key {
+                            let _ = other.send_with_str(&msg);
+                        }
+                    }
+                }
+            }
+            ClientMsg::Ping => ws.send_with_str(r#"{"type":"pong"}"#)?,
+        }
+        Ok(())
+    }
+
+    async fn websocket_close(&self, ws: WebSocket, _code: usize, _reason: String, _was_clean: bool) -> Result<()> {
+        self.on_close(ws)
+    }
+
+    async fn websocket_error(&self, ws: WebSocket, _error: Error) -> Result<()> {
+        self.on_close(ws)
+    }
+}
+
+impl RunRoom {
+    fn on_close(&self, ws: WebSocket) -> Result<()> {
+        let had_lease = ws.deserialize_attachment::<Session>().ok().flatten().is_some_and(|s| s.lease.is_some());
+        let _ = ws.serialize_attachment(serde_json::Value::Null);
+        let _ = ws.close(Some(1000), Some("closing"));
+        if had_lease {
+            self.broadcast(&self.leases_json(Date::now().as_millis()));
+        }
+        Ok(())
+    }
+}

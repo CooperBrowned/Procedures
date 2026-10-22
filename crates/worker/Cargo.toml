@@ -19,4 +19,5 @@ uuid.workspace = true
 base64 = "0.22"
 url = "2"
 percent-encoding = "2"
+yrs = { version = "0.28", default-features = false }
 getrandom = { version = "0.2", features = ["js"] }

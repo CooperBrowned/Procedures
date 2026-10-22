@@ -3,6 +3,7 @@
   import { connection } from '../lib/connection.svelte';
   import { session } from '../lib/session.svelte';
   import { loadThemePreference, saveThemePreference, type ThemePreference } from '../lib/theme';
+  import { confirmAction } from '../lib/ui/feedback.svelte';
 
   const themes: { value: ThemePreference; label: string }[] = [
     { value: 'system', label: 'Match system' },
@@ -33,7 +34,13 @@
     // AUTH-08: warn before signing out with unsynced changes.
     if (connection.unsynced > 0) {
       const n = connection.unsynced;
-      const ok = confirm(`You have ${n} unsynced change${n === 1 ? '' : 's'} on this device. Signing out now may lose them. Sign out anyway?`);
+      const ok = await confirmAction({
+        title: 'Sign out with unsynced changes?',
+        warning: `${n} unsynced change${n === 1 ? '' : 's'}`,
+        message: 'These changes are only on this device. If you sign out now they may be lost.',
+        confirmLabel: 'Sign out anyway',
+        danger: true,
+      });
       if (!ok) return;
     }
     await logout();

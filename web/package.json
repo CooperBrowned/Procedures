@@ -13,12 +13,19 @@
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "7.3.1",
     "@tsconfig/svelte": "5.0.8",
+    "@types/markdown-it": "14.2.0",
+    "happy-dom": "21.0.4",
     "svelte": "5.57.2",
     "svelte-check": "4.7.7",
     "typescript": "5.9.3",
     "vite": "8.3.5",
     "vite-plugin-pwa": "2.0.0",
-    "workbox-window": "7.4.1",
-    "vitest": "5.0.5"
+    "vitest": "5.0.5",
+    "workbox-window": "7.4.1"
+  },
+  "dependencies": {
+    "dompurify": "3.4.17",
+    "markdown-it": "15.0.3",
+    "yjs": "13.6.33"
   }
 }

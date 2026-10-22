@@ -26,3 +26,19 @@ GOOGLE_CLIENT_ID = ""
 # `wrangler secret put INITIAL_ADMIN_EMAILS` in production; never committed (public repo).
 # GOOGLE_CLIENT_SECRET is handled the same way.
 
+
+# One Durable Object per draft revision (live CRDT editing) and per run (event log).
+[durable_objects]
+bindings = [
+  { name = "DRAFTS", class_name = "DraftRoom" },
+  { name = "RUNS", class_name = "RunRoom" },
+]
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["DraftRoom", "RunRoom"]
+
+# Images (IMG-*): private, served only through the Worker (IMG-07).
+[[r2_buckets]]
+binding = "IMAGES"
+bucket_name = "procedures-images"

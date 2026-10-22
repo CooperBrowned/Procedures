@@ -6,8 +6,14 @@ mod acl;
 mod admin;
 mod auth;
 mod db;
+mod draft_room;
+mod draftdoc;
 mod http;
+mod images;
 mod library;
+mod revisions;
+mod run_room;
+mod runs;
 mod sharing;
 mod util;
 
@@ -20,6 +26,10 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
         Ok(r) => r,
         Err(e) => e.into_response()?,
     };
+    // WebSocket upgrades come back from a Durable Object with immutable headers and no content.
+    if resp.status_code() == 101 {
+        return Ok(resp);
+    }
     http::with_security_headers(resp)
 }
 
@@ -67,18 +77,51 @@ async fn route(req: Request, env: &Env) -> std::result::Result<Response, ApiErro
         (Method::Post, ["api", "procedures"]) => library::create_procedure(req, env).await,
         (Method::Get, ["api", "procedures", id]) => library::procedure(&req, env, id).await,
         (Method::Get, ["api", "procedures", id, "activity"]) => library::activity(&req, env, id).await,
-        (Method::Patch, ["api", plural, id]) => library::update_item(req, env, library::kind_from_plural(plural)?, id).await,
-        (Method::Post, ["api", plural, id, "move"]) => library::move_item(req, env, library::kind_from_plural(plural)?, id).await,
+        (Method::Patch, ["api", plural @ ("procedures" | "folders"), id]) => {
+            library::update_item(req, env, library::kind_from_plural(plural)?, id).await
+        }
+        (Method::Post, ["api", plural @ ("procedures" | "folders"), id, "move"]) => {
+            library::move_item(req, env, library::kind_from_plural(plural)?, id).await
+        }
 
-        (Method::Get, ["api", plural, id, "shares"]) => sharing::list(&req, env, library::kind_from_plural(plural)?, id).await,
-        (Method::Post, ["api", plural, id, "shares"]) => sharing::add(req, env, library::kind_from_plural(plural)?, id).await,
-        (Method::Delete, ["api", plural, id, "shares", grant]) => {
+        (Method::Get, ["api", plural @ ("procedures" | "folders"), id, "shares"]) => {
+            sharing::list(&req, env, library::kind_from_plural(plural)?, id).await
+        }
+        (Method::Post, ["api", plural @ ("procedures" | "folders"), id, "shares"]) => {
+            sharing::add(req, env, library::kind_from_plural(plural)?, id).await
+        }
+        (Method::Delete, ["api", plural @ ("procedures" | "folders"), id, "shares", grant]) => {
             sharing::remove(req, env, library::kind_from_plural(plural)?, id, grant).await
         }
-        (Method::Post, ["api", plural, id, "owner"]) => sharing::transfer(req, env, library::kind_from_plural(plural)?, id).await,
+        (Method::Post, ["api", plural @ ("procedures" | "folders"), id, "owner"]) => {
+            sharing::transfer(req, env, library::kind_from_plural(plural)?, id).await
+        }
         (Method::Post, ["api", "access-requests"]) => sharing::request_access(req, env).await,
         (Method::Post, ["api", "access-requests", id, "resolve"]) => sharing::resolve_request(req, env, id).await,
         (Method::Get, ["api", "notices"]) => sharing::notices(&req, env).await,
+
+        (Method::Get, ["api", "revisions", id]) => revisions::get(&req, env, id).await,
+        (Method::Patch, ["api", "revisions", id]) => revisions::update(req, env, id).await,
+        (Method::Get, ["api", "revisions", id, "ws"]) => revisions::socket(req, env, id).await,
+        (Method::Post, ["api", "revisions", id, "lock"]) => revisions::lock(req, env, id).await,
+        (Method::Get, ["api", "revisions", id, "snapshots"]) => revisions::snapshots(&req, env, id, None).await,
+        (Method::Get, ["api", "revisions", id, "snapshots", sid]) => revisions::snapshots(&req, env, id, Some(sid)).await,
+        (Method::Post, ["api", "procedures", id, "revisions"]) => revisions::create(req, env, id).await,
+
+        (Method::Post, ["api", "runs"]) => runs::create(req, env).await,
+        (Method::Get, ["api", "runs", id]) => runs::get(&req, env, id).await,
+        (Method::Get, ["api", "runs", id, "events"]) => runs::events(&req, env, id).await,
+        (Method::Post, ["api", "runs", id, "events"]) => runs::submit(req, env, id).await,
+        (Method::Get, ["api", "runs", id, "ws"]) => runs::socket(req, env, id).await,
+        (Method::Get, ["api", "procedures", id, "runs"]) => runs::list(&req, env, id).await,
+        (Method::Get, ["api", "assigned"]) => runs::assigned(&req, env).await,
+        (Method::Get, ["api", "org-users"]) => runs::org_users(&req, env).await,
+
+        (Method::Get, ["api", "storage"]) => images::meter(&req, env).await,
+        (Method::Post, ["api", "images"]) => images::upload(req, env).await,
+        (Method::Get, ["api", "images", sha]) => images::get(&req, env, sha).await,
+        (Method::Get, ["api", "images", sha, "metadata"]) => images::metadata(&req, env, sha).await,
+        (Method::Post, ["api", "images", sha, "refs"]) => images::add_ref(req, env, sha).await,
 
         _ => Err(ApiError::not_found()),
     }

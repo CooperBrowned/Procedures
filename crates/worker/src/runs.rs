@@ -1,0 +1,323 @@
+//! Runs API (RUN-01..08). The run's Durable Object holds the event log; this module does auth,
+//! creation, the D1 list index and forwarding.
+
+use crate::acl::{self, require, Kind};
+use crate::auth::require_user;
+use crate::db::{all, d1, first, n, s, stmt, User};
+use crate::http::{self, ApiError};
+use crate::revisions;
+use crate::util::{new_id, now_ms};
+use procedures_core::access::Role;
+use procedures_core::event::{EventBody, EventDraft};
+use procedures_core::ids::parse_v7;
+use procedures_core::run::{Decision, IngestContext};
+use serde::{Deserialize, Serialize};
+use worker::wasm_bindgen::JsValue;
+use worker::{D1Database, Env, Headers, Method, Request, RequestInit, Response, Stub};
+
+fn stub(env: &Env, run_id: &str) -> Result<Stub, ApiError> {
+    Ok(env.durable_object("RUNS")?.id_from_name(run_id)?.get_stub()?)
+}
+
+async fn call(
+    env: &Env,
+    run_id: &str,
+    method: Method,
+    path: &str,
+    user: &User,
+    role: Option<Role>,
+    body: Option<String>,
+) -> Result<Response, ApiError> {
+    let headers = Headers::new();
+    headers.set("X-Session-User", &user.id)?;
+    headers.set("X-Session-Name", &user.display_name)?;
+    headers.set("X-Session-Role", role.map_or("", |r| r.as_str()))?;
+    headers.set("Content-Type", "application/json")?;
+    let mut init = RequestInit::new();
+    init.with_method(method).with_headers(headers).with_body(body.map(|b| JsValue::from_str(&b)));
+    let req = Request::new_with_init(&format!("https://run{path}"), &init)?;
+    Ok(stub(env, run_id)?.fetch_with_request(req).await?)
+}
+
+/// Pass a Durable Object's JSON response straight through.
+async fn relay(mut resp: Response) -> Result<Response, ApiError> {
+    let status = resp.status_code();
+    let text = resp.text().await?;
+    if status == 403 {
+        return Err(ApiError::no_access());
+    }
+    let headers = Headers::new();
+    headers.set("Content-Type", "application/json")?;
+    Ok(Response::ok(text)?.with_status(status).with_headers(headers))
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct RunRow {
+    id: String,
+    procedure_id: String,
+    revision_id: String,
+    letter: String,
+    procedure_title: String,
+    name: String,
+    state: String,
+    #[serde(deserialize_with = "crate::db::int_bool")]
+    inactive: bool,
+    created_by: String,
+    creator_name: String,
+    created_ms: f64,
+    deadline_ms: Option<f64>,
+    deadline_tz: Option<String>,
+    completed_ms: Option<f64>,
+    progress_total: f64,
+    progress_completed: f64,
+    progress_skipped: f64,
+    issue_count: f64,
+    updated_ms: f64,
+}
+
+const RUN_COLS: &str = "SELECT r.id, r.procedure_id, r.revision_id, v.letter, p.title AS procedure_title, r.name, r.state, r.inactive,
+       r.created_by, u.display_name AS creator_name, r.created_ms, r.deadline_ms, r.deadline_tz, r.completed_ms,
+       r.progress_total, r.progress_completed, r.progress_skipped, r.issue_count, r.updated_ms
+     FROM runs r JOIN revisions v ON v.id = r.revision_id JOIN procedures p ON p.id = r.procedure_id JOIN users u ON u.id = r.created_by";
+
+async fn run_row(db: &D1Database, id: &str) -> Result<Option<RunRow>, ApiError> {
+    first(db, &format!("{RUN_COLS} WHERE r.id = ?1"), &[s(id)]).await
+}
+
+/// The run's procedure-level role, or `no_access` (runs share their procedure's access).
+async fn require_run(db: &D1Database, user: &User, id: &str, min: Role) -> Result<(RunRow, Role), ApiError> {
+    let row = run_row(db, id).await?.ok_or_else(ApiError::no_access)?;
+    let access = require(db, user, Kind::Procedure, &row.procedure_id, min).await?;
+    Ok((row, access.role))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CreateRun {
+    /// The client-generated `run.created` event; its `run_id` is the new run's id (OFF-04).
+    event: EventDraft,
+}
+
+/// POST /api/runs — RUN-01..03. Only from an active locked revision; idempotent on retry.
+pub async fn create(req: Request, env: &Env) -> Result<Response, ApiError> {
+    let user = require_user(&req, env).await?;
+    let body: CreateRun = http::read_json(req).await?;
+    let EventBody::RunCreated { revision_id, assignees, .. } = &body.event.body else {
+        return Err(ApiError::bad_request("expected a run.created event"));
+    };
+    let run_id = body.event.run_id.clone();
+    if parse_v7(&run_id).is_none() {
+        return Err(ApiError::bad_request("run id must be a UUIDv7"));
+    }
+    let db = d1(env)?;
+    let rev = revisions::load(&db, revision_id).await?.ok_or_else(ApiError::no_access)?;
+    let access = require(&db, &user, Kind::Procedure, &rev.procedure_id, Role::Editor).await?;
+    if !rev.is_locked() {
+        return Err(ApiError::new(409, "runs can only be started from a locked revision"));
+    }
+    if rev.inactive {
+        return Err(ApiError::new(409, "this revision is inactive"));
+    }
+    if let Some(existing) = run_row(&db, &run_id).await? {
+        if existing.procedure_id != rev.procedure_id {
+            return Err(ApiError::new(409, "run id already used"));
+        }
+    }
+    for a in assignees {
+        if !same_org(&db, &user, a).await? {
+            return Err(ApiError::bad_request("assignees must be in your organization"));
+        }
+    }
+    let content = revisions::content_of(env, &rev).await?;
+    let hash = rev.content_hash.clone().unwrap_or_default();
+
+    // Validate with the same rules the run's Durable Object applies, so the list row is only
+    // created for a run that will exist.
+    let ctx = IngestContext {
+        role: Some(access.role),
+        run_id: &run_id,
+        revision_id: &rev.id,
+        content_hash: &hash,
+        revision_inactive: rev.inactive,
+        server_ms: now_ms(),
+        device_connect_wall_ms: None,
+    };
+    let name = match procedures_core::run::ingest(&content, &[], body.event.clone(), &ctx) {
+        Decision::Accept { draft: EventDraft { body: EventBody::RunCreated { name, .. }, .. }, .. } => name,
+        Decision::Reject { reason, .. } | Decision::Invalid(reason) => return Err(ApiError::bad_request(reason)),
+        _ => return Err(ApiError::bad_request("run could not be created")),
+    };
+    let now = now_ms();
+    db.batch(vec![stmt(
+        &db,
+        "INSERT OR IGNORE INTO runs (id, procedure_id, revision_id, content_hash, name, state, created_by, created_ms, updated_ms)
+         VALUES (?1, ?2, ?3, ?4, ?5, 'open', ?6, ?7, ?7)",
+        &[s(&run_id), s(&rev.procedure_id), s(&rev.id), s(&hash), s(&name), s(&user.id), n(now)],
+    )?])
+    .await?;
+
+    let payload = serde_json::json!({
+        "meta": { "run_id": run_id, "procedure_id": rev.procedure_id, "revision_id": rev.id, "content_hash": hash },
+        "content": content,
+        "revision_inactive": rev.inactive,
+        "event": body.event,
+    });
+    let mut resp = call(env, &run_id, Method::Post, "/create", &user, Some(access.role), Some(payload.to_string())).await?;
+    #[derive(Deserialize, Serialize)]
+    struct Res {
+        id: String,
+        status: String,
+        reason: Option<String>,
+    }
+    #[derive(Deserialize)]
+    struct Out {
+        results: Vec<Res>,
+    }
+    let out: Out = resp.json().await?;
+    let result = out.results.into_iter().next().ok_or_else(|| ApiError::new(500, "no result"))?;
+    if result.status != "accepted" && result.status != "duplicate" {
+        return Err(ApiError::bad_request(result.reason.unwrap_or_else(|| "run could not be created".into())));
+    }
+    Ok(http::json(&serde_json::json!({ "id": run_id }))?.with_status(201))
+}
+
+async fn same_org(db: &D1Database, user: &User, other_id: &str) -> Result<bool, ApiError> {
+    let Some(org) = &user.org_id else { return Ok(false) };
+    #[derive(Deserialize)]
+    struct C {
+        c: f64,
+    }
+    let row: Option<C> = first(db, "SELECT COUNT(*) AS c FROM users WHERE id = ?1 AND org_id = ?2", &[s(other_id), s(org)]).await?;
+    Ok(row.is_some_and(|r| r.c > 0.0))
+}
+
+/// GET /api/runs/{id} — the run with its frozen content and derived state (RUN-02).
+pub async fn get(req: &Request, env: &Env, id: &str) -> Result<Response, ApiError> {
+    let user = require_user(req, env).await?;
+    let db = d1(env)?;
+    let (row, role) = require_run(&db, &user, id, Role::Viewer).await?;
+    let mut resp = call(env, id, Method::Get, "/state", &user, Some(role), None).await?;
+    let mut state: serde_json::Value = resp.json().await?;
+    state["role"] = serde_json::json!(role);
+    state["summary"] = serde_json::to_value(&row).map_err(|e| ApiError::new(500, e.to_string()))?;
+    http::json(&state)
+}
+
+/// GET /api/runs/{id}/events — HIST-01/03.
+pub async fn events(req: &Request, env: &Env, id: &str) -> Result<Response, ApiError> {
+    let user = require_user(req, env).await?;
+    let db = d1(env)?;
+    let (_, role) = require_run(&db, &user, id, Role::Viewer).await?;
+    relay(call(env, id, Method::Get, "/events", &user, Some(role), None).await?).await
+}
+
+/// POST /api/runs/{id}/events — batch submission (offline sync, and a fallback to the socket).
+pub async fn submit(mut req: Request, env: &Env, id: &str) -> Result<Response, ApiError> {
+    let user = require_user(&req, env).await?;
+    let db = d1(env)?;
+    let (_, role) = require_run(&db, &user, id, Role::Viewer).await?;
+    let body = req.text().await?;
+    if body.len() > http::MAX_JSON_BODY {
+        return Err(ApiError::new(413, "request body too large"));
+    }
+    relay(call(env, id, Method::Post, "/events", &user, Some(role), Some(body)).await?).await
+}
+
+/// GET /api/runs/{id}/ws — live run (RUN-09).
+pub async fn socket(req: Request, env: &Env, id: &str) -> Result<Response, ApiError> {
+    http::require_same_origin(&req, env)?;
+    if req.headers().get("Upgrade")?.as_deref() != Some("websocket") {
+        return Err(ApiError::bad_request("expected a WebSocket upgrade"));
+    }
+    let user = require_user(&req, env).await?;
+    let db = d1(env)?;
+    let (_, role) = require_run(&db, &user, id, Role::Viewer).await?;
+    let wall = req.url()?.query_pairs().find(|(k, _)| k == "wall_ms").map(|(_, v)| v.to_string()).unwrap_or_default();
+    let headers = Headers::new();
+    headers.set("Upgrade", "websocket")?;
+    headers.set("X-Session-User", &user.id)?;
+    headers.set("X-Session-Name", &user.display_name)?;
+    headers.set("X-Session-Role", role.as_str())?;
+    headers.set("X-Session-Key", &new_id()?)?;
+    headers.set("X-Device-Wall-Ms", &wall)?;
+    let mut init = RequestInit::new();
+    init.with_method(Method::Get).with_headers(headers);
+    Ok(stub(env, id)?.fetch_with_request(Request::new_with_init("https://run/ws", &init)?).await?)
+}
+
+/// GET /api/procedures/{id}/runs?revision=&state=&assignee=&issues=1&show_inactive=1 — RUN-08.
+pub async fn list(req: &Request, env: &Env, procedure_id: &str) -> Result<Response, ApiError> {
+    let user = require_user(req, env).await?;
+    let db = d1(env)?;
+    require(&db, &user, Kind::Procedure, procedure_id, Role::Viewer).await?;
+    let url = req.url()?;
+    let q = |k: &str| url.query_pairs().find(|(name, _)| name == k).map(|(_, v)| v.to_string()).filter(|v| !v.is_empty());
+    let mut sql = format!("{RUN_COLS} WHERE r.procedure_id = ?1");
+    let mut args = vec![s(procedure_id)];
+    if let Some(letter) = q("revision") {
+        args.push(s(&letter));
+        sql += &format!(" AND v.letter = ?{}", args.len());
+    }
+    if let Some(state) = q("state").filter(|s| s == "open" || s == "completed") {
+        args.push(s(&state));
+        sql += &format!(" AND r.state = ?{}", args.len());
+    }
+    if let Some(assignee) = q("assignee") {
+        args.push(s(&assignee));
+        sql += &format!(" AND EXISTS (SELECT 1 FROM run_assignees a WHERE a.run_id = r.id AND a.user_id = ?{})", args.len());
+    }
+    if q("issues").as_deref() == Some("1") {
+        sql += " AND r.issue_count > 0";
+    }
+    if q("show_inactive").as_deref() != Some("1") {
+        sql += " AND r.inactive = 0";
+    }
+    sql += " ORDER BY r.created_ms DESC LIMIT 200";
+    let rows: Vec<RunRow> = all(&db, &sql, &args).await?;
+    http::json(&rows)
+}
+
+/// GET /api/assigned — RUN-04: open runs assigned to me that I can open.
+pub async fn assigned(req: &Request, env: &Env) -> Result<Response, ApiError> {
+    let user = require_user(req, env).await?;
+    let db = d1(env)?;
+    let rows: Vec<RunRow> = all(
+        &db,
+        &format!("{RUN_COLS} WHERE r.inactive = 0 AND r.state = 'open' AND EXISTS (SELECT 1 FROM run_assignees a WHERE a.run_id = r.id AND a.user_id = ?1) ORDER BY COALESCE(r.deadline_ms, 9e15), r.created_ms DESC LIMIT 100"),
+        &[s(&user.id)],
+    )
+    .await?;
+    let mut visible = Vec::new();
+    for r in rows {
+        if acl::resolve(&db, &user, Kind::Procedure, &r.procedure_id).await?.is_some() {
+            visible.push(r);
+        }
+    }
+    http::json(&visible)
+}
+
+#[derive(Serialize, Deserialize)]
+struct OrgUser {
+    id: String,
+    display_name: String,
+    email: String,
+}
+
+/// GET /api/org-users?q= — RUN-04 assignee picker: signed-in users in my org.
+pub async fn org_users(req: &Request, env: &Env) -> Result<Response, ApiError> {
+    let user = require_user(req, env).await?;
+    let Some(org) = &user.org_id else { return http::json(&Vec::<OrgUser>::new()) };
+    let q = req.url()?.query_pairs().find(|(k, _)| k == "q").map(|(_, v)| v.trim().to_string()).unwrap_or_default();
+    if q.chars().count() > 100 {
+        return Err(ApiError::bad_request("search is too long"));
+    }
+    let like = format!("%{}%", q.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
+    let db = d1(env)?;
+    let rows: Vec<OrgUser> = all(
+        &db,
+        "SELECT id, display_name, email FROM users WHERE org_id = ?1 AND (email LIKE ?2 ESCAPE '\\' OR display_name LIKE ?2 ESCAPE '\\') ORDER BY display_name COLLATE NOCASE LIMIT 50",
+        &[s(org), s(&like)],
+    )
+    .await?;
+    http::json(&rows)
+}

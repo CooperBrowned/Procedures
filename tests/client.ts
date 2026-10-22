@@ -78,3 +78,24 @@ let n = 0;
 export function email(domain: string, prefix = 'user'): string {
   return `${prefix}-${Date.now().toString(36)}-${n++}@${domain}`;
 }
+
+/** A WebSocket to the suite's server carrying this client's session (Node's undici accepts headers). */
+export function socketFactory(c: Client) {
+  return (url: string) =>
+    new (WebSocket as unknown as new (u: string, init: { headers: Record<string, string> }) => WebSocket)(url, {
+      headers: { Cookie: c.cookie, Origin: BASE },
+    });
+}
+
+/** Poll `check` until it returns a truthy value or `ms` pass. */
+export async function until<T>(check: () => T | Promise<T>, ms = 5_000, what = 'condition'): Promise<T> {
+  const deadline = Date.now() + ms;
+  for (;;) {
+    const v = await check();
+    if (v) return v;
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
+    await new Promise((r) => setTimeout(r, 25));
+  }
+}
+
+export const WS_BASE = BASE.replace(/^http/, 'ws');
