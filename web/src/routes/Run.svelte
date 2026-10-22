@@ -2,6 +2,7 @@
   import { onDestroy } from 'svelte';
   import Breadcrumb from '../lib/components/Breadcrumb.svelte';
   import Dialog from '../lib/components/Dialog.svelte';
+  import ExportDialog from '../lib/components/ExportDialog.svelte';
   import ImageViewer from '../lib/components/ImageViewer.svelte';
   import Markdown from '../lib/components/Markdown.svelte';
   import Menu, { type MenuItem } from '../lib/components/Menu.svelte';
@@ -9,6 +10,7 @@
   import PageHeader from '../lib/components/PageHeader.svelte';
   import ProgressBar from '../lib/components/ProgressBar.svelte';
   import type { NodeDef } from '../lib/editor/content';
+  import { exportRun, type ExportFormat } from '../lib/exchange';
   import { deviceTimezone } from '../lib/ids';
   import { flatNodes, runsApi, type Issue, type OrgUser, type Remaining } from '../lib/run/api';
   import CommentThread from '../lib/run/CommentThread.svelte';
@@ -159,6 +161,14 @@
   // ---- Dialogs and menu ----------------------------------------------------------------------
 
   let stepsOpen = $state(false);
+  let exportOpen = $state(false);
+
+  // EXP-02: the full history goes in the export, so fetch it fresh.
+  async function doExport(format: ExportFormat) {
+    const history = await runsApi.history(id);
+    const people = { ...conn.people, ...((history as { people?: Record<string, string> }).people ?? {}) };
+    await exportRun(conn.detail!, history, people, format);
+  }
   let issuesOpen = $state(false);
   let historyOpen = $state(false);
   let historyNode = $state('');
@@ -206,6 +216,7 @@
     { label: 'Set deadline', hidden: !canAct, onselect: () => (deadlineOpen = true) },
     { label: 'Assign people', hidden: !canAct || !session.me?.org_id, onselect: openAssign },
     { label: 'Complete run…', hidden: !canAct || (run?.remaining.length ?? 0) === 0, onselect: () => (remainingOpen = true) },
+    { label: 'Export…', hidden: !conn.detail, onselect: () => (exportOpen = true) },
     keepOffline.item('runs', run ? id : undefined),
     { label: run?.state.inactive ? 'Reactivate run' : 'Mark run inactive', hidden: !conn.canEdit, danger: !run?.state.inactive, onselect: toggleInactive },
   ]);
@@ -418,6 +429,7 @@
     </ul>
   </Dialog>
 
+  <ExportDialog bind:open={exportOpen} title="Export run" run={doExport} />
   <HistoryDialog bind:open={historyOpen} runId={id} {run} bind:nodeFilter={historyNode} />
 
   <NameDialog

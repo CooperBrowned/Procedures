@@ -149,7 +149,8 @@ impl DraftRoom {
         Ok(())
     }
 
-    /// The latest locked revision before this one, if any.
+    /// Starting content: what an import stored on this draft (EXP-04), otherwise the latest
+    /// locked revision before this one (REV-02), if any.
     async fn base_content(&self) -> Result<Option<RevisionContent>> {
         let (Some(rev), Some(proc)) = (self.meta("revision_id")?, self.meta("procedure_id")?) else { return Ok(None) };
         let db = d1(&self.env).map_err(|e| Error::RustError(e.message))?;
@@ -159,9 +160,12 @@ impl DraftRoom {
         }
         let row: Option<Row> = first(
             &db,
-            "SELECT content_json FROM revisions WHERE procedure_id = ?1 AND state = 'locked'
-               AND letter_index < (SELECT letter_index FROM revisions WHERE id = ?2)
-             ORDER BY letter_index DESC LIMIT 1",
+            "SELECT content_json FROM (
+               SELECT content_json, 1 AS pref, 0 AS letter_index FROM revisions WHERE id = ?2 AND state = 'draft' AND content_json IS NOT NULL
+               UNION ALL
+               SELECT content_json, 0 AS pref, letter_index FROM revisions WHERE procedure_id = ?1 AND state = 'locked'
+                 AND letter_index < (SELECT letter_index FROM revisions WHERE id = ?2))
+             ORDER BY pref DESC, letter_index DESC LIMIT 1",
             &[s(&proc), s(&rev)],
         )
         .await

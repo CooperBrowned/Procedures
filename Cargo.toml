@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = ["crates/core", "crates/worker", "crates/client"]
+exclude = ["fuzz"]
 
 [workspace.package]
 edition = "2021"

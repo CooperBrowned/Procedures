@@ -5,6 +5,7 @@
 
 use procedures_core::access::Role;
 use procedures_core::event::{Event, EventBody, EventDraft, EventStatus};
+use procedures_core::markdown::{render, ExportMeta, Extras, ImageLinks};
 use procedures_core::revision::RevisionContent;
 use procedures_core::run::{derive, ingest, Decision, IngestContext};
 use serde::Serialize;
@@ -21,6 +22,17 @@ struct PendingResult {
 
 fn err(e: impl std::fmt::Display) -> JsError {
     JsError::new(&e.to_string())
+}
+
+/// EXP-01..03: Markdown export of a revision, or of a run when `extras_json` adds results under
+/// each node and the history at the end. Same renderer the import parser is tested against.
+#[wasm_bindgen]
+pub fn render_markdown(meta_json: &str, content_json: &str, links_json: &str, extras_json: &str) -> Result<String, JsError> {
+    let meta: ExportMeta = serde_json::from_str(meta_json).map_err(err)?;
+    let content: RevisionContent = serde_json::from_str(content_json).map_err(err)?;
+    let links: ImageLinks = serde_json::from_str(links_json).map_err(err)?;
+    let extras: Extras = serde_json::from_str(extras_json).map_err(err)?;
+    Ok(render(&meta, &content, &links, &extras))
 }
 
 /// Run state from the server's events plus this device's not-yet-synced drafts.

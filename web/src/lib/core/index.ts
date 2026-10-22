@@ -4,7 +4,7 @@
 import type { RevisionContent } from '../editor/content';
 import type { Issue, Remaining, RunPayload, RunState } from '../run/api';
 import type { EventDraft, StoredEvent } from '../run/events';
-import init, { run_state } from './pkg/procedures_core';
+import init, { render_markdown, run_state } from './pkg/procedures_core';
 
 let ready: Promise<unknown> | null = null;
 
@@ -28,4 +28,25 @@ export interface LocalRunState {
 export async function localRunState(content: RevisionContent, events: StoredEvent[], pending: EventDraft[], actor: string, role: string): Promise<LocalRunState> {
   await loadCore();
   return JSON.parse(run_state(JSON.stringify(content), JSON.stringify(events), JSON.stringify(pending), actor, role, Date.now()));
+}
+
+export interface ExportMeta {
+  kind: 'revision' | 'run';
+  procedure: string;
+  description?: string;
+  revision: string;
+  locked?: string | null;
+  hash?: string | null;
+  extra?: [string, string][];
+}
+
+/** EXP-01/02: the shared Markdown renderer (Appendix A). */
+export async function renderMarkdown(
+  meta: ExportMeta,
+  content: RevisionContent,
+  links: { prefix: string; suffix: string },
+  extras: { nodes?: Record<string, string>; tail?: string } = {},
+): Promise<string> {
+  await loadCore();
+  return render_markdown(JSON.stringify(meta), JSON.stringify(content), JSON.stringify(links), JSON.stringify(extras));
 }

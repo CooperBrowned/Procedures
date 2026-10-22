@@ -1,6 +1,7 @@
 <script lang="ts">
   import { isNoAccess, library, type FolderDetail } from '../lib/api';
   import Breadcrumb from '../lib/components/Breadcrumb.svelte';
+  import ImportDialog from '../lib/components/ImportDialog.svelte';
   import ItemList from '../lib/components/ItemList.svelte';
   import Menu, { type MenuItem } from '../lib/components/Menu.svelte';
   import MoveDialog from '../lib/components/MoveDialog.svelte';
@@ -17,7 +18,7 @@
   let folder = $state<FolderDetail | null>(null);
   let noAccess = $state(false);
   let showInactive = $state(false);
-  let dialogs = $state({ share: false, move: false, rename: false, newProcedure: false, newFolder: false });
+  let dialogs = $state({ share: false, move: false, rename: false, newProcedure: false, newFolder: false, importing: false });
 
   const canEdit = $derived(folder !== null && folder.role !== 'viewer');
   const isOwner = $derived(folder?.owner_id === session.me?.id);
@@ -52,6 +53,7 @@
 
   const menu = $derived.by((): MenuItem[] => [
     { label: 'New folder', hidden: !canEdit, onselect: () => (dialogs.newFolder = true) },
+    { label: 'Import procedure…', hidden: !canEdit, onselect: () => (dialogs.importing = true) },
     { label: 'Share', hidden: !canEdit, onselect: () => (dialogs.share = true) },
     { label: 'Move', hidden: !canEdit, onselect: () => (dialogs.move = true) },
     { label: 'Rename', hidden: !canEdit, onselect: () => (dialogs.rename = true) },
@@ -78,6 +80,7 @@
   </section>
 
   <ShareDialog bind:open={dialogs.share} kind="folder" {id} name={folder.name} />
+  <ImportDialog bind:open={dialogs.importing} folderId={id} />
   <MoveDialog bind:open={dialogs.move} kind="folder" {id} name={folder.name} {isOwner} onmoved={load} />
   <NameDialog
     bind:open={dialogs.rename}

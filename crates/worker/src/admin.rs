@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use worker::{D1Database, Env, Request, Response};
 
 /// SEC-10: every admin endpoint starts here.
-async fn require_admin(req: &Request, env: &Env) -> Result<User, ApiError> {
+pub(crate) async fn require_admin(req: &Request, env: &Env) -> Result<User, ApiError> {
     let user = require_user(req, env).await?;
     if user.is_admin {
         Ok(user)

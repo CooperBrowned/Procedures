@@ -10,6 +10,7 @@ pub mod event;
 pub mod hash;
 pub mod hlc;
 pub mod ids;
+pub mod markdown;
 pub mod order;
 pub mod revision;
 pub mod revletter;

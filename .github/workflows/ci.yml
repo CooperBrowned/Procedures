@@ -23,6 +23,9 @@ jobs:
       - run: cargo clippy -p procedures-client --target wasm32-unknown-unknown -- -D warnings
       - name: Domain tests (NFR-05)
         run: cargo test -p procedures-core -p procedures-client
+      - name: Fuzz targets compile (SEC-09; they run nightly in fuzz.yml)
+        working-directory: fuzz
+        run: cargo check --bins
       - name: Install worker-build
         run: cargo install worker-build --locked
       - name: Build Worker

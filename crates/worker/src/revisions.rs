@@ -44,7 +44,7 @@ pub async fn load(db: &D1Database, id: &str) -> Result<Option<RevisionRow>, ApiE
 }
 
 /// Load a revision and require a role on its procedure. Missing looks like no access (SHR-04).
-async fn require_revision(db: &D1Database, user: &User, id: &str, min: Role) -> Result<(RevisionRow, Role), ApiError> {
+pub(crate) async fn require_revision(db: &D1Database, user: &User, id: &str, min: Role) -> Result<(RevisionRow, Role), ApiError> {
     let rev = load(db, id).await?.ok_or_else(ApiError::no_access)?;
     let access = require(db, user, Kind::Procedure, &rev.procedure_id, min).await?;
     Ok((rev, access.role))

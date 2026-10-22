@@ -1,6 +1,8 @@
 <script lang="ts">
   import { library, type Listing } from '../lib/api';
+  import ImportDialog from '../lib/components/ImportDialog.svelte';
   import ItemList from '../lib/components/ItemList.svelte';
+  import Menu from '../lib/components/Menu.svelte';
   import NameDialog from '../lib/components/NameDialog.svelte';
   import PageHeader from '../lib/components/PageHeader.svelte';
   import RunList from '../lib/components/RunList.svelte';
@@ -15,6 +17,7 @@
   let showInactive = $state(false);
   let newProcedure = $state(false);
   let newFolder = $state(false);
+  let importing = $state(false);
 
   async function load() {
     listing = (await feedback.attempt(() => library.root(showInactive))) ?? listing;
@@ -34,7 +37,13 @@
   <PageHeader title="My Procedures">
     {#snippet actions()}
       <button class="button primary" onclick={() => (newProcedure = true)}>New procedure</button>
-      <button class="button" onclick={() => (newFolder = true)}>New folder</button>
+      <!-- Same order and place as in a folder: one main action, the rest under ⋯ -->
+      <Menu
+        items={[
+          { label: 'New folder', onselect: () => (newFolder = true) },
+          { label: 'Import procedure…', onselect: () => (importing = true) },
+        ]}
+      />
     {/snippet}
   </PageHeader>
 
@@ -56,6 +65,7 @@
   {/if}
 </section>
 
+<ImportDialog bind:open={importing} />
 <NameDialog
   bind:open={newProcedure}
   title="New procedure"

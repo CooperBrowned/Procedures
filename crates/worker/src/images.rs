@@ -40,7 +40,7 @@ struct Storage {
     full: bool,
 }
 
-async fn storage_used(db: &worker::D1Database) -> Result<u64, ApiError> {
+pub(crate) async fn storage_used(db: &worker::D1Database) -> Result<u64, ApiError> {
     #[derive(Deserialize)]
     struct U {
         used: Option<f64>,
@@ -161,7 +161,7 @@ pub async fn upload(req: Request, env: &Env) -> Result<Response, ApiError> {
 }
 
 /// May this user see image `sha`? True if they can view any procedure that references it (IMG-07).
-async fn can_view(db: &worker::D1Database, user: &crate::db::User, sha: &str) -> Result<bool, ApiError> {
+pub(crate) async fn can_view(db: &worker::D1Database, user: &crate::db::User, sha: &str) -> Result<bool, ApiError> {
     #[derive(Deserialize)]
     struct R {
         procedure_id: String,

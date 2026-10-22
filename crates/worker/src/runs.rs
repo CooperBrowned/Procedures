@@ -84,6 +84,11 @@ async fn run_row(db: &D1Database, id: &str) -> Result<Option<RunRow>, ApiError> 
     first(db, &format!("{RUN_COLS} WHERE r.id = ?1"), &[s(id)]).await
 }
 
+/// The procedure a run belongs to, if `user` has at least `min` on it.
+pub(crate) async fn procedure_of(db: &D1Database, user: &User, id: &str, min: Role) -> Result<String, ApiError> {
+    Ok(require_run(db, user, id, min).await?.0.procedure_id)
+}
+
 /// The run's procedure-level role, or `no_access` (runs share their procedure's access).
 async fn require_run(db: &D1Database, user: &User, id: &str, min: Role) -> Result<(RunRow, Role), ApiError> {
     let row = run_row(db, id).await?.ok_or_else(ApiError::no_access)?;

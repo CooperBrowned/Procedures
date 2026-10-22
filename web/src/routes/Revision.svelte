@@ -3,6 +3,7 @@
   import * as Y from 'yjs';
   import { isNoAccess, library, type ProcedureDetail } from '../lib/api';
   import Breadcrumb from '../lib/components/Breadcrumb.svelte';
+  import ExportDialog from '../lib/components/ExportDialog.svelte';
   import Menu, { type MenuItem } from '../lib/components/Menu.svelte';
   import NoAccess from '../lib/components/NoAccess.svelte';
   import PageHeader from '../lib/components/PageHeader.svelte';
@@ -10,6 +11,7 @@
   import StartRunDialog from '../lib/components/StartRunDialog.svelte';
   import { connection } from '../lib/connection.svelte';
   import { copyNodes } from '../lib/editor/clipboard';
+  import { exportRevision } from '../lib/exchange';
   import { DraftConnection, draftSocketUrl } from '../lib/editor/connection';
   import Editor from '../lib/editor/Editor.svelte';
   import { revisionApi, type RevisionDetail } from '../lib/editor/revisions';
@@ -28,6 +30,7 @@
   let conn = $state<DraftConnection | null>(null);
   let editor: Editor | undefined = $state();
   let startRun = $state(false);
+  let exporting = $state(false);
 
   const canEdit = $derived(proc !== null && proc.role !== 'viewer');
   const isDraft = $derived(rev?.state === 'draft');
@@ -110,6 +113,7 @@
       { label: 'Import steps from another procedure', hidden: !isDraft || !canEdit, onselect: () => editor?.openImport() },
       { label: 'Paste steps', hidden: !isDraft || !canEdit, onselect: () => editor?.paste() },
       { label: 'Copy all steps', hidden: isDraft, onselect: () => feedback.attempt(() => copyNodes(rev!.content.steps)).then(() => toast('Copied all steps')) },
+      { label: 'Export…', onselect: () => (exporting = true) },
       { label: 'New revision', hidden: isDraft || !canEdit || hasActiveDraft || latest?.id !== rev.id, onselect: newRevision },
       { label: rev.inactive ? 'Reactivate revision' : 'Mark revision inactive', hidden: !canEdit, danger: !rev.inactive, onselect: toggleInactive },
     ];
@@ -171,6 +175,7 @@
     {/if}
   </section>
 
+  <ExportDialog bind:open={exporting} title={`Export Rev ${rev.letter}`} run={(f) => exportRevision(rev!, proc!.description ?? '', f)} />
   {#if !isDraft}
     <StartRunDialog bind:open={startRun} procedure={proc} revision={rev} />
   {/if}
