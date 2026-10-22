@@ -22,6 +22,7 @@ migrations_dir = "migrations"
 [vars]
 APP_ORIGIN = "http://localhost:8787"
 GOOGLE_CLIENT_ID = ""
-INITIAL_ADMIN_EMAIL = "" # ORG-05: Google email of the first admin
+# ORG-05: comma-separated Google emails of the initial admins. Set in .dev.vars locally and with
+# `wrangler secret put INITIAL_ADMIN_EMAILS` in production; never committed (public repo).
+# GOOGLE_CLIENT_SECRET is handled the same way.
 
-# GOOGLE_CLIENT_SECRET is a secret: `.dev.vars` locally, `wrangler secret put` in production.

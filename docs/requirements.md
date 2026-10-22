@@ -68,7 +68,7 @@ A collaborative, offline-capable web app for writing step-by-step **procedures**
 - **ORG-02** The system SHALL be seeded with exactly one org: **University of Maryland**, domains `umd.edu` and `terpmail.umd.edu`.
 - **ORG-03** Users whose domain isn't on any org's list (including all consumer domains such as gmail.com) SHALL be in no org. For them, "share with my org" and run assignment are unavailable. They can still share with individual emails and receive shares.
 - **ORG-04** Org membership SHALL be recomputed on every sign-in and whenever an admin changes an org's domain list. Org-wide grants follow membership automatically.
-- **ORG-05** Admins SHALL be able to create orgs, rename them, add and remove domains, and grant or revoke admin to other users through an in-app admin page. Cooper's account is the initial admin, set by deploy configuration (an env var naming his Google email). All admin actions are audited.
+- **ORG-05** Admins SHALL be able to create orgs, rename them, add and remove domains, and grant or revoke admin to other users through an in-app admin page. The initial admins are set by deploy configuration (`INITIAL_ADMIN_EMAILS`, a comma-separated list of Google emails, kept out of the public repo). All admin actions are audited.
 - **ORG-06** Admin status SHALL NOT grant access to any procedure, folder, or run. Admins see content only through normal sharing.
 
 ---
@@ -380,7 +380,7 @@ Method: **A** = automated test (unit/integration/E2E in CI), **M** = manual test
 | ORG-02 | Fresh deploy contains only the UMD org with `umd.edu` + `terpmail.umd.edu`; users on both domains are in it | A |
 | ORG-03 | Two gmail.com users share no org; "share with org" and assignment unavailable to them; individual sharing works | A |
 | ORG-04 | Admin adds a domain → that domain's users join on next request and org grants apply; removing it revokes them | A |
-| ORG-05 | Admin creates org, edits domains, grants admin; each action audited; initial admin set from env var | A |
+| ORG-05 | Admin creates org, edits domains, grants admin; each action audited; initial admins set from `INITIAL_ADMIN_EMAILS` | A |
 | ORG-06 | Admin with no shares can't open a private procedure | A |
 | SHR-01 | Folder grant gives access to nested procedures; highest role wins across paths | A |
 | SHR-02 | Each share mode grants exactly the stated access; "everyone" is view-only for a signed-in stranger | A |

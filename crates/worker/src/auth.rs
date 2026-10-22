@@ -3,7 +3,7 @@
 use crate::db::{self, audit, d1, n, opt, s, stmt, User, USER_COLUMNS};
 use crate::http::{self, ApiError};
 use crate::util::{new_id, now_ms, random_token};
-use procedures_core::access::email_domain;
+use procedures_core::access::{email_domain, is_initial_admin};
 use procedures_core::auth::{
     ct_eq, decode_id_token, pkce_challenge, session_token_hash, validate_claims, GOOGLE_AUTH_URL, GOOGLE_TOKEN_URL,
     SESSION_TOUCH_INTERVAL_MS, SESSION_TTL_MS,
@@ -163,8 +163,7 @@ async fn sign_in_user(
     let org: Option<OrgRow> = stmt(db, "SELECT org_id FROM org_domains WHERE domain = ?1", &[s(domain)])?.first(None).await?;
     let org_id = org.map(|o| o.org_id);
 
-    let initial_admin = env.var("INITIAL_ADMIN_EMAIL").ok().map(|v| v.to_string().trim().to_ascii_lowercase());
-    let env_admin = initial_admin.as_deref() == Some(email);
+    let env_admin = env.var("INITIAL_ADMIN_EMAILS").is_ok_and(|v| is_initial_admin(&v.to_string(), email));
 
     let mut batch = Vec::new();
     let user_id = match &existing {
@@ -191,7 +190,7 @@ async fn sign_in_user(
         }
     };
     if env_admin && !existing.as_ref().is_some_and(|u| u.is_admin) {
-        batch.push(audit(db, now, None, "admin.granted", "user", &user_id, None, serde_json::json!({ "source": "INITIAL_ADMIN_EMAIL" }))?);
+        batch.push(audit(db, now, None, "admin.granted", "user", &user_id, None, serde_json::json!({ "source": "INITIAL_ADMIN_EMAILS" }))?);
     }
     // SHR-03: pending grants for this email become user grants. OR IGNORE: if the user already
     // has a direct grant on the same item, the email grant stays and still matches by email.

@@ -18,11 +18,11 @@ npm install
 npm --prefix web install
 npm --prefix web run build                # PWA → web/dist (served by wrangler)
 npx wrangler d1 migrations apply procedures --local
-cp .dev.vars.example .dev.vars            # then fill in GOOGLE_CLIENT_SECRET
+cp .dev.vars.example .dev.vars            # then fill it in (see below)
 npx wrangler dev                          # builds the Worker, serves http://localhost:8787
 ```
 
-Set `GOOGLE_CLIENT_ID` in `wrangler.toml` (or pass `--var GOOGLE_CLIENT_ID:...`). The Google OAuth client needs `http://localhost:8787/auth/google/callback` as an authorized redirect URI.
+`.dev.vars` holds `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `INITIAL_ADMIN_EMAILS` (comma-separated). It is gitignored; this repo is public, so never commit those values. The Google OAuth client needs `http://localhost:8787/auth/google/callback` as an authorized redirect URI.
 
 For UI work with hot reload, run `npm --prefix web run dev` alongside `wrangler dev`, set `APP_ORIGIN=http://localhost:5173` in `.dev.vars`, and add `http://localhost:5173/auth/google/callback` to the OAuth client.
 
@@ -41,6 +41,7 @@ npm --prefix web test
 npx wrangler d1 create procedures         # put the id in wrangler.toml
 npx wrangler d1 migrations apply procedures --remote
 npx wrangler secret put GOOGLE_CLIENT_SECRET
+npx wrangler secret put INITIAL_ADMIN_EMAILS
 npx wrangler deploy
 ```
 

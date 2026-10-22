@@ -1,2 +1,5 @@
-# Copy to .dev.vars for `wrangler dev`. Never commit .dev.vars.
+# Copy to .dev.vars for `wrangler dev`. Never commit .dev.vars (the repo is public).
+GOOGLE_CLIENT_ID=
 GOOGLE_CLIENT_SECRET=
+# Comma-separated Google emails that become admins on sign-in (ORG-05).
+INITIAL_ADMIN_EMAILS=

@@ -97,6 +97,11 @@ pub fn org_for_email<'a>(email: &str, org_domains: impl IntoIterator<Item = (&'a
     org_domains.into_iter().find(|(_, d)| d.eq_ignore_ascii_case(&domain)).map(|(o, _)| o)
 }
 
+/// ORG-05: deploy config names the initial admins as a comma-separated list of emails.
+pub fn is_initial_admin(configured: &str, email: &str) -> bool {
+    configured.split(',').map(str::trim).any(|e| !e.is_empty() && e.eq_ignore_ascii_case(email))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -115,6 +120,16 @@ mod tests {
     fn org_03_consumer_domains_form_no_org() {
         assert_eq!(org_for_email("a@gmail.com", UMD), None);
         assert_eq!(org_for_email("b@gmail.com", UMD), None);
+    }
+
+    #[test]
+    fn org_05_initial_admin_list() {
+        let list = " first@example.test, Second.Admin@Example.TEST ,";
+        assert!(is_initial_admin(list, "first@example.test"));
+        assert!(is_initial_admin(list, "second.admin@example.test"));
+        assert!(!is_initial_admin(list, "someone@gmail.com"));
+        assert!(!is_initial_admin(list, ""));
+        assert!(!is_initial_admin("", "first@example.test"));
     }
 
     #[test]
