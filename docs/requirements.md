@@ -535,6 +535,17 @@ Added while building M3 (sharing and folders):
 - **Access requests** can be granted or dismissed by the owner or any editor; only the owner gets the notice.
 - **Limits:** folders nest at most 32 deep; 200 share invitations and 50 access requests per user per hour (SEC-06).
 
+Added while building M4–M6 (editor, runs, photos):
+
+- **A step's values are locked while it's resolved.** To change a verification on a completed or skipped step, Undo it first. This keeps "completed" meaning "completed with these values".
+- **Guided order is substeps first, then their step.** A step can only be completed once its substeps are resolved, so "next" goes 1.1, 1.2, then 1, then 2.
+- **Dropping a substep onto a step** makes it that step's first substep. Steps can only be dropped between steps.
+- **Locking needs at least one step**, and the content must pass the same limits as everything else (titles ≤ 200 characters, etc.); the lock is refused with the reason otherwise.
+- **An editing session's snapshot** is saved when the editor disconnects, plus one at lock (EDIT-17). Restoring replaces the draft as a new change.
+- **Text-verification leases** last 30 s after the last heartbeat; heartbeats are sent every 10 s while the field is focused (RT-04).
+- **Uploads:** compressed copies ≤ 10 MB, thumbnails ≤ 1 MB, originals ≤ 50 MB; 1,000 uploads per user per hour (SEC-06).
+- **HEIC:** converted wherever the browser can decode it (Safari). Elsewhere it's refused with an explanation; iPhones already send JPEG when photos are added through the browser.
+
 ### 19.3 Accepted risks
 
 - **R1:** iOS PWAs sync only while open, and storage can be evicted if not installed or unused. Mitigations: OFF-05, OFF-06, AUTH-08.

@@ -2,49 +2,56 @@
   import { library, type Listing } from '../lib/api';
   import ItemList from '../lib/components/ItemList.svelte';
   import NameDialog from '../lib/components/NameDialog.svelte';
+  import PageHeader from '../lib/components/PageHeader.svelte';
+  import RunList from '../lib/components/RunList.svelte';
   import SearchBox from '../lib/components/SearchBox.svelte';
+  import { runsApi, type RunSummary } from '../lib/run/api';
   import { router } from '../lib/router.svelte';
+  import { feedback } from '../lib/ui/feedback.svelte';
 
-  // SHR-05: My Procedures — items I own at my root.
+  // SHR-05: My Procedures — items I own at my root. RUN-04: runs assigned to me.
   let listing = $state<Listing | null>(null);
-  let error = $state('');
+  let assigned = $state<RunSummary[]>([]);
   let showInactive = $state(false);
   let newProcedure = $state(false);
   let newFolder = $state(false);
 
   async function load() {
-    try {
-      listing = await library.root(showInactive);
-      error = '';
-    } catch (e) {
-      error = e instanceof Error ? e.message : String(e);
-    }
+    listing = (await feedback.attempt(() => library.root(showInactive))) ?? listing;
   }
 
   $effect(() => {
     void showInactive;
     load();
   });
+  runsApi
+    .assigned()
+    .then((r) => (assigned = r))
+    .catch(() => {});
 </script>
 
 <section class="stack">
-  <div class="row wrap">
-    <h1 class="grow">My Procedures</h1>
-    <button class="button primary" onclick={() => (newProcedure = true)}>New procedure</button>
-    <button class="button" onclick={() => (newFolder = true)}>New folder</button>
-  </div>
+  <PageHeader title="My Procedures">
+    {#snippet actions()}
+      <button class="button primary" onclick={() => (newProcedure = true)}>New procedure</button>
+      <button class="button" onclick={() => (newFolder = true)}>New folder</button>
+    {/snippet}
+  </PageHeader>
 
   <SearchBox />
 
-  <label class="row small">
-    <input type="checkbox" bind:checked={showInactive} />
-    Show inactive
-  </label>
+  {#if assigned.length}
+    <h2>Assigned to me</h2>
+    <RunList runs={assigned} showProcedure />
+  {/if}
 
-  {#if error}<p class="card error" role="alert">{error}</p>{/if}
+  <div class="row wrap">
+    <h2 class="grow">Procedures and folders</h2>
+    <label class="row small"><input type="checkbox" bind:checked={showInactive} /> Show inactive</label>
+  </div>
   {#if listing}
     <ItemList folders={listing.folders} procedures={listing.procedures} empty="No procedures yet. Create one to get started." />
-  {:else if !error}
+  {:else}
     <p class="muted">Loading…</p>
   {/if}
 </section>
@@ -56,7 +63,7 @@
   submitLabel="Create"
   onsubmit={async (title) => {
     const { id } = await library.createProcedure(title, null);
-    router.go(`/p/${id}`);
+    router.go(`/p/${id}/rev/A`);
   }}
 />
 <NameDialog

@@ -2,6 +2,7 @@
   import { onMount, type Component } from 'svelte';
   import Notices from './lib/components/Notices.svelte';
   import UpdateBanner from './lib/components/UpdateBanner.svelte';
+  import FeedbackHost from './lib/ui/FeedbackHost.svelte';
   import { connection } from './lib/connection.svelte';
   import { matchPath, navigate, router } from './lib/router.svelte';
   import { session } from './lib/session.svelte';
@@ -10,6 +11,8 @@
   import Home from './routes/Home.svelte';
   import NotFound from './routes/NotFound.svelte';
   import Procedure from './routes/Procedure.svelte';
+  import Revision from './routes/Revision.svelte';
+  import Run from './routes/Run.svelte';
   import Search from './routes/Search.svelte';
   import Settings from './routes/Settings.svelte';
   import Shared from './routes/Shared.svelte';
@@ -27,7 +30,8 @@
     ['/search', Search],
     ['/f/:id', Folder],
     ['/p/:id', Procedure],
-    ['/p/:id/rev/:letter', Procedure],
+    ['/p/:id/rev/:letter', Revision],
+    ['/r/:id', Run],
     ['/settings', Settings],
     ['/admin', Admin],
   ];
@@ -84,3 +88,5 @@
     {/key}
   {/if}
 </main>
+
+<FeedbackHost />

@@ -198,9 +198,52 @@ pub async fn get(req: &Request, env: &Env, id: &str) -> Result<Response, ApiErro
     let (row, role) = require_run(&db, &user, id, Role::Viewer).await?;
     let mut resp = call(env, id, Method::Get, "/state", &user, Some(role), None).await?;
     let mut state: serde_json::Value = resp.json().await?;
+    let mut ids: Vec<String> = vec![row.created_by.clone()];
+    collect_user_ids(&state["run"]["state"], &mut ids);
+    state["people"] = people(&db, ids).await?;
     state["role"] = serde_json::json!(role);
     state["summary"] = serde_json::to_value(&row).map_err(|e| ApiError::new(500, e.to_string()))?;
     http::json(&state)
+}
+
+/// User ids referenced anywhere in run state: `by` fields and assignees.
+fn collect_user_ids(v: &serde_json::Value, out: &mut Vec<String>) {
+    match v {
+        serde_json::Value::Object(map) => {
+            for (k, val) in map {
+                match (k.as_str(), val) {
+                    ("by" | "actor_user_id", serde_json::Value::String(s)) => out.push(s.clone()),
+                    ("assignees", serde_json::Value::Array(a)) => out.extend(a.iter().filter_map(|x| x.as_str().map(String::from))),
+                    _ => collect_user_ids(val, out),
+                }
+            }
+        }
+        serde_json::Value::Array(items) => items.iter().for_each(|x| collect_user_ids(x, out)),
+        _ => {}
+    }
+}
+
+/// `{ id: display_name }` for the given users, so clients can show names (RUN-14, HIST-01).
+async fn people(db: &D1Database, mut ids: Vec<String>) -> Result<serde_json::Value, ApiError> {
+    ids.sort();
+    ids.dedup();
+    ids.truncate(500);
+    let mut out = serde_json::Map::new();
+    for chunk in ids.chunks(90) {
+        #[derive(Deserialize)]
+        struct P {
+            id: String,
+            display_name: String,
+        }
+        let args: Vec<JsValue> = chunk.iter().map(|i| s(i)).collect();
+        let rows: Vec<P> =
+            all(db, &format!("SELECT id, display_name FROM users WHERE id IN ({})", crate::db::placeholders(1, chunk.len())), &args)
+                .await?;
+        for p in rows {
+            out.insert(p.id, serde_json::Value::String(p.display_name));
+        }
+    }
+    Ok(serde_json::Value::Object(out))
 }
 
 /// GET /api/runs/{id}/events — HIST-01/03.
@@ -208,7 +251,15 @@ pub async fn events(req: &Request, env: &Env, id: &str) -> Result<Response, ApiE
     let user = require_user(req, env).await?;
     let db = d1(env)?;
     let (_, role) = require_run(&db, &user, id, Role::Viewer).await?;
-    relay(call(env, id, Method::Get, "/events", &user, Some(role), None).await?).await
+    let mut resp = call(env, id, Method::Get, "/events", &user, Some(role), None).await?;
+    if resp.status_code() != 200 {
+        return relay(resp).await;
+    }
+    let mut history: serde_json::Value = resp.json().await?;
+    let mut ids = Vec::new();
+    collect_user_ids(&history["events"], &mut ids);
+    history["people"] = people(&db, ids).await?;
+    http::json(&history)
 }
 
 /// POST /api/runs/{id}/events — batch submission (offline sync, and a fallback to the socket).
