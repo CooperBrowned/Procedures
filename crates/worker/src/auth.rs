@@ -41,8 +41,10 @@ pub async fn start(req: &Request, env: &Env) -> Result<Response, ApiError> {
     let url = req.url()?;
     // Google always redirects back to APP_ORIGIN, and cookies are per host, so the sign-in
     // cookie must be set there too (e.g. `wrangler dev` opens 127.0.0.1 but APP_ORIGIN is localhost).
+    // Only the hostname is compared: behind a TLS-terminating tunnel the Worker sees http.
     let app_origin = http::app_origin(env)?;
-    if url.origin().ascii_serialization() != app_origin {
+    let app_host = Url::parse(&app_origin).ok().and_then(|u| u.host_str().map(str::to_ascii_lowercase));
+    if url.host_str().map(str::to_ascii_lowercase) != app_host {
         let query = url.query().map(|q| format!("?{q}")).unwrap_or_default();
         return http::redirect(&format!("{app_origin}{}{query}", url.path()), &[]);
     }
