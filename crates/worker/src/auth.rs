@@ -39,6 +39,13 @@ fn safe_return_path(p: Option<&str>) -> String {
 /// GET /auth/google/start?return=/p/123
 pub async fn start(req: &Request, env: &Env) -> Result<Response, ApiError> {
     let url = req.url()?;
+    // Google always redirects back to APP_ORIGIN, and cookies are per host, so the sign-in
+    // cookie must be set there too (e.g. `wrangler dev` opens 127.0.0.1 but APP_ORIGIN is localhost).
+    let app_origin = http::app_origin(env)?;
+    if url.origin().ascii_serialization() != app_origin {
+        let query = url.query().map(|q| format!("?{q}")).unwrap_or_default();
+        return http::redirect(&format!("{app_origin}{}{query}", url.path()), &[]);
+    }
     let ret = url.query_pairs().find(|(k, _)| k == "return").map(|(_, v)| v.into_owned());
     let (state, nonce, verifier) = (random_token()?, random_token()?, random_token()?);
 
