@@ -309,6 +309,7 @@ h3 {
 .list {
   list-style: none;
   margin: 0;
+  padding: 0;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -318,4 +319,208 @@ h3 {
   min-height: 44px;
   display: inline-flex;
   align-items: center;
+}
+
+.tabs {
+  display: flex;
+  gap: 4px;
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.tabs a {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 12px;
+  color: var(--muted);
+  text-decoration: none;
+  border-bottom: 3px solid transparent;
+}
+
+.tabs a[aria-current='page'] {
+  color: var(--text);
+  border-bottom-color: var(--accent);
+  font-weight: 600;
+}
+
+.items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.items li + li {
+  border-top: 1px solid var(--border);
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 8px 4px;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.item:hover .item-name {
+  text-decoration: underline;
+}
+
+.item.current {
+  font-weight: 600;
+}
+
+.item-icon {
+  font-size: 1.25rem;
+}
+
+.item-name {
+  margin-right: 8px;
+}
+
+.item-meta {
+  display: block;
+}
+
+.tag {
+  display: inline-block;
+  font-size: 0.75rem;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--warn);
+  color: var(--warn);
+}
+
+.rev-letter {
+  font-weight: 600;
+  min-width: 4em;
+}
+
+.toolbar {
+  gap: 8px;
+}
+
+.crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.crumbs a,
+.link {
+  min-height: 32px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.link {
+  font: inherit;
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--accent);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.pre {
+  white-space: pre-wrap;
+}
+
+.notice {
+  padding: 8px 12px;
+  border-left: 4px solid var(--warn);
+  background: var(--bg);
+}
+
+.notices {
+  gap: 4px;
+}
+
+.button.icon {
+  padding: 0;
+  font-size: 1.25rem;
+}
+
+.button.wide {
+  width: 100%;
+  justify-content: flex-start;
+}
+
+.picker {
+  max-height: 45vh;
+  overflow-y: auto;
+}
+
+.activity li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+details summary {
+  cursor: pointer;
+  min-height: 32px;
+  font-weight: 600;
+}
+
+select,
+textarea {
+  font: inherit;
+  padding: 10px 12px;
+  min-height: 44px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+}
+
+textarea {
+  resize: vertical;
+}
+
+input[type='checkbox'] {
+  width: 20px;
+  height: 20px;
+}
+
+/* Dialogs: full-width sheets on phones (UI-01), centered cards on desktop. */
+.dialog {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0;
+  width: min(560px, calc(100vw - 24px));
+  max-height: calc(100vh - 48px);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.dialog::backdrop {
+  background: rgb(0 0 0 / 0.45);
+}
+
+.dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 8px 8px 16px;
+  border-bottom: 1px solid var(--border);
+  position: sticky;
+  top: 0;
+  background: var(--surface);
+}
+
+.dialog-head h2 {
+  font-size: 1.1rem;
+}
+
+.dialog-body {
+  padding: 16px;
 }

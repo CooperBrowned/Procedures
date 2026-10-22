@@ -2,10 +2,13 @@
 //! Workers Static Assets before this code runs, except for `/api/*` and `/auth/*`.
 #![forbid(unsafe_code)]
 
+mod acl;
 mod admin;
 mod auth;
 mod db;
 mod http;
+mod library;
+mod sharing;
 mod util;
 
 use http::ApiError;
@@ -55,6 +58,27 @@ async fn route(req: Request, env: &Env) -> std::result::Result<Response, ApiErro
         (Method::Delete, ["api", "admin", "orgs", id, "domains", domain]) => admin::remove_domain(req, env, id, domain).await,
         (Method::Get, ["api", "admin", "users"]) => admin::list_users(&req, env).await,
         (Method::Put, ["api", "admin", "users", id, "admin"]) => admin::set_admin(req, env, id).await,
+
+        (Method::Get, ["api", "library"]) => library::my_root(&req, env).await,
+        (Method::Get, ["api", "shared"]) => library::shared_with_me(&req, env).await,
+        (Method::Get, ["api", "search"]) => library::search(&req, env).await,
+        (Method::Post, ["api", "folders"]) => library::create_folder(req, env).await,
+        (Method::Get, ["api", "folders", id]) => library::folder(&req, env, id).await,
+        (Method::Post, ["api", "procedures"]) => library::create_procedure(req, env).await,
+        (Method::Get, ["api", "procedures", id]) => library::procedure(&req, env, id).await,
+        (Method::Get, ["api", "procedures", id, "activity"]) => library::activity(&req, env, id).await,
+        (Method::Patch, ["api", plural, id]) => library::update_item(req, env, library::kind_from_plural(plural)?, id).await,
+        (Method::Post, ["api", plural, id, "move"]) => library::move_item(req, env, library::kind_from_plural(plural)?, id).await,
+
+        (Method::Get, ["api", plural, id, "shares"]) => sharing::list(&req, env, library::kind_from_plural(plural)?, id).await,
+        (Method::Post, ["api", plural, id, "shares"]) => sharing::add(req, env, library::kind_from_plural(plural)?, id).await,
+        (Method::Delete, ["api", plural, id, "shares", grant]) => {
+            sharing::remove(req, env, library::kind_from_plural(plural)?, id, grant).await
+        }
+        (Method::Post, ["api", plural, id, "owner"]) => sharing::transfer(req, env, library::kind_from_plural(plural)?, id).await,
+        (Method::Post, ["api", "access-requests"]) => sharing::request_access(req, env).await,
+        (Method::Post, ["api", "access-requests", id, "resolve"]) => sharing::resolve_request(req, env, id).await,
+        (Method::Get, ["api", "notices"]) => sharing::notices(&req, env).await,
 
         _ => Err(ApiError::not_found()),
     }

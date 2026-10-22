@@ -1,0 +1,184 @@
+<script lang="ts">
+  import { sharing, type Kind, type NewShare, type ShareEntry, type Shares } from '../api';
+  import { session } from '../session.svelte';
+  import Dialog from './Dialog.svelte';
+
+  let { open = $bindable(false), kind, id, name, onchange }: { open: boolean; kind: Kind; id: string; name: string; onchange?: () => void } =
+    $props();
+
+  let shares = $state<Shares | null>(null);
+  let error = $state('');
+  let busy = $state(false);
+  let email = $state('');
+  let role = $state<'viewer' | 'editor'>('viewer');
+  let orgRole = $state<'viewer' | 'editor'>('viewer');
+  let newOwner = $state('');
+
+  const orgGrant = $derived(shares?.grants.find((g) => g.kind === 'org'));
+  const everyoneGrant = $derived(shares?.grants.find((g) => g.kind === 'everyone'));
+  const people = $derived(shares?.grants.filter((g) => g.kind === 'user' || g.kind === 'email') ?? []);
+  const isOwner = $derived(shares?.owner.id === session.me?.id);
+
+  $effect(() => {
+    if (open) load();
+  });
+
+  async function run(task: () => Promise<Shares | void>) {
+    busy = true;
+    error = '';
+    try {
+      const result = await task();
+      if (result) shares = result;
+      onchange?.();
+    } catch (e) {
+      error = e instanceof Error ? e.message : String(e);
+    } finally {
+      busy = false;
+    }
+  }
+
+  const load = () => run(() => sharing.list(kind, id));
+  const add = (share: NewShare) => run(() => sharing.add(kind, id, share));
+
+  function addPerson(e: SubmitEvent) {
+    e.preventDefault();
+    const target = email.trim();
+    if (!target) return;
+    run(async () => {
+      const result = await sharing.add(kind, id, { kind: 'email', email: target, role });
+      email = '';
+      return result;
+    });
+  }
+
+  function changeRole(g: ShareEntry, next: 'viewer' | 'editor') {
+    if (g.kind === 'org') return add({ kind: 'org', role: next });
+    const target = g.kind === 'user' ? g.detail : g.subject_id;
+    return add({ kind: 'email', email: target, role: next });
+  }
+
+  function remove(g: ShareEntry) {
+    if (!confirm(`Remove ${g.label}'s access?`)) return;
+    run(() => sharing.remove(kind, id, g.id));
+  }
+
+  function toggleOrg(on: boolean) {
+    if (on) add({ kind: 'org', role: orgRole });
+    else if (orgGrant) run(() => sharing.remove(kind, id, orgGrant.id));
+  }
+
+  function toggleEveryone(on: boolean) {
+    if (on) add({ kind: 'everyone' });
+    else if (everyoneGrant) run(() => sharing.remove(kind, id, everyoneGrant.id));
+  }
+
+  function transfer(e: SubmitEvent) {
+    e.preventDefault();
+    const target = newOwner.trim();
+    if (!target) return;
+    if (!confirm(`Make ${target} the owner of "${name}"? You'll keep editor access, but only they can transfer it again.`)) return;
+    run(async () => {
+      const result = await sharing.transfer(kind, id, target);
+      newOwner = '';
+      return result;
+    });
+  }
+</script>
+
+<Dialog bind:open title={`Share "${name}"`}>
+  {#if error}<p class="error" role="alert">{error}</p>{/if}
+
+  {#if shares}
+    <form class="row wrap" onsubmit={addPerson}>
+      <label class="grow">
+        <span class="sr-only">Email address</span>
+        <input type="email" bind:value={email} placeholder="Add people by email" autocomplete="off" autocapitalize="off" />
+      </label>
+      <label>
+        <span class="sr-only">Role</span>
+        <select bind:value={role}>
+          <option value="viewer">Viewer</option>
+          <option value="editor">Editor</option>
+        </select>
+      </label>
+      <button class="button primary" disabled={busy}>Share</button>
+    </form>
+
+    <h3>People with access</h3>
+    <ul class="list">
+      <li class="row wrap">
+        <div class="grow">
+          <div>{shares.owner.display_name}</div>
+          <div class="muted small">{shares.owner.email}</div>
+        </div>
+        <span class="muted small">Owner</span>
+      </li>
+      {#each people as g (g.id)}
+        <li class="row wrap">
+          <div class="grow">
+            <div>{g.label}</div>
+            <div class="muted small">{g.detail}</div>
+          </div>
+          <label>
+            <span class="sr-only">Role for {g.label}</span>
+            <select value={g.role} disabled={busy} onchange={(e) => changeRole(g, (e.currentTarget as HTMLSelectElement).value as 'viewer' | 'editor')}>
+              <option value="viewer">Viewer</option>
+              <option value="editor">Editor</option>
+            </select>
+          </label>
+          <button class="button" disabled={busy} onclick={() => remove(g)}>Remove</button>
+        </li>
+      {/each}
+    </ul>
+
+    <h3>General access</h3>
+    {#if shares.owner_org}
+      <div class="row wrap">
+        <label class="row grow">
+          <input type="checkbox" checked={!!orgGrant} disabled={busy} onchange={(e) => toggleOrg((e.currentTarget as HTMLInputElement).checked)} />
+          Everyone in {shares.owner_org.name}
+        </label>
+        <label>
+          <span class="sr-only">Role for {shares.owner_org.name}</span>
+          <select
+            value={orgGrant?.role ?? orgRole}
+            disabled={busy}
+            onchange={(e) => {
+              orgRole = (e.currentTarget as HTMLSelectElement).value as 'viewer' | 'editor';
+              if (orgGrant) add({ kind: 'org', role: orgRole });
+            }}
+          >
+            <option value="viewer">Viewer</option>
+            <option value="editor">Editor</option>
+          </select>
+        </label>
+      </div>
+    {:else}
+      <p class="muted small">The owner isn't in an organization, so this can't be shared with one.</p>
+    {/if}
+    <label class="row">
+      <input type="checkbox" checked={!!everyoneGrant} disabled={busy} onchange={(e) => toggleEveryone((e.currentTarget as HTMLInputElement).checked)} />
+      Anyone with the link who signs in can view
+    </label>
+
+    <p class="notice small">
+      Photos taken in runs keep all their metadata, including GPS location. Anyone who can view this {kind} can see where its photos were
+      taken.
+    </p>
+
+    {#if isOwner}
+      <form class="stack" onsubmit={transfer}>
+        <h3>Transfer ownership</h3>
+        <div class="row wrap">
+          <label class="grow">
+            <span class="sr-only">New owner's email</span>
+            <input type="email" bind:value={newOwner} placeholder="New owner's email" autocomplete="off" autocapitalize="off" />
+          </label>
+          <button class="button" disabled={busy}>Transfer</button>
+        </div>
+      </form>
+    {/if}
+  {:else if !error}
+    <p class="muted">Loading…</p>
+  {/if}
+</Dialog>

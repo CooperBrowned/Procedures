@@ -11,7 +11,10 @@ const orgByName = async (name: string) => ((await root.get('/api/admin/orgs')).b
 
 describe('organizations', () => {
   it('ORG-02 fresh deploy has only UMD with umd.edu + terpmail.umd.edu', async () => {
-    const orgs = sql<{ name: string }>('SELECT name FROM orgs');
+    // Orgs other tests create are audited as org.created; everything else came from the seed.
+    const orgs = sql<{ name: string }>(
+      "SELECT name FROM orgs WHERE id NOT IN (SELECT target_id FROM audit_log WHERE action = 'org.created')",
+    );
     expect(orgs.map((o) => o.name)).toEqual(['University of Maryland']);
     const umd = await orgByName('University of Maryland');
     expect(umd.domains).toEqual(['terpmail.umd.edu', 'umd.edu']);

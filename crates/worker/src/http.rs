@@ -28,6 +28,11 @@ impl ApiError {
     pub fn not_found() -> Self {
         Self::new(404, "not found")
     }
+    /// SHR-04: the same response whether the item is missing or private, so titles and
+    /// existence never leak. The client shows its request-access page on this.
+    pub fn no_access() -> Self {
+        Self::new(403, "no_access")
+    }
     pub fn too_many() -> Self {
         Self::new(429, "too many requests")
     }

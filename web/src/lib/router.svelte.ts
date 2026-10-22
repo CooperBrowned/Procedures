@@ -4,15 +4,29 @@ export { matchPath, type Params } from './paths';
 
 class Router {
   path = $state(location.pathname);
+  search = $state(location.search);
 
   constructor() {
-    addEventListener('popstate', () => (this.path = location.pathname));
+    addEventListener('popstate', () => this.sync());
   }
 
-  go(to: string) {
-    if (to === this.path) return;
-    history.pushState(null, '', to);
-    this.path = to;
+  private sync() {
+    this.path = location.pathname;
+    this.search = location.search;
+  }
+
+  /** Navigate to a same-origin path, optionally with a query string. */
+  go(to: string, { replace = false } = {}) {
+    const url = new URL(to, location.origin);
+    if (url.pathname === this.path && url.search === this.search) return;
+    if (replace) history.replaceState(null, '', url.pathname + url.search);
+    else history.pushState(null, '', url.pathname + url.search);
+    this.sync();
+    scrollTo(0, 0);
+  }
+
+  param(name: string): string | null {
+    return new URLSearchParams(this.search).get(name);
   }
 }
 

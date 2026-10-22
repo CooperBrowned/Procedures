@@ -75,8 +75,23 @@ pub struct User {
     pub is_admin: bool,
 }
 
-fn int_bool<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+pub fn int_bool<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
     Ok(f64::deserialize(d)? != 0.0)
 }
 
 pub const USER_COLUMNS: &str = "u.id, u.email, u.display_name, u.org_id, o.name AS org_name, u.is_admin";
+
+/// Run a query and deserialize every row.
+pub async fn all<T: serde::de::DeserializeOwned>(db: &D1Database, sql: &str, args: &[JsValue]) -> Result<Vec<T>, ApiError> {
+    Ok(stmt(db, sql, args)?.all().await?.results()?)
+}
+
+/// Run a query and deserialize the first row, if any.
+pub async fn first<T: serde::de::DeserializeOwned>(db: &D1Database, sql: &str, args: &[JsValue]) -> Result<Option<T>, ApiError> {
+    Ok(stmt(db, sql, args)?.first(None).await?)
+}
+
+/// `?{start}, ?{start+1}, …` placeholders for an `IN (…)` list of `count` values.
+pub fn placeholders(start: usize, count: usize) -> String {
+    (start..start + count).map(|i| format!("?{i}")).collect::<Vec<_>>().join(", ")
+}

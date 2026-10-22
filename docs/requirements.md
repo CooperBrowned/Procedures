@@ -523,7 +523,17 @@ Method: **A** = automated test (unit/integration/E2E in CI), **M** = manual test
 
 ### 19.2 Assumptions to confirm or overturn
 
-Session length 30 days (AUTH-06); request-access as in-app notice (SHR-04); draft letter gaps (REV-03); no runs from inactive revisions (REV-09); assignment is informational (RUN-04); image verification needs ≥ 1 image (EDIT-11); comments may have images and are append-only (RUN-20/21); issue count reflects current state (RUN-23); images accumulate rather than replace (RT-03); 30 s lease, 2 s/10 s text commits (RT-04/05); latest locked revision text of every accessible procedure always cached (OFF-02c); 5-min skew threshold (SYNC-06); discrepancy handling (SYNC-10); zip as default export (EXP-03); frontend framework choice (§15.1).
+Session length 30 days (AUTH-06); request-access as in-app notice (SHR-04); draft letter gaps (REV-03); no runs from inactive revisions (REV-09); assignment is informational (RUN-04); image verification needs ≥ 1 image (EDIT-11); comments may have images and are append-only (RUN-20/21); issue count reflects current state (RUN-23); images accumulate rather than replace (RT-03); 30 s lease, 2 s/10 s text commits (RT-04/05); latest locked revision text of every accessible procedure always cached (OFF-02c); 5-min skew threshold (SYNC-06); discrepancy handling (SYNC-10); zip as default export (EXP-03); frontend framework choice (§15.1, chosen: Svelte 5).
+
+Added while building M3 (sharing and folders):
+
+- **Folder owners are editors of the contents, not owners.** Each item has exactly one owner (§5.1), so owning a folder gives editor access to everything inside it.
+- **"Share with everyone" is link sharing.** Anyone signed in can open it by URL, but it doesn't appear in their Shared with me or search results; otherwise every public procedure would show up for every user (SHR-07, UI-07).
+- **Moving to My Procedures needs the owner.** Editors can move items between folders they can edit, but only the owner can move an item to their own root.
+- **Ownership transfer** is owner-only, goes to someone who has signed in at least once, and leaves the previous owner with editor access.
+- **Who sees the sharing list:** editors and the owner. Viewers see only the owner's name.
+- **Access requests** can be granted or dismissed by the owner or any editor; only the owner gets the notice.
+- **Limits:** folders nest at most 32 deep; 200 share invitations and 50 access requests per user per hour (SEC-06).
 
 ### 19.3 Accepted risks
 

@@ -15,6 +15,23 @@ impl Role {
     pub fn can_edit(self) -> bool {
         self >= Role::Editor
     }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Role::Viewer => "viewer",
+            Role::Editor => "editor",
+            Role::Owner => "owner",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "viewer" => Some(Role::Viewer),
+            "editor" => Some(Role::Editor),
+            "owner" => Some(Role::Owner),
+            _ => None,
+        }
+    }
 }
 
 /// Who a grant applies to (SHR-02).
@@ -29,10 +46,63 @@ pub enum Subject {
     Everyone,
 }
 
+impl Subject {
+    /// From the `grants.subject_kind` / `subject_id` columns.
+    pub fn from_columns(kind: &str, id: &str) -> Option<Self> {
+        match kind {
+            "user" => Some(Subject::User(id.to_string())),
+            "email" => Some(Subject::Email(id.to_string())),
+            "org" => Some(Subject::Org(id.to_string())),
+            "everyone" => Some(Subject::Everyone),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Grant {
     pub subject: Subject,
     pub role: Role,
+}
+
+/// One level of an item's location: the item itself, then each ancestor folder up to the root.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Level<'a> {
+    pub owner_id: &'a str,
+    pub grants: Vec<Grant>,
+}
+
+/// The role the principal has at each level of `levels` (item first, then ancestors).
+/// Level `i` inherits grants from every level above it (SHR-01). Its own owner is Owner;
+/// owners of folders above it are Editors, since each item has exactly one owner (§5.1).
+/// Used for the item's role (`[0]`) and to decide which ancestors appear in a breadcrumb.
+pub fn chain_roles(p: &Principal<'_>, levels: &[Level<'_>]) -> Vec<Option<Role>> {
+    let mut out = vec![None; levels.len()];
+    let mut inherited: Option<Role> = None;
+    for i in (0..levels.len()).rev() {
+        let level = &levels[i];
+        let from_grants = level.grants.iter().filter_map(|g| grant_role(p, g)).max();
+        let here = inherited.max(from_grants);
+        out[i] = if level.owner_id == p.user_id { Some(Role::Owner) } else { here };
+        let as_ancestor = if level.owner_id == p.user_id { Some(Role::Editor) } else { None };
+        inherited = here.max(as_ancestor);
+    }
+    out
+}
+
+fn grant_role(p: &Principal<'_>, g: &Grant) -> Option<Role> {
+    let applies = match &g.subject {
+        Subject::User(id) => id == p.user_id,
+        Subject::Email(e) => e.eq_ignore_ascii_case(p.email),
+        Subject::Org(o) => p.org_id == Some(o.as_str()),
+        Subject::Everyone => true,
+    };
+    applies.then(|| match g.subject {
+        // SHR-02: "everyone" is view-only.
+        Subject::Everyone => Role::Viewer,
+        // Ownership comes only from the owner column; a grant can't make an owner.
+        _ => g.role.min(Role::Editor),
+    })
 }
 
 /// The requesting user, as the server knows them.
@@ -43,28 +113,10 @@ pub struct Principal<'a> {
     pub org_id: Option<&'a str>,
 }
 
-/// SHR-01: effective role = highest role from any grant on the item or any ancestor folder.
-/// `owner_ids` are the owners of the item and each ancestor folder. Admin status is
-/// deliberately not an input (ORG-06).
-pub fn effective_role<'g>(p: &Principal<'_>, owner_ids: &[&str], grants: impl IntoIterator<Item = &'g Grant>) -> Option<Role> {
-    let mut best = owner_ids.contains(&p.user_id).then_some(Role::Owner);
-    for g in grants {
-        let applies = match &g.subject {
-            Subject::User(id) => id == p.user_id,
-            Subject::Email(e) => e.eq_ignore_ascii_case(p.email),
-            Subject::Org(o) => p.org_id == Some(o.as_str()),
-            Subject::Everyone => true,
-        };
-        if applies {
-            let role = match g.subject {
-                Subject::Everyone => Role::Viewer,
-                // Ownership comes only from the owner column; a grant can't make an owner.
-                _ => g.role.min(Role::Editor),
-            };
-            best = best.max(Some(role));
-        }
-    }
-    best
+/// SHR-01: effective role on an item = highest role from any grant on it or any ancestor
+/// folder. Admin status is deliberately not an input (ORG-06).
+pub fn effective_role(p: &Principal<'_>, levels: &[Level<'_>]) -> Option<Role> {
+    chain_roles(p, levels).first().copied().flatten()
 }
 
 /// The lowercased domain part of an email, or `None` if it isn't shaped like one.
@@ -144,45 +196,83 @@ mod tests {
         Principal { user_id: "u1", email: "Me@umd.edu", org_id: Some("umd") }
     }
 
+    fn grant(subject: Subject, role: Role) -> Grant {
+        Grant { subject, role }
+    }
+
+    /// A single item owned by `owner` with `grants` and no folders above it.
+    fn item(owner: &str, grants: Vec<Grant>) -> Vec<Level<'_>> {
+        vec![Level { owner_id: owner, grants }]
+    }
+
     #[test]
     fn shr_01_highest_role_wins() {
-        let grants = [
-            Grant { subject: Subject::Org("umd".into()), role: Role::Viewer },
-            Grant { subject: Subject::User("u1".into()), role: Role::Editor },
+        let grants = vec![grant(Subject::Org("umd".into()), Role::Viewer), grant(Subject::User("u1".into()), Role::Editor)];
+        assert_eq!(effective_role(&me(), &item("other", grants.clone())), Some(Role::Editor));
+        assert_eq!(effective_role(&me(), &item("u1", grants)), Some(Role::Owner));
+    }
+
+    #[test]
+    fn shr_01_folder_grants_apply_recursively() {
+        // procedure → sub folder → top folder (shared with me as viewer, then editor on sub).
+        let levels = [
+            Level { owner_id: "other", grants: vec![] },
+            Level { owner_id: "other", grants: vec![grant(Subject::User("u1".into()), Role::Editor)] },
+            Level { owner_id: "other", grants: vec![grant(Subject::User("u1".into()), Role::Viewer)] },
         ];
-        assert_eq!(effective_role(&me(), &[], &grants), Some(Role::Editor));
-        assert_eq!(effective_role(&me(), &["u1"], &grants), Some(Role::Owner));
+        assert_eq!(chain_roles(&me(), &levels), [Some(Role::Editor), Some(Role::Editor), Some(Role::Viewer)]);
+        // A grant only on the item doesn't reveal the folders above it (breadcrumb).
+        let levels = [
+            Level { owner_id: "other", grants: vec![grant(Subject::User("u1".into()), Role::Viewer)] },
+            Level { owner_id: "other", grants: vec![] },
+        ];
+        assert_eq!(chain_roles(&me(), &levels), [Some(Role::Viewer), None]);
+    }
+
+    #[test]
+    fn folder_owner_is_editor_of_contents_not_owner() {
+        let levels = [Level { owner_id: "other", grants: vec![] }, Level { owner_id: "u1", grants: vec![] }];
+        assert_eq!(chain_roles(&me(), &levels), [Some(Role::Editor), Some(Role::Owner)]);
     }
 
     #[test]
     fn shr_02_everyone_is_view_only() {
-        let grants = [Grant { subject: Subject::Everyone, role: Role::Editor }];
         let stranger = Principal { user_id: "x", email: "x@gmail.com", org_id: None };
-        assert_eq!(effective_role(&stranger, &[], &grants), Some(Role::Viewer));
+        assert_eq!(effective_role(&stranger, &item("other", vec![grant(Subject::Everyone, Role::Editor)])), Some(Role::Viewer));
     }
 
     #[test]
     fn shr_02_org_grant_needs_membership() {
-        let grants = [Grant { subject: Subject::Org("umd".into()), role: Role::Editor }];
+        let levels = item("other", vec![grant(Subject::Org("umd".into()), Role::Editor)]);
         let outsider = Principal { user_id: "x", email: "x@gmail.com", org_id: None };
-        assert_eq!(effective_role(&outsider, &[], &grants), None);
-        assert_eq!(effective_role(&me(), &[], &grants), Some(Role::Editor));
+        assert_eq!(effective_role(&outsider, &levels), None);
+        assert_eq!(effective_role(&me(), &levels), Some(Role::Editor));
     }
 
     #[test]
     fn shr_03_pending_email_grant_matches_case_insensitively() {
-        let grants = [Grant { subject: Subject::Email("me@UMD.EDU".into()), role: Role::Viewer }];
-        assert_eq!(effective_role(&me(), &[], &grants), Some(Role::Viewer));
+        let levels = item("other", vec![grant(Subject::Email("me@UMD.EDU".into()), Role::Viewer)]);
+        assert_eq!(effective_role(&me(), &levels), Some(Role::Viewer));
     }
 
     #[test]
     fn grants_cannot_create_owners() {
-        let grants = [Grant { subject: Subject::User("u1".into()), role: Role::Owner }];
-        assert_eq!(effective_role(&me(), &[], &grants), Some(Role::Editor));
+        assert_eq!(effective_role(&me(), &item("other", vec![grant(Subject::User("u1".into()), Role::Owner)])), Some(Role::Editor));
     }
 
     #[test]
     fn shr_05_no_grant_no_access() {
-        assert_eq!(effective_role(&me(), &["someone-else"], &[]), None);
+        assert_eq!(effective_role(&me(), &item("someone-else", vec![])), None);
+        assert_eq!(effective_role(&me(), &[]), None);
+    }
+
+    #[test]
+    fn subject_and_role_columns_round_trip() {
+        assert_eq!(Subject::from_columns("org", "o1"), Some(Subject::Org("o1".into())));
+        assert_eq!(Subject::from_columns("everyone", ""), Some(Subject::Everyone));
+        assert_eq!(Subject::from_columns("admin", "x"), None);
+        for r in [Role::Viewer, Role::Editor, Role::Owner] {
+            assert_eq!(Role::parse(r.as_str()), Some(r));
+        }
     }
 }
