@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, type Component } from 'svelte';
   import Notices from './lib/components/Notices.svelte';
+  import UpdateBanner from './lib/components/UpdateBanner.svelte';
   import { connection } from './lib/connection.svelte';
   import { matchPath, navigate, router } from './lib/router.svelte';
   import { session } from './lib/session.svelte';
@@ -69,6 +70,8 @@
     <a href="/shared" aria-current={tab('/shared')} onclick={navigate}>Shared with me</a>
   </nav>
 {/if}
+
+<UpdateBanner />
 
 <main>
   {#if !session.loaded}

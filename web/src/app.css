@@ -524,3 +524,14 @@ input[type='checkbox'] {
 .dialog-body {
   padding: 16px;
 }
+
+.update-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 8px 16px;
+  background: var(--surface);
+  border-bottom: 2px solid var(--accent);
+}

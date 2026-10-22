@@ -9,8 +9,11 @@ export default defineConfig({
     svelte(),
     VitePWA({
       // OFF-01: app shell precached so the installed app launches with no network.
-      registerType: 'autoUpdate',
-      injectRegister: 'script', // external file, keeps CSP free of inline scripts (SEC-03)
+      // A new version waits until the user taps Reload (lib/pwa.svelte.ts), so an update never
+      // swaps the app out from under someone mid-run. Registration is bundled into the app's own
+      // JS, which keeps the CSP free of inline scripts (SEC-03).
+      registerType: 'prompt',
+      injectRegister: false,
       includeAssets: ['icons/*.png', 'icons/icon.svg'],
       manifest: {
         name: 'Procedures',
