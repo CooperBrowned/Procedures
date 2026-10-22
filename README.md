@@ -33,6 +33,7 @@ cargo test -p procedures-core
 cargo clippy --workspace --all-targets -- -D warnings
 npm --prefix web run check
 npm --prefix web test
+npm run test:integration                  # API suite: starts its own wrangler dev on :8799 with tests/test.env
 ```
 
 ## Deploy (later)

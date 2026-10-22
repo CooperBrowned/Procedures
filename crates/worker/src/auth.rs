@@ -125,18 +125,55 @@ pub async fn callback(req: &Request, env: &Env) -> Result<Response, ApiError> {
     let domain = email_domain(&email).ok_or_else(|| ApiError::new(403, "unsupported email address"))?;
 
     let user_id = sign_in_user(&db, env, &identity.sub, &email, &domain, identity.name.as_deref(), now).await?;
-
-    let token = random_token()?;
-    let session = stmt(
-        &db,
-        "INSERT INTO sessions (token_hash, user_id, created_ms, expires_ms, last_seen_ms) VALUES (?1, ?2, ?3, ?4, ?3)",
-        &[s(&session_token_hash(&token)), s(&user_id), n(now), n(now + SESSION_TTL_MS)],
-    )?;
-    session.run().await?;
-
-    let cookies =
-        [http::set_cookie(&http::cookie_name(env, SESSION_COOKIE)?, &token, SESSION_TTL_MS / 1000), http::clear_cookie(&oauth_name)];
+    let cookies = [create_session(&db, env, &user_id, now).await?, http::clear_cookie(&oauth_name)];
     http::redirect(&ret, &cookies)
+}
+
+/// Insert a session row and return its Set-Cookie value (AUTH-06).
+async fn create_session(db: &worker::D1Database, env: &Env, user_id: &str, now: u64) -> Result<String, ApiError> {
+    let token = random_token()?;
+    stmt(
+        db,
+        "INSERT INTO sessions (token_hash, user_id, created_ms, expires_ms, last_seen_ms) VALUES (?1, ?2, ?3, ?4, ?3)",
+        &[s(&session_token_hash(&token)), s(user_id), n(now), n(now + SESSION_TTL_MS)],
+    )?
+    .run()
+    .await?;
+    Ok(http::set_cookie(&http::cookie_name(env, SESSION_COOKIE)?, &token, SESSION_TTL_MS / 1000))
+}
+
+/// The automated test suite signs in without Google. Only when all of these hold: the
+/// `TEST_LOGIN` var is "enabled" (never set in wrangler.toml), APP_ORIGIN is plain-HTTP
+/// localhost, and the request itself arrived on a loopback host. Otherwise the route 404s.
+fn test_login_enabled(req: &Request, env: &Env) -> Result<bool, ApiError> {
+    let flag = env.var("TEST_LOGIN").map(|v| v.to_string()).unwrap_or_default();
+    let origin = http::app_origin(env)?;
+    let host = req.url()?.host_str().unwrap_or_default().to_string();
+    Ok(flag == "enabled" && origin.starts_with("http://localhost:") && matches!(host.as_str(), "localhost" | "127.0.0.1"))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TestLogin {
+    email: String,
+    name: Option<String>,
+}
+
+/// POST /auth/test-login — see [`test_login_enabled`].
+pub async fn test_login(req: Request, env: &Env) -> Result<Response, ApiError> {
+    if !test_login_enabled(&req, env)? {
+        return Err(ApiError::not_found());
+    }
+    let body: TestLogin = http::read_json(req).await?;
+    let email = body.email.trim().to_ascii_lowercase();
+    let domain = email_domain(&email).ok_or_else(|| ApiError::bad_request("invalid email"))?;
+    let db = d1(env)?;
+    let now = now_ms();
+    let user_id = sign_in_user(&db, env, &format!("test:{email}"), &email, &domain, body.name.as_deref(), now).await?;
+    let cookie = create_session(&db, env, &user_id, now).await?;
+    let mut resp = http::json(&serde_json::json!({ "user_id": user_id }))?;
+    resp.headers_mut().append("Set-Cookie", &cookie)?;
+    Ok(resp)
 }
 
 fn base64_return(encoded: &str) -> String {

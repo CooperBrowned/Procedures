@@ -3,6 +3,7 @@
   import { connection } from './lib/connection.svelte';
   import { matchPath, navigate, router } from './lib/router.svelte';
   import { session } from './lib/session.svelte';
+  import Admin from './routes/Admin.svelte';
   import Home from './routes/Home.svelte';
   import NotFound from './routes/NotFound.svelte';
   import Settings from './routes/Settings.svelte';
@@ -15,6 +16,7 @@
   const Page = $derived.by(() => {
     if (matchPath('/', router.path)) return Home;
     if (matchPath('/settings', router.path)) return Settings;
+    if (matchPath('/admin', router.path)) return Admin;
     return NotFound;
   });
 </script>
@@ -28,6 +30,9 @@
       <span class="badge">{connection.unsynced} unsynced</span>
     {/if}
   </div>
+  {#if session.me?.is_admin}
+    <a href="/admin" class="nav-link" onclick={navigate}>Admin</a>
+  {/if}
   {#if session.me}
     <a href="/settings" class="me" onclick={navigate}>{session.me.display_name}</a>
   {/if}

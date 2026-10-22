@@ -18,6 +18,7 @@ Collaborative, offline-capable procedure authoring and execution app. Rust on Cl
 | `crates/worker` | `procedures-worker`: the Cloudflare Worker (HTTP routing, auth, D1, R2) and Durable Objects. Thin layer over `procedures-core`. Compiles to `wasm32-unknown-unknown`. |
 | `migrations/` | D1 SQL migrations (applied by `wrangler d1 migrations apply`). |
 | `web/` | Svelte 5 + Vite PWA frontend. |
+| `tests/` | API integration suite (vitest) against a real local Worker. Uses `tests/test.env` (fake values only) and `POST /auth/test-login`, which only works on localhost with `TEST_LOGIN=enabled`. |
 | `docs/` | Spec and milestone plan. |
 
 ## Commands
@@ -29,10 +30,12 @@ npx wrangler dev                       # local Worker + DO + D1 + R2 emulation
 npx wrangler d1 migrations apply procedures --local
 npm --prefix web run dev               # frontend dev server (proxies /api, /auth to wrangler)
 npm --prefix web run build
+npm run test:integration               # API integration suite (own wrangler dev on :8799, fake config in tests/test.env)
 ```
 
 ## Rules
 
+- **The repo is public. Never commit credentials, OAuth client IDs/secrets, API tokens, or real people's email addresses** (including admin emails). They live in `.dev.vars` (gitignored) locally and `wrangler secret put` in production. Check `git diff --cached` for them before every commit and push.
 - `#![forbid(unsafe_code)]` in every crate (SEC-02).
 - Never trust the client for permissions, lock state, revision immutability or run completion (SEC-04). Validation lives in `procedures-core` and the Worker calls it.
 - Nothing is ever hard-deleted. No delete endpoints for procedures, revisions, runs, events or audit entries (REV-08, RUN-05, HIST-02, AUD-03).
