@@ -58,7 +58,19 @@ export interface AdminUser extends Me {
 const json = (method: string, body: unknown): RequestInit => ({ method, body: JSON.stringify(body) });
 const seg = encodeURIComponent;
 
+export interface QuotaMetric {
+  key: string;
+  label: string;
+  used: number | null;
+  limit: number;
+  period: 'day' | 'total';
+  unit: string;
+  source: 'cloudflare' | 'local';
+  error: string | null;
+}
+
 export const admin = {
+  quota: () => api<{ date: string; configured: boolean; metrics: QuotaMetric[] }>('/api/admin/quota'),
   orgs: () => api<Org[]>('/api/admin/orgs'),
   createOrg: (name: string, domains: string[]) => api<Org>('/api/admin/orgs', json('POST', { name, domains })),
   renameOrg: (id: string, name: string) => api<Org>(`/api/admin/orgs/${seg(id)}`, json('PATCH', { name })),

@@ -2,6 +2,7 @@
 // installing to the Home Screen (iOS clears website data for sites not used for a while).
 
 import { startBackgroundCache } from './cache';
+import { storage } from '../storage.svelte';
 import { startOutbox } from './outbox.svelte';
 
 class DeviceStorage {
@@ -12,6 +13,7 @@ class DeviceStorage {
   async start() {
     startOutbox();
     startBackgroundCache();
+    storage.start();
     try {
       if (navigator.storage?.persisted && (await navigator.storage.persisted())) this.persisted = true;
       else if (navigator.storage?.persist) this.persisted = await navigator.storage.persist();

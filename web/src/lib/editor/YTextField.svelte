@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import * as Y from 'yjs';
+  import { LOCAL_TEXT } from './undo';
 
   // An <input> or <textarea> bound to a shared Y.Text (EDIT-13): local typing becomes minimal
   // CRDT edits; remote edits update the field while keeping the caret where the user left it.
@@ -28,7 +29,8 @@
     onblur?: () => void;
   } = $props();
 
-  const ORIGIN = Symbol('ytext-field');
+  // Shared with the undo manager, so typing can be undone (and this field skips its own echo).
+  const ORIGIN = LOCAL_TEXT;
   let el: HTMLInputElement | HTMLTextAreaElement | undefined = $state();
   let value = $state('');
 

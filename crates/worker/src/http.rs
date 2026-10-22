@@ -38,11 +38,12 @@ impl ApiError {
     }
 
     pub fn into_response(self) -> worker::Result<Response> {
-        if self.status >= 500 {
+        // Don't leak internals on 5xx. 507 (storage full, IMG-08) is an answer, not a fault.
+        let internal = self.status >= 500 && self.status != 507;
+        if internal {
             worker::console_error!("{}", self.message);
         }
-        // Don't leak internals on 5xx.
-        let msg = if self.status >= 500 { "internal error".to_string() } else { self.message };
+        let msg = if internal { "internal error".to_string() } else { self.message };
         Ok(Response::from_json(&serde_json::json!({ "error": msg }))?.with_status(self.status))
     }
 }

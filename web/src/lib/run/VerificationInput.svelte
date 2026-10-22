@@ -7,6 +7,7 @@
   import { confirmAction, feedback } from '../ui/feedback.svelte';
   import type { VerificationState } from './api';
   import type { RunConnection } from './connection.svelte';
+  import { runPrefs } from './prefs.svelte';
 
   let {
     conn,
@@ -15,9 +16,7 @@
     vs,
     disabled,
     procedureId,
-    keepFull = $bindable(false),
-  }: { conn: RunConnection; nodeId: string; def: VerificationDef; vs: VerificationState | undefined; disabled: boolean; procedureId: string; keepFull?: boolean } =
-    $props();
+  }: { conn: RunConnection; nodeId: string; def: VerificationDef; vs: VerificationState | undefined; disabled: boolean; procedureId: string } = $props();
 
   const vid = $derived(def.id);
   const label = $derived(def.label || 'Untitled');
@@ -61,14 +60,33 @@
   });
   const numberInvalid = $derived(numberValue.trim() !== '' && !DECIMAL.test(numberValue.trim()));
 
+  function setDraft(v: string | null) {
+    const { [vid]: _old, ...rest } = conn.drafts;
+    conn.drafts = v === null ? rest : { ...rest, [vid]: v };
+  }
+
   async function commitNumber() {
     if (numberDraft === null) return;
     const v = numberDraft.trim();
     if (v !== '' && !DECIMAL.test(v)) return;
     const value = v === '' ? null : v;
-    if (value !== (vs?.number ?? null)) await conn.submit({ type: 'verify.number_set', payload: { node_id: nodeId, verification_id: vid, value } });
     numberDraft = null;
+    setDraft(null);
+    if (value !== (vs?.number ?? null)) await conn.submit({ type: 'verify.number_set', payload: { node_id: nodeId, verification_id: vid, value } });
   }
+
+  function onNumberInput(v: string) {
+    numberDraft = v;
+    setDraft(DECIMAL.test(v.trim()) ? v.trim() : null);
+  }
+
+  /** iOS decimal keyboards have no minus key. */
+  function flipSign() {
+    const v = numberValue.trim();
+    onNumberInput(v.startsWith('-') ? v.slice(1) : `-${v.replace(/^\+/, '')}`);
+  }
+  const allowsNegative = $derived(def.kind.type === 'number' && (def.kind.min === null || def.kind.min.startsWith('-')));
+  const placeholder = $derived(def.kind.type === 'number' && def.kind.decimals ? `0.${'0'.repeat(def.kind.decimals)}` : '');
 
   // ---- Text (RT-04/05): exclusive lease while focused, live typing to others, commits on
   // blur, after 2 s idle and at least every 10 s.
@@ -94,6 +112,7 @@
     idleTimer = maxTimer = null;
     if (textDraft === null) return;
     const text = textDraft;
+    setDraft(null);
     if (text !== (vs?.text ?? '')) await conn.submit({ type: 'verify.text_committed', payload: { node_id: nodeId, verification_id: vid, text } });
   }
 
@@ -107,6 +126,7 @@
 
   function onTextInput(e: Event) {
     textDraft = (e.currentTarget as HTMLTextAreaElement).value;
+    setDraft(textDraft.trim() ? textDraft : null);
     if (!typingTimer) {
       typingTimer = setTimeout(() => {
         typingTimer = null;
@@ -126,7 +146,16 @@
     textDraft = null;
   }
 
+  // Completing the step sends whatever is typed here first.
+  // svelte-ignore state_referenced_locally
+  const unregister = conn.registerFlush(async () => {
+    await commitNumber();
+    await commitText();
+  });
+
   onDestroy(() => {
+    unregister();
+    setDraft(null);
     if (textDraft !== null && textDraft !== (vs?.text ?? '')) {
       // RT-07: don't lose what was typed when the view closes mid-edit.
       conn.submit({ type: 'verify.text_committed', payload: { node_id: nodeId, verification_id: vid, text: textDraft } });
@@ -147,7 +176,7 @@
     for (const file of list) {
       uploading++;
       await feedback.attempt(async () => {
-        const { attachment } = await uploadImage(procedureId, file, keepFull);
+        const { attachment } = await uploadImage(procedureId, file, runPrefs.keepFull);
         await conn.submit({ type: 'verify.image_added', payload: { node_id: nodeId, verification_id: vid, image: attachment } });
       });
       uploading--;
@@ -183,6 +212,7 @@
       class="check-row"
       role="checkbox"
       aria-checked={!!vs?.checked}
+      aria-required={required}
       {disabled}
       onclick={() => conn.submit({ type: 'verify.checkbox_set', payload: { node_id: nodeId, verification_id: vid, checked: !vs?.checked } })}
     >
@@ -196,7 +226,8 @@
       <span class="row">
         <input
           class="number-input"
-          aria-label={label}
+          aria-required={required}
+          {placeholder}
           class:invalid={numberInvalid}
           class:out={range === 'out'}
           class:in={range === 'in'}
@@ -204,11 +235,12 @@
           autocomplete="off"
           value={numberValue}
           {disabled}
-          oninput={(e) => (numberDraft = (e.currentTarget as HTMLInputElement).value)}
+          oninput={(e) => onNumberInput((e.currentTarget as HTMLInputElement).value)}
           onblur={commitNumber}
           onkeydown={(e) => e.key === 'Enter' && (e.currentTarget as HTMLInputElement).blur()}
         />
         {#if def.kind.unit}<span class="muted">{def.kind.unit}</span>{/if}
+        {#if allowsNegative && !disabled}<button type="button" class="button sign-btn" aria-label="Change sign (plus or minus)" onclick={flipSign}>±</button>{/if}
       </span>
       <span class="small" aria-live="polite">
         {#if numberInvalid}<span class="field-error">Numbers only, like 1.25</span>
@@ -222,7 +254,7 @@
     <label class="stack-tight">
       <span class="vlabel">{label}{#if def.optional}<span class="tag tag-muted">Optional</span>{/if}</span>
       <textarea
-        aria-label={label}
+        aria-required={required}
         rows="2"
         maxlength="10000"
         value={textValue}
@@ -238,8 +270,8 @@
     <div class="stack-tight">
       <span class="vlabel">{label}{#if def.optional}<span class="tag tag-muted">Optional</span>{/if}</span>
       <div class="images-strip">
-        {#each vs?.images ?? [] as a (a.id)}
-          <button class="thumb" onclick={() => open(a)} aria-label={`Open photo for ${label}`}>
+        {#each vs?.images ?? [] as a, i (a.id)}
+          <button class="thumb" onclick={() => open(a)} aria-label={`Open photo ${i + 1} of ${vs?.images.length} for ${label}`}>
             <img src={imageUrl(a.image.thumb_sha256)} alt="" loading="lazy" />
           </button>
         {/each}
@@ -257,7 +289,9 @@
             Add photos
             <input type="file" accept="image/*" multiple class="sr-only" aria-label={`Add photos for ${label}`} onchange={(e) => addFiles((e.currentTarget as HTMLInputElement).files, e.currentTarget as HTMLInputElement)} />
           </label>
-          <label class="row small"><input type="checkbox" bind:checked={keepFull} aria-label="Keep full resolution" /> Keep full resolution</label>
+          <label class="row small" title="Also keeps the original file. Remembered on this device.">
+            <input type="checkbox" checked={runPrefs.keepFull} onchange={(e) => runPrefs.setKeepFull((e.currentTarget as HTMLInputElement).checked)} /> Keep full resolution
+          </label>
         </div>
       {/if}
     </div>

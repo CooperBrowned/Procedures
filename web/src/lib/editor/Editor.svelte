@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { tick } from 'svelte';
+  import type * as Y from 'yjs';
   import { library, type ListItem, type RevisionSummary } from '../api';
   import Dialog from '../components/Dialog.svelte';
   import type { MenuItem } from '../components/Menu.svelte';
@@ -8,9 +10,24 @@
   import { copyNodes, nodesFromHtml, readClipboardNodes } from './clipboard';
   import type { DraftConnection, DraftState } from './connection';
   import type { NodeDef, RevisionContent } from './content';
-  import { addNode, deleteNodes, demote, insertNodes, moveNode, outline, promote, readNode, replaceContent, targetAfter, type InsertTarget, type OutlineNode } from './doc';
+  import {
+    addNode,
+    deleteNodes,
+    demote,
+    insertNodes,
+    moveNode,
+    nodesOf,
+    outline,
+    promote,
+    readNode,
+    replaceContent,
+    targetAfter,
+    type InsertTarget,
+    type OutlineNode,
+  } from './doc';
   import NodeCard from './NodeCard.svelte';
   import { revisionApi, type Snapshot } from './revisions';
+  import { createUndoManager, provideUndo, useUndoable } from './undo';
 
   let { conn, procedureId, revisionId }: { conn: DraftConnection; procedureId: string; revisionId: string } = $props();
 
@@ -19,6 +36,71 @@
   let status = $state<DraftState>({ status: 'connecting', synced: false, role: null, inactive: false, key: null, peers: [], error: null });
   let selected = $state(new Set<string>());
   const editable = $derived(status.status === 'online' && status.synced && !status.inactive && (status.role === 'editor' || status.role === 'owner'));
+
+  // ---- Undo / redo of this person's own changes ---------------------------------------------
+
+  let undoManager = $state<Y.UndoManager | null>(null);
+  let canUndo = $state(false);
+  let canRedo = $state(false);
+  provideUndo(() => undoManager);
+  const undoable = useUndoable();
+
+  $effect(() => {
+    const m = createUndoManager(nodesOf(conn.doc));
+    const update = () => {
+      canUndo = m.undoStack.length > 0;
+      canRedo = m.redoStack.length > 0;
+    };
+    m.on('stack-item-added', update);
+    m.on('stack-item-popped', update);
+    m.on('stack-cleared', update);
+    undoManager = m;
+    return () => {
+      m.destroy();
+      undoManager = null;
+    };
+  });
+
+  // ---- Collapsed steps, remembered for this revision in this tab ----------------------------
+
+  const collapseKey = $derived(`procedures.collapsed.${revisionId}`);
+  let collapsed = $state(new Set<string>());
+  $effect(() => {
+    try {
+      collapsed = new Set(JSON.parse(sessionStorage.getItem(collapseKey) ?? '[]'));
+    } catch {
+      collapsed = new Set();
+    }
+  });
+
+  function setCollapsed(next: Set<string>) {
+    collapsed = next;
+    try {
+      sessionStorage.setItem(collapseKey, JSON.stringify([...next]));
+    } catch {
+      // ignore
+    }
+  }
+
+  function toggle(id: string) {
+    const next = new Set(collapsed);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    setCollapsed(next);
+  }
+
+  export const collapseAll = () => setCollapsed(new Set(steps.flatMap((s) => [s.id, ...s.children.map((c) => c.id)])));
+  export const expandAll = () => setCollapsed(new Set());
+
+  /** Add a step or substep and put the cursor in its title. */
+  async function addAndFocus(parent: string | null, index?: number) {
+    const id = addNode(conn.doc, parent, index);
+    if (parent && collapsed.has(parent)) toggle(parent);
+    await tick();
+    const field = document.querySelector<HTMLElement>(`[data-node-id="${id}"] .node-head :is(input:not([type=checkbox]), textarea)`);
+    field?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    field?.focus({ preventScroll: true });
+  }
 
   $effect(() => {
     const c = conn;
@@ -66,21 +148,49 @@
     return d.title.trim() || d.instructions.trim() || d.verifications.length || d.children.length;
   };
 
-  async function remove(nodes: OutlineNode[]) {
-    if (nodes.some(hasContent)) {
-      const ok = await confirmAction({
-        title: nodes.length === 1 ? 'Delete this step?' : `Delete ${nodes.length} steps?`,
-        message: 'Substeps are deleted with their step. You can bring them back from Version history.',
-        confirmLabel: 'Delete',
-        danger: true,
-      });
-      if (!ok) return;
-    }
-    deleteNodes(
-      conn.doc,
-      nodes.map((n) => n.id),
-    );
+  function remove(nodes: OutlineNode[]) {
+    const ids = nodes.map((n) => n.id);
+    const label = nodes.length === 1 ? 'Step deleted' : `${nodes.length} steps deleted`;
+    if (nodes.some(hasContent)) undoable(label, () => deleteNodes(conn.doc, ids));
+    else deleteNodes(conn.doc, ids);
     selected = new Set();
+  }
+
+  const allNodes = () => steps.flatMap((s) => [s, ...s.children]);
+
+  // ---- Keyboard: undo/redo anywhere in the editor; copy/paste/delete for selected steps ------
+
+  function onKey(e: KeyboardEvent) {
+    if (!editable && !(e.ctrlKey || e.metaKey)) return;
+    const t = e.target as HTMLElement;
+    if (t.closest('dialog')) return;
+    const mod = e.ctrlKey || e.metaKey;
+    const key = e.key.toLowerCase();
+    if (mod && key === 'z' && editable) {
+      e.preventDefault();
+      if (e.shiftKey) undoManager?.redo();
+      else undoManager?.undo();
+      return;
+    }
+    if (mod && key === 'y' && editable) {
+      e.preventDefault();
+      undoManager?.redo();
+      return;
+    }
+    // The rest act on selected steps, not on text being edited.
+    if (selected.size === 0 || t.closest('input:not([type=checkbox]), textarea, select, [contenteditable]')) return;
+    if (mod && key === 'c') {
+      e.preventDefault();
+      copy(selectedNodes());
+    } else if (mod && key === 'v' && editable) {
+      e.preventDefault();
+      paste(allNodes().filter((n) => selected.has(n.id)).at(-1)?.id ?? null);
+    } else if ((e.key === 'Delete' || e.key === 'Backspace') && editable) {
+      e.preventDefault();
+      remove(allNodes().filter((n) => selected.has(n.id)));
+    } else if (e.key === 'Escape') {
+      selected = new Set();
+    }
   }
 
   // ---- Per-node menu ------------------------------------------------------------------------
@@ -91,16 +201,20 @@
 
   function menuFor(n: OutlineNode, parent: OutlineNode | null, index: number, count: number): MenuItem[] {
     const copyItem = { label: 'Copy', onselect: () => copy([readNode(n)]) };
-    if (!editable) return [copyItem];
+    const selectItem = { label: selected.has(n.id) ? 'Deselect' : 'Select', onselect: () => select(n.id, !selected.has(n.id)) };
+    if (!editable) return [copyItem, selectItem];
     const isStep = parent === null;
     return [
-      { label: 'Add substep', hidden: !isStep, onselect: () => addNode(conn.doc, n.id) },
-      { label: isStep ? 'Insert step below' : 'Insert substep below', onselect: () => addNode(conn.doc, parent?.id ?? null, index + 1) },
+      { label: 'Add substep', hidden: !isStep, onselect: () => addAndFocus(n.id) },
+      { label: isStep ? 'Insert step below' : 'Insert substep below', onselect: () => addAndFocus(parent?.id ?? null, index + 1) },
+      { label: 'Paste below', onselect: () => paste(n.id) },
+      { label: 'Import steps below…', onselect: () => openImport(n.id) },
       { label: 'Move up', disabled: index === 0, onselect: () => report(moveNode(conn.doc, n.id, parent?.id ?? null, index - 1)) },
       { label: 'Move down', disabled: index === count - 1, onselect: () => report(moveNode(conn.doc, n.id, parent?.id ?? null, index + 1)) },
       { label: 'Make substep', hidden: !isStep, onselect: () => report(demote(conn.doc, n.id)) },
       { label: 'Make step', hidden: isStep, onselect: () => report(promote(conn.doc, n.id)) },
       copyItem,
+      selectItem,
       { label: 'Delete', danger: true, onselect: () => remove([n]) },
     ];
   }
@@ -215,9 +329,14 @@
   let importProcedure = $state<{ id: string; title: string; revisions: RevisionSummary[] } | null>(null);
   let importContent = $state<RevisionContent | null>(null);
   let importSelected = $state(new Set<string>());
+  let importRevisionId = $state('');
+  let importAfter = $state<string | null>(null);
+  let importTimer: ReturnType<typeof setTimeout> | null = null;
 
-  export function openImport() {
+  /** EDIT-18: import below `afterNodeId`, or at the end. */
+  export function openImport(afterNodeId: string | null = null) {
     importOpen = true;
+    importAfter = afterNodeId;
     importProcedure = null;
     importContent = null;
     importSelected = new Set();
@@ -225,7 +344,13 @@
   }
 
   async function searchImport() {
-    importResults = (await feedback.attempt(() => library.search(importQuery))) ?? [];
+    const found = (await feedback.attempt(() => library.search(importQuery))) ?? [];
+    importResults = found.filter((p) => p.id !== procedureId);
+  }
+
+  function onImportQuery() {
+    if (importTimer) clearTimeout(importTimer);
+    importTimer = setTimeout(searchImport, 250);
   }
 
   async function chooseProcedure(id: string) {
@@ -237,6 +362,7 @@
   }
 
   async function chooseRevision(id: string) {
+    importRevisionId = id;
     const r = await feedback.attempt(() => revisionApi.get(id));
     importContent = r?.content ?? null;
     importSelected = new Set();
@@ -250,8 +376,8 @@
       else picked.push(...s.children.filter((c) => importSelected.has(c.id)).map((c) => ({ ...c, children: [] })));
     }
     if (!picked.length) return;
-    // Imported substeps arrive as steps (EDIT-20) at the end of the draft.
-    insert(picked, { parent: null, index: steps.length });
+    // Imported substeps arrive as steps (EDIT-20), below the chosen step or at the end.
+    insert(picked, importAfter ? targetAfter(conn.doc, importAfter) : { parent: null, index: steps.length });
     importOpen = false;
   }
 
@@ -288,6 +414,8 @@
   const reasonLabel: Record<string, string> = { session: 'Editing session', locked: 'Locked' };
 </script>
 
+<svelte:window onkeydown={onKey} />
+
 {#if !editable}
   <div class="banner" role="status">
     {#if status.status === 'offline'}
@@ -315,6 +443,7 @@
 {#if selected.size > 0}
   <div class="selection-bar" role="toolbar" aria-label="Selected steps">
     <span class="grow">{selected.size} selected</span>
+    <button class="button" onclick={() => (selected = new Set(allNodes().map((n) => n.id)))}>Select all</button>
     <button class="button" onclick={() => copy(selectedNodes())}>Copy</button>
     {#if editable}
       <button
@@ -329,7 +458,7 @@
   </div>
 {/if}
 
-<div class="outline" class:dragging={drag !== null} bind:this={list} onpointerdown={onPointerDown} onpointermove={onPointerMove} onpointerup={onPointerUp} onpointercancel={onPointerUp} role="list">
+<div class="outline" class:selecting={selected.size > 0} class:dragging={drag !== null} bind:this={list} onpointerdown={onPointerDown} onpointermove={onPointerMove} onpointerup={onPointerUp} onpointercancel={onPointerUp} role="list">
   {#if status.synced && steps.length === 0}
     <p class="card empty muted">No steps yet. {editable ? 'Add the first step below.' : ''}</p>
   {/if}
@@ -345,6 +474,8 @@
         peers={status.peers}
         {procedureId}
         selected={selected.has(step.id)}
+        expanded={!collapsed.has(step.id)}
+        ontoggle={() => toggle(step.id)}
         menu={menuFor(step, null, si, steps.length)}
         onselect={(on) => select(step.id, on)}
         onpresence={(n) => conn.setPresence(n)}
@@ -361,6 +492,8 @@
             peers={status.peers}
             {procedureId}
             selected={selected.has(child.id)}
+            expanded={!collapsed.has(child.id)}
+            ontoggle={() => toggle(child.id)}
             menu={menuFor(child, step, ci, step.children.length)}
             onselect={(on) => select(child.id, on)}
             onpresence={(n) => conn.setPresence(n)}
@@ -368,16 +501,19 @@
         </div>
       {/each}
       {#if editable}
-        <button class="button add-substep" onclick={() => addNode(conn.doc, step.id)}>+ Substep in {si + 1}</button>
+        <button class="button add-substep" onclick={() => addAndFocus(step.id)}>+ Substep in {si + 1}</button>
       {/if}
     </div>
   {/each}
 </div>
 
 {#if editable}
-  <div class="row wrap">
-    <button class="button primary" onclick={() => addNode(conn.doc, null)}>+ Add step</button>
+  <div class="row wrap editor-tools">
+    <button class="button primary" onclick={() => addAndFocus(null)}>+ Add step</button>
     <button class="button" onclick={() => paste(steps.at(-1)?.id ?? null)}>Paste steps</button>
+    <span class="grow"></span>
+    <button class="button" disabled={!canUndo} onclick={() => undoManager?.undo()} title="Undo (Ctrl+Z)" aria-label="Undo">↶ <span class="hide-narrow">Undo</span></button>
+    <button class="button" disabled={!canRedo} onclick={() => undoManager?.redo()} title="Redo (Ctrl+Shift+Z)" aria-label="Redo">↷ <span class="hide-narrow">Redo</span></button>
   </div>
 {/if}
 
@@ -395,7 +531,7 @@
         searchImport();
       }}
     >
-      <label class="grow"><span class="sr-only">Search procedures</span><input type="search" bind:value={importQuery} placeholder="Search procedures" /></label>
+      <label class="grow"><span class="sr-only">Search procedures</span><input type="search" bind:value={importQuery} oninput={onImportQuery} placeholder="Search procedures" /></label>
       <button class="button">Search</button>
     </form>
     <ul class="list picker">
@@ -411,16 +547,19 @@
       <strong class="grow">{importProcedure.title}</strong>
       <label>
         <span class="sr-only">Revision</span>
-        <select onchange={(e) => chooseRevision((e.currentTarget as HTMLSelectElement).value)}>
+        <select value={importRevisionId} onchange={(e) => chooseRevision((e.currentTarget as HTMLSelectElement).value)}>
           {#each [...importProcedure.revisions].reverse() as r (r.id)}<option value={r.id}>Rev {r.letter} {r.state === 'draft' ? '(draft)' : ''}</option>{/each}
         </select>
       </label>
     </div>
     {#if importContent}
-      <p class="muted small">Pick steps or substeps to copy into this draft. They're added at the end; copied substeps become steps.</p>
+      <p class="muted small">Pick steps or substeps to copy into this draft. They’re added {importAfter ? 'below the step you chose' : 'at the end'}; copied substeps become steps.</p>
       <RevisionView content={importContent} selectable bind:selected={importSelected} />
       <div class="row dialog-actions">
-        <button class="button primary" disabled={importSelected.size === 0} onclick={doImport}>Import {importSelected.size || ''}</button>
+        <button type="button" class="button" onclick={() => (importOpen = false)}>Cancel</button>
+        <button class="button primary" disabled={importSelected.size === 0} onclick={doImport}>
+          {importSelected.size ? `Import ${importSelected.size} step${importSelected.size === 1 ? '' : 's'}` : 'Pick steps to import'}
+        </button>
       </div>
     {/if}
   {/if}

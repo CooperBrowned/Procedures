@@ -8,7 +8,7 @@
 use crate::admin::require_admin;
 use crate::db::d1;
 use crate::http::{self, ApiError};
-use crate::images::{storage_used, STORAGE_CAP_BYTES};
+use crate::images::{storage_cap, storage_used};
 use crate::util::now_ms;
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -108,7 +108,7 @@ pub async fn quota(req: &Request, env: &Env) -> Result<Response, ApiError> {
             key: "r2_storage",
             label: "Image storage (R2)",
             used: Some(r2_local),
-            limit: STORAGE_CAP_BYTES,
+            limit: storage_cap(env),
             period: "total",
             unit: "bytes",
             source: "local",

@@ -18,10 +18,17 @@ interface PendingConfirm extends ConfirmOptions {
   resolve: (ok: boolean) => void;
 }
 
+export interface ToastAction {
+  label: string;
+  run: () => void;
+}
+
 interface Toast {
   id: number;
   message: string;
   kind: 'info' | 'error';
+  /** e.g. "Undo" after an action that can be reversed, instead of asking first. */
+  action?: ToastAction;
 }
 
 class Feedback {
@@ -39,10 +46,10 @@ class Feedback {
     this.confirmation = null;
   }
 
-  toast(message: string, kind: Toast['kind'] = 'info') {
+  toast(message: string, kind: Toast['kind'] = 'info', action?: ToastAction) {
     const id = this.nextId++;
-    this.toasts = [...this.toasts, { id, message, kind }];
-    setTimeout(() => this.dismiss(id), kind === 'error' ? 8000 : 4000);
+    this.toasts = [...this.toasts.slice(-3), { id, message, kind, action }];
+    setTimeout(() => this.dismiss(id), action ? 7000 : kind === 'error' ? 8000 : 4000);
   }
 
   dismiss(id: number) {
@@ -62,4 +69,4 @@ class Feedback {
 
 export const feedback = new Feedback();
 export const confirmAction = (o: ConfirmOptions) => feedback.confirm(o);
-export const toast = (m: string, kind?: 'info' | 'error') => feedback.toast(m, kind);
+export const toast = (m: string, kind?: 'info' | 'error', action?: ToastAction) => feedback.toast(m, kind, action);

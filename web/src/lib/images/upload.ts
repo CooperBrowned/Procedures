@@ -4,6 +4,7 @@ import { ApiError } from '../api';
 import type { ImageAttachment } from '../run/events';
 import { isNetworkError } from '../offline/cache';
 import { outbox } from '../offline/outbox.svelte';
+import { storage } from '../storage.svelte';
 import { processImage, type ProcessedImage } from './process';
 
 function b64url(text: string): string {
@@ -50,6 +51,7 @@ export async function uploadImage(procedureId: string, file: File, keepFull: boo
         continue;
       } catch (e) {
         if (!isNetworkError(e) && !(e instanceof ApiError && e.status === 507)) throw e;
+        if (e instanceof ApiError && e.status === 507) storage.refresh();
         deferred = true;
       }
     }
@@ -65,4 +67,8 @@ export interface StorageMeter {
   full: boolean;
 }
 
-export const storageMeter = async (): Promise<StorageMeter> => (await fetch('/api/storage', { credentials: 'same-origin' })).json();
+export async function storageMeter(): Promise<StorageMeter> {
+  const res = await fetch('/api/storage', { credentials: 'same-origin' });
+  if (!res.ok) throw new ApiError(res.status, res.statusText);
+  return res.json();
+}

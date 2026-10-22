@@ -1,36 +1,50 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { admin, type AdminUser, type Org } from '../lib/api';
+  import PageHeader from '../lib/components/PageHeader.svelte';
+  import QuotaPanel from '../lib/components/QuotaPanel.svelte';
   import { session } from '../lib/session.svelte';
-  import { confirmAction } from '../lib/ui/feedback.svelte';
+  import { confirmAction, toast } from '../lib/ui/feedback.svelte';
 
   let orgs = $state<Org[]>([]);
   let users = $state<AdminUser[]>([]);
-  let error = $state('');
+  // Errors show next to the form they're about, not at the top of a long page.
+  let errors = $state<Record<string, string>>({});
+  let busy = $state<string | null>(null);
   let query = $state('');
+  let searchTimer: ReturnType<typeof setTimeout> | null = null;
 
   let newName = $state('');
   let newDomains = $state('');
   let domainInputs = $state<Record<string, string>>({});
   let renaming = $state<Record<string, string>>({});
 
-  async function run(task: () => Promise<void>) {
-    error = '';
+  async function run(where: string, task: () => Promise<void>, done?: string) {
+    errors = { ...errors, [where]: '' };
+    busy = where;
     try {
       await task();
+      if (done) toast(done);
     } catch (e) {
-      error = e instanceof Error ? e.message : String(e);
+      errors = { ...errors, [where]: e instanceof Error ? e.message : String(e) };
+    } finally {
+      busy = null;
     }
   }
 
   const loadOrgs = () =>
-    run(async () => {
+    run('orgs', async () => {
       orgs = await admin.orgs();
     });
   const loadUsers = () =>
-    run(async () => {
+    run('users', async () => {
       users = await admin.users(query);
     });
+
+  function onQuery() {
+    if (searchTimer) clearTimeout(searchTimer);
+    searchTimer = setTimeout(loadUsers, 250);
+  }
 
   onMount(() => {
     loadOrgs();
@@ -44,22 +58,30 @@
   function createOrg(e: SubmitEvent) {
     e.preventDefault();
     const domains = newDomains.split(/[\s,]+/).filter(Boolean);
-    run(async () => {
-      const o = await admin.createOrg(newName, domains);
-      orgs = [...orgs, o].sort((a, b) => a.name.localeCompare(b.name));
-      newName = '';
-      newDomains = '';
-    });
+    run(
+      'new',
+      async () => {
+        const o = await admin.createOrg(newName, domains);
+        orgs = [...orgs, o].sort((a, b) => a.name.localeCompare(b.name));
+        newName = '';
+        newDomains = '';
+      },
+      'Organization created',
+    );
   }
 
   function addDomain(e: SubmitEvent, org: Org) {
     e.preventDefault();
     const d = (domainInputs[org.id] ?? '').trim();
     if (!d) return;
-    run(async () => {
-      replaceOrg(await admin.addDomain(org.id, d));
-      domainInputs[org.id] = '';
-    });
+    run(
+      org.id,
+      async () => {
+        replaceOrg(await admin.addDomain(org.id, d));
+        domainInputs[org.id] = '';
+      },
+      `${d} added to ${org.name}`,
+    );
   }
 
   async function removeDomain(org: Org, domain: string) {
@@ -70,17 +92,25 @@
       danger: true,
     });
     if (!ok) return;
-    run(async () => replaceOrg(await admin.removeDomain(org.id, domain)));
+    run(org.id, async () => replaceOrg(await admin.removeDomain(org.id, domain)), `${domain} removed`);
   }
 
   function rename(e: SubmitEvent, org: Org) {
     e.preventDefault();
     const name = renaming[org.id];
     if (name === undefined) return;
-    run(async () => {
-      replaceOrg(await admin.renameOrg(org.id, name));
+    if (!name.trim() || name.trim() === org.name) {
       delete renaming[org.id];
-    });
+      return;
+    }
+    run(
+      org.id,
+      async () => {
+        replaceOrg(await admin.renameOrg(org.id, name.trim()));
+        delete renaming[org.id];
+      },
+      'Renamed',
+    );
   }
 
   async function toggleAdmin(u: AdminUser) {
@@ -91,10 +121,14 @@
       danger: u.is_admin,
     });
     if (!ok) return;
-    run(async () => {
-      const updated = await admin.setAdmin(u.id, !u.is_admin);
-      users = users.map((x) => (x.id === u.id ? updated : x));
-    });
+    run(
+      'users',
+      async () => {
+        const updated = await admin.setAdmin(u.id, !u.is_admin);
+        users = users.map((x) => (x.id === u.id ? updated : x));
+      },
+      u.is_admin ? `${u.display_name} is no longer an admin` : `${u.display_name} is now an admin`,
+    );
   }
 </script>
 
@@ -105,15 +139,14 @@
   </section>
 {:else}
   <section class="stack">
-    <h1>Admin</h1>
+    <PageHeader title="Admin" />
     <p class="muted">Admins manage organizations and other admins. Being an admin doesn't give access to anyone's procedures.</p>
 
-    {#if error}
-      <p class="card error" role="alert">{error}</p>
-    {/if}
+    <QuotaPanel />
 
     <h2>Organizations</h2>
     <p class="muted">Anyone whose Google email is on one of an org's domains is a member. Domains match exactly.</p>
+    {#if errors.orgs}<p class="field-error" role="alert">{errors.orgs}</p>{/if}
 
     {#each orgs as org (org.id)}
       <article class="card stack">
@@ -123,8 +156,8 @@
               <span class="sr-only">Org name</span>
               <input bind:value={renaming[org.id]} maxlength="200" required />
             </label>
-            <button class="button primary">Save</button>
             <button type="button" class="button" onclick={() => delete renaming[org.id]}>Cancel</button>
+            <button class="button primary" disabled={busy === org.id}>Save</button>
           </form>
         {:else}
           <div class="row wrap">
@@ -150,8 +183,9 @@
             <span class="sr-only">Add a domain to {org.name}</span>
             <input bind:value={domainInputs[org.id]} placeholder="example.edu" autocapitalize="off" spellcheck="false" />
           </label>
-          <button class="button">Add domain</button>
+          <button class="button" disabled={busy === org.id}>Add domain</button>
         </form>
+        {#if errors[org.id]}<p class="field-error" role="alert">{errors[org.id]}</p>{/if}
       </article>
     {/each}
 
@@ -165,7 +199,8 @@
         Domains (comma or space separated)
         <input bind:value={newDomains} placeholder="example.edu, mail.example.edu" required autocapitalize="off" spellcheck="false" />
       </label>
-      <div><button class="button primary">Create organization</button></div>
+      {#if errors.new}<p class="field-error" role="alert">{errors.new}</p>{/if}
+      <div><button class="button primary" disabled={busy === 'new'}>{busy === 'new' ? 'Creating…' : 'Create organization'}</button></div>
     </form>
 
     <h2>Users and admins</h2>
@@ -178,11 +213,12 @@
     >
       <label class="grow">
         <span class="sr-only">Search users</span>
-        <input type="search" bind:value={query} placeholder="Search by name or email" />
+        <input type="search" bind:value={query} oninput={onQuery} placeholder="Search by name or email" />
       </label>
       <button class="button">Search</button>
     </form>
 
+    {#if errors.users}<p class="field-error" role="alert">{errors.users}</p>{/if}
     <ul class="card list">
       {#each users as u (u.id)}
         <li class="row wrap">

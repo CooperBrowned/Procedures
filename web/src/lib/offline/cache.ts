@@ -11,7 +11,8 @@ const REFRESH_EVERY_MS = 10 * 60 * 1000;
 /** Thrown when a request fails because the device is offline and nothing is cached. */
 export class OfflineError extends Error {
   constructor(path: string) {
-    super(`You're offline and ${path} isn't saved on this device yet.`);
+    super('You’re offline, and this isn’t saved on this device yet. Open it once while online, or use Keep offline in its menu.');
+    this.name = `OfflineError(${path})`;
   }
 }
 
@@ -65,11 +66,21 @@ export async function purgeFor(path: string) {
  * GET through the cache: network first; on success the response is saved, on a network failure
  * the saved copy is returned. 403/404 means access is gone, so the saved copy is purged.
  */
+const SLOW_MS = 4_000;
+
 export async function cachedGet<T>(path: string, fetcher: () => Promise<T>, opts: { touch?: boolean } = {}): Promise<T> {
   try {
-    const data = await fetcher();
-    await saveCached(path, data, opts).catch(() => {});
-    return data;
+    const network = fetcher().then(async (data) => {
+      await saveCached(path, data, opts).catch(() => {});
+      return data;
+    });
+    network.catch(() => {}); // if the saved copy wins, a later failure is not an error
+    // Slow network: show the saved copy after a few seconds; the answer still updates the cache.
+    const slow = new Promise<T | undefined>((resolve) =>
+      setTimeout(() => readCached<T>(path).then(resolve, () => resolve(undefined)), SLOW_MS),
+    );
+    const first = await Promise.race([network, slow]);
+    return first !== undefined ? (first as T) : await network;
   } catch (e) {
     const status = statusOf(e);
     if (status === 403 || status === 404) await purgeFor(path).catch(() => {});
@@ -224,4 +235,44 @@ export function startBackgroundCache() {
   setTimeout(go, 5_000);
   timer = setInterval(go, REFRESH_EVERY_MS);
   addEventListener('online', go);
+}
+
+// ---- Recently used, for "Continue where you left off" (Home) and Settings --------------------
+
+export interface RecentItems<R> {
+  runs: R[];
+  procedures: { id: string; title: string; usedAt: number }[];
+}
+
+/** Runs and procedures this device opened or changed, most recent first. */
+export async function recentItems<R = unknown>(limit = 5): Promise<RecentItems<R>> {
+  const db = await openStore();
+  const all = (await db.getAll('responses')).filter((r) => r.usedAt > 0).sort((a, b) => b.usedAt - a.usedAt);
+  const runs: R[] = [];
+  const procedures: RecentItems<R>['procedures'] = [];
+  for (const r of all) {
+    if (/^\/api\/runs\/[^/]+$/.test(r.path)) {
+      const summary = (r.data as { summary?: R } | null)?.summary;
+      if (summary && runs.length < limit) runs.push(summary);
+    } else if (/^\/api\/procedures\/[^/]+$/.test(r.path)) {
+      const d = r.data as { id?: string; title?: string } | null;
+      if (d?.id && d.title && procedures.length < limit) procedures.push({ id: d.id, title: d.title, usedAt: r.usedAt });
+    }
+  }
+  return { runs, procedures };
+}
+
+/** Names for ids kept offline, from the saved copies. */
+export async function keptNames(): Promise<{ kind: 'procedures' | 'runs'; id: string; name: string }[]> {
+  const keep = await keepSet();
+  const out: { kind: 'procedures' | 'runs'; id: string; name: string }[] = [];
+  for (const id of keep.procedures) {
+    const d = await readCached<{ title?: string }>(`/api/procedures/${id}`).catch(() => undefined);
+    out.push({ kind: 'procedures', id, name: d?.title ?? 'Procedure' });
+  }
+  for (const id of keep.runs) {
+    const d = await readCached<{ summary?: { name: string; procedure_title: string } }>(`/api/runs/${id}`).catch(() => undefined);
+    out.push({ kind: 'runs', id, name: d?.summary ? `${d.summary.procedure_title} · ${d.summary.name}` : 'Run' });
+  }
+  return out;
 }

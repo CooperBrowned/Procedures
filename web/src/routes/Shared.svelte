@@ -1,13 +1,17 @@
 <script lang="ts">
   import { library, type Listing } from '../lib/api';
   import ItemList from '../lib/components/ItemList.svelte';
+  import LoadState from '../lib/components/LoadState.svelte';
+  import PageHeader from '../lib/components/PageHeader.svelte';
+  import { flag, setFlag } from '../lib/urlstate';
 
   // SHR-07: everything shared directly with me, my email or my org.
   let listing = $state<Listing | null>(null);
   let error = $state('');
-  let showInactive = $state(false);
+  const showInactive = $derived(flag('inactive'));
 
-  $effect(() => {
+  function load() {
+    error = '';
     library
       .shared(showInactive)
       .then((l) => {
@@ -15,19 +19,23 @@
         error = '';
       })
       .catch((e) => (error = e instanceof Error ? e.message : String(e)));
+  }
+
+  $effect(() => {
+    void showInactive;
+    load();
   });
 </script>
 
 <section class="stack">
-  <h1>Shared with me</h1>
-  <label class="row small">
-    <input type="checkbox" bind:checked={showInactive} />
-    Show inactive
-  </label>
-  {#if error}<p class="card error" role="alert">{error}</p>{/if}
+  <PageHeader title="Shared with me" />
+  <div class="row wrap">
+    <h2 class="grow">Procedures and folders</h2>
+    <label class="row small"><input type="checkbox" checked={showInactive} onchange={(e) => setFlag('inactive', (e.currentTarget as HTMLInputElement).checked)} /> Show inactive</label>
+  </div>
   {#if listing}
-    <ItemList folders={listing.folders} procedures={listing.procedures} empty="Nothing has been shared with you yet." />
-  {:else if !error}
-    <p class="muted">Loading…</p>
+    <ItemList folders={listing.folders} procedures={listing.procedures} empty="Nothing has been shared with you yet. When someone shares a procedure or folder with you, it appears here." />
+  {:else}
+    <LoadState {error} onretry={load} />
   {/if}
 </section>

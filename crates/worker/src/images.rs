@@ -4,7 +4,7 @@
 
 use crate::acl::{require, resolve, Kind};
 use crate::auth::require_user;
-use crate::db::{self, all, d1, first, n, opt, s, stmt};
+use crate::db::{self, all, audit, d1, first, n, opt, s, stmt};
 use crate::http::{self, ApiError};
 use crate::util::now_ms;
 use procedures_core::access::Role;
@@ -48,15 +48,32 @@ pub(crate) async fn storage_used(db: &worker::D1Database) -> Result<u64, ApiErro
     Ok(first::<U>(db, "SELECT SUM(bytes) AS used FROM images", &[]).await?.and_then(|u| u.used).unwrap_or(0.0) as u64)
 }
 
-fn storage(used: u64) -> Storage {
-    let ratio = used as f64 / STORAGE_CAP_BYTES as f64;
-    Storage { used_bytes: used, cap_bytes: STORAGE_CAP_BYTES, warn: ratio >= WARN_AT, full: ratio >= BLOCK_AT }
+/// The R2 cap (IMG-08). `STORAGE_CAP_BYTES` overrides it, so tests can simulate a nearly full
+/// bucket without uploading gigabytes.
+pub fn storage_cap(env: &Env) -> u64 {
+    env.var("STORAGE_CAP_BYTES").ok().and_then(|v| v.to_string().parse().ok()).filter(|c| *c > 0).unwrap_or(STORAGE_CAP_BYTES)
+}
+
+fn storage(used: u64, cap: u64) -> Storage {
+    let ratio = used as f64 / cap as f64;
+    Storage { used_bytes: used, cap_bytes: cap, warn: ratio >= WARN_AT, full: ratio >= BLOCK_AT }
+}
+
+/// "ok" | "warn" | "full", for auditing when the state changes (AUD-01).
+fn level(s: &Storage) -> &'static str {
+    if s.full {
+        "full"
+    } else if s.warn {
+        "warn"
+    } else {
+        "ok"
+    }
 }
 
 /// GET /api/storage — IMG-08 meter, shown to everyone.
 pub async fn meter(req: &Request, env: &Env) -> Result<Response, ApiError> {
     require_user(req, env).await?;
-    http::json(&storage(storage_used(&d1(env)?).await?))
+    http::json(&storage(storage_used(&d1(env)?).await?, storage_cap(env)))
 }
 
 /// POST /api/images?procedure_id=&variant=compressed|thumb|full&sha256=&width=&height=
@@ -108,7 +125,25 @@ pub async fn upload(req: Request, env: &Env) -> Result<Response, ApiError> {
         db.batch(vec![ref_stmt]).await?;
         return http::json(&serde_json::json!({ "sha256": sha, "bytes": e.bytes, "existing": true }));
     }
-    if storage(storage_used(&db).await? + len).full {
+    let cap = storage_cap(env);
+    let before = storage(storage_used(&db).await?, cap);
+    let after = storage(before.used_bytes + len, cap);
+    if after.full {
+        // IMG-08: uploads stop; everything else keeps working. Devices keep the photo in their outbox.
+        if !before.full {
+            let _ = db
+                .batch(vec![audit(
+                    &db,
+                    now,
+                    Some(&user.id),
+                    "storage.full",
+                    "storage",
+                    "r2",
+                    None,
+                    serde_json::json!({ "used_bytes": before.used_bytes, "cap_bytes": cap }),
+                )?])
+                .await;
+        }
         return Err(ApiError::new(507, "storage_full"));
     }
 
@@ -157,6 +192,19 @@ pub async fn upload(req: Request, env: &Env) -> Result<Response, ApiError> {
         ref_stmt,
     ])
     .await?;
+    if level(&after) != level(&before) {
+        db.batch(vec![audit(
+            &db,
+            now,
+            Some(&user.id),
+            &format!("storage.{}", level(&after)),
+            "storage",
+            "r2",
+            None,
+            serde_json::json!({ "used_bytes": after.used_bytes, "cap_bytes": cap }),
+        )?])
+        .await?;
+    }
     Ok(http::json(&serde_json::json!({ "sha256": sha, "bytes": len, "existing": false }))?.with_status(201))
 }
 

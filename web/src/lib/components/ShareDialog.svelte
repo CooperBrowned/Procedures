@@ -2,7 +2,7 @@
   import { sharing, type Kind, type NewShare, type ShareEntry, type Shares } from '../api';
   import { session } from '../session.svelte';
   import Dialog from './Dialog.svelte';
-  import { confirmAction } from '../ui/feedback.svelte';
+  import { confirmAction, toast } from '../ui/feedback.svelte';
 
   let { open = $bindable(false), kind, id, name, onchange }: { open: boolean; kind: Kind; id: string; name: string; onchange?: () => void } =
     $props();
@@ -167,6 +167,22 @@
       <input type="checkbox" checked={!!everyoneGrant} disabled={busy} onchange={(e) => toggleEveryone((e.currentTarget as HTMLInputElement).checked)} />
       Anyone with the link who signs in can view
     </label>
+    <div class="row wrap">
+      <button
+        type="button"
+        class="button"
+        onclick={async () => {
+          const url = `${location.origin}/${kind === 'folder' ? 'f' : 'p'}/${id}`;
+          try {
+            await navigator.clipboard.writeText(url);
+            toast('Link copied');
+          } catch {
+            toast(url);
+          }
+        }}>Copy link</button
+      >
+      <span class="muted small">People need access (above) to open it.</span>
+    </div>
 
     <p class="notice small">
       Photos taken in runs keep all their metadata, including GPS location. Anyone who can view this {kind} can see where its photos were

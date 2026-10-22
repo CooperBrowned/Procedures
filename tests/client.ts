@@ -61,7 +61,7 @@ export class Client {
   del = <T = any>(path: string) => this.req<T>('DELETE', path);
 }
 
-/** Read-only SQL against the suite's local D1, for assertions on audit rows etc. */
+/** SQL against the suite's local D1: assertions on audit rows, and setting up simulations (IMG-08). */
 export function sql<T = Record<string, unknown>>(query: string): T[] {
   const dir = inject('persistDir');
   const wrangler = join(ROOT, 'node_modules', 'wrangler', 'bin', 'wrangler.js');

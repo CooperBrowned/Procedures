@@ -135,8 +135,52 @@ a {
 
 .me {
   min-height: 44px;
+  min-width: 44px;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.me-name {
+  max-width: 14ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.icon-link {
+  min-height: 44px;
+  min-width: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text);
+  border-radius: 8px;
+}
+
+.icon-link[aria-current='page'] {
+  color: var(--accent);
+}
+
+.topbar .status-text {
+  white-space: nowrap;
+}
+
+@media (max-width: 479px) {
+  .topbar {
+    gap: 4px;
+  }
+
+  .topbar .status-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
 }
 
 .card {
@@ -413,7 +457,7 @@ h3 {
 
 .crumbs a,
 .link {
-  min-height: 32px;
+  min-height: 44px;
   display: inline-flex;
   align-items: center;
 }
@@ -466,7 +510,7 @@ h3 {
 
 details summary {
   cursor: pointer;
-  min-height: 32px;
+  min-height: 44px;
   font-weight: 600;
 }
 
@@ -519,6 +563,22 @@ input[type='checkbox'] {
 
 .dialog-head h2 {
   font-size: 1.1rem;
+  /* Room for the close button, which sits over the header's right end. */
+  padding-right: 48px;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+}
+
+.dialog {
+  position: relative;
+}
+
+.dialog-close {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 2;
 }
 
 .dialog-body {
@@ -737,7 +797,7 @@ textarea.invalid {
 }
 
 .rev-switch select {
-  min-height: 36px;
+  min-height: 44px;
   padding: 4px 8px;
 }
 
@@ -916,7 +976,7 @@ textarea.invalid {
 }
 
 .drag-handle {
-  min-width: 32px;
+  min-width: 44px;
   min-height: 44px;
   border: none;
   background: none;
@@ -941,8 +1001,9 @@ textarea.invalid {
 }
 
 .node-select {
-  width: 20px;
-  height: 20px;
+  width: 22px;
+  height: 22px;
+  margin: 11px;
 }
 
 .node-body {
@@ -952,7 +1013,7 @@ textarea.invalid {
 .node-body textarea,
 .vinput textarea,
 .comments textarea,
-.skip-form textarea,
+.dialog-body textarea,
 .paste-box {
   width: 100%;
   font: inherit;
@@ -975,9 +1036,10 @@ textarea.invalid {
 }
 
 .seg-btn {
+  min-width: 44px;
   font: inherit;
   font-size: 0.875rem;
-  min-height: 36px;
+  min-height: 44px;
   padding: 0 12px;
   border: none;
   background: var(--surface);
@@ -1046,11 +1108,11 @@ textarea.invalid {
 
 .thumb-remove {
   position: absolute;
-  top: 2px;
-  right: 2px;
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
+  top: 0;
+  right: 0;
+  width: 44px;
+  height: 44px;
+  border-radius: 0 0 0 10px;
   border: none;
   background: rgb(0 0 0 / 0.6);
   color: #fff;
@@ -1190,7 +1252,7 @@ textarea.invalid {
 }
 
 .issues-btn {
-  min-height: 36px;
+  min-height: 44px;
 }
 
 .issues-btn.has-issues {
@@ -1323,13 +1385,19 @@ textarea.invalid {
   bottom: 0;
   z-index: 15;
   display: flex;
-  align-items: center;
-  gap: 8px;
+  flex-direction: column;
+  gap: 6px;
   padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
   margin: 0 -16px;
   background: var(--surface);
   border-top: 1px solid var(--border);
   box-shadow: 0 -4px 16px rgb(0 0 0 / 0.08);
+}
+
+.action-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .action-bar .button.primary {
@@ -1480,6 +1548,88 @@ textarea.invalid {
 .badge-button {
   border: 0;
   font: inherit;
-  min-height: 32px;
+  min-height: 44px;
+  padding: 0 12px;
   cursor: pointer;
+}
+
+.toast-action {
+  background: transparent;
+  color: inherit;
+  border-color: currentColor;
+  font-weight: 600;
+}
+
+/* The body scrolls, so the header and its close button stay put. */
+.dialog[open] {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.dialog[open] > .dialog-body {
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.sign-btn {
+  min-width: 44px;
+  font-weight: 700;
+}
+
+.person-add {
+  justify-content: flex-start;
+}
+
+.shortcuts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px 16px;
+  margin: 0;
+}
+
+.shortcuts dd {
+  margin: 0;
+}
+
+kbd {
+  font: inherit;
+  font-size: 0.85em;
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: var(--bg);
+}
+
+[tabindex='-1']:focus {
+  outline: none;
+}
+
+/* On phones the select boxes appear once selecting starts (from a step's menu). */
+@media (max-width: 479px) {
+  .outline:not(.selecting) .node-select {
+    display: none;
+  }
+}
+
+.quota-bar {
+  height: 10px;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.quota-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--ok);
+}
+
+.quota-bar > span.warn {
+  background: var(--warn);
+}
+
+.quota-bar > span.full {
+  background: var(--danger);
 }

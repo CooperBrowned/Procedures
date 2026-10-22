@@ -1,8 +1,10 @@
 <script lang="ts">
+  import ImageViewer from '../components/ImageViewer.svelte';
   import { uuidv7 } from '../ids';
   import { uploadImage } from '../images/upload';
   import { imageUrl } from '../markdown';
   import { session } from '../session.svelte';
+  import { formatTime } from '../time';
   import { confirmAction, feedback } from '../ui/feedback.svelte';
   import type { RunConnection } from './connection.svelte';
   import type { ImageAttachment } from './events';
@@ -16,6 +18,17 @@
   let images = $state<ImageAttachment[]>([]);
   let busy = $state(false);
   let editing = $state<{ id: string; text: string } | null>(null);
+  let uploading = $state(0);
+  let viewing = $state<{ src: string; alt: string } | null>(null);
+  const fullTime = (ms: number) => new Date(ms).toLocaleString();
+
+  /** Ctrl/⌘+Enter sends, like most chat and comment boxes. */
+  function submitOnCtrlEnter(e: KeyboardEvent) {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      (e.currentTarget as HTMLTextAreaElement).form?.requestSubmit();
+    }
+  }
 
   async function post(e: SubmitEvent) {
     e.preventDefault();
@@ -32,12 +45,12 @@
   async function attach(input: HTMLInputElement) {
     const files = Array.from(input.files ?? []);
     input.value = '';
-    busy = true;
     for (const f of files) {
+      uploading++;
       const up = await feedback.attempt(() => uploadImage(procedureId, f, false));
       if (up) images = [...images, up.attachment];
+      uploading--;
     }
-    busy = false;
   }
 
   async function saveEdit(e: SubmitEvent) {
@@ -59,6 +72,9 @@
     <article class="comment">
       <div class="row wrap small">
         <strong>{conn.name(c.by)}</strong>
+        {#if conn.eventTime(c.id)}
+          {@const at = conn.eventTime(c.id)!}<time class="muted" datetime={new Date(at).toISOString()} title={fullTime(at)}>{formatTime(at)}</time>
+        {/if}
         {#if c.versions.length > 1}<span class="muted">· edited</span>{/if}
         <span class="grow"></span>
         {#if conn.canEdit && c.by === session.me?.id}
@@ -68,15 +84,19 @@
       </div>
       {#if editing?.id === c.id}
         <form class="stack-tight" onsubmit={saveEdit}>
-          <textarea bind:value={editing.text} rows="2" maxlength="5000" aria-label="Edit comment"></textarea>
-          <div class="row"><button class="button primary">Save</button><button type="button" class="button" onclick={() => (editing = null)}>Cancel</button></div>
+          <textarea bind:value={editing.text} rows="2" maxlength="5000" aria-label="Edit comment" onkeydown={submitOnCtrlEnter}></textarea>
+          <div class="row"><button type="button" class="button" onclick={() => (editing = null)}>Cancel</button><button class="button primary">Save</button></div>
         </form>
       {:else}
         <p class="pre">{c.versions.at(-1)}</p>
       {/if}
       {#if c.images.length}
         <div class="images-strip">
-          {#each c.images as img (img.sha256)}<a class="thumb" href={imageUrl(img.sha256)} target="_blank" rel="noopener noreferrer"><img src={imageUrl(img.thumb_sha256)} alt="Comment attachment" /></a>{/each}
+          {#each c.images as img, i (img.sha256)}
+            <button class="thumb" aria-label={`Open photo ${i + 1} of ${c.images.length} from ${conn.name(c.by)}`} onclick={() => (viewing = { src: imageUrl(img.sha256), alt: `Photo from ${conn.name(c.by)}` })}>
+              <img src={imageUrl(img.thumb_sha256)} alt="" loading="lazy" />
+            </button>
+          {/each}
         </div>
       {/if}
     </article>
@@ -86,15 +106,28 @@
 
   {#if conn.canEdit}
     <form class="stack-tight" onsubmit={post}>
-      <label><span class="sr-only">Add a comment</span><textarea bind:value={text} rows="2" maxlength="5000" placeholder="Add a comment"></textarea></label>
-      {#if images.length}<p class="small muted">{images.length} photo{images.length === 1 ? '' : 's'} attached</p>{/if}
+      <label><span class="sr-only">Add a comment</span><textarea bind:value={text} rows="2" maxlength="5000" placeholder="Add a comment" onkeydown={submitOnCtrlEnter}></textarea></label>
+      {#if images.length || uploading}
+        <div class="images-strip">
+          {#each images as img, i (img.sha256)}
+            <span class="thumb thumb-removable">
+              <img src={imageUrl(img.thumb_sha256)} alt={`Attached photo ${i + 1}`} />
+              <button type="button" class="thumb-remove" aria-label={`Remove attached photo ${i + 1}`} onclick={() => (images = images.filter((x) => x !== img))}>✕</button>
+            </span>
+          {/each}
+          {#if uploading}<span class="thumb thumb-busy" role="status">Uploading {uploading}…</span>{/if}
+        </div>
+      {/if}
       <div class="row wrap">
-        <button class="button primary" disabled={busy || !text.trim()}>Comment</button>
         <label class="button">
           Attach photo
           <input type="file" accept="image/*" multiple class="sr-only" aria-label="Attach photos to this comment" onchange={(e) => attach(e.currentTarget as HTMLInputElement)} />
         </label>
+        <span class="grow"></span>
+        <button class="button primary" disabled={busy || uploading > 0 || !text.trim()}>Comment</button>
       </div>
     </form>
   {/if}
 </section>
+
+<ImageViewer bind:image={viewing} />

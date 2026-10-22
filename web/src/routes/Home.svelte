@@ -7,20 +7,34 @@
   import PageHeader from '../lib/components/PageHeader.svelte';
   import RunList from '../lib/components/RunList.svelte';
   import SearchBox from '../lib/components/SearchBox.svelte';
+  import { recentItems } from '../lib/offline/cache';
   import { runsApi, type RunSummary } from '../lib/run/api';
+  import LoadState from '../lib/components/LoadState.svelte';
   import { router } from '../lib/router.svelte';
-  import { feedback } from '../lib/ui/feedback.svelte';
+  import { flag, setFlag } from '../lib/urlstate';
 
   // SHR-05: My Procedures — items I own at my root. RUN-04: runs assigned to me.
   let listing = $state<Listing | null>(null);
   let assigned = $state<RunSummary[]>([]);
-  let showInactive = $state(false);
+  // Open runs this device worked on recently, so getting back to one is a single tap.
+  let recentRuns = $state<RunSummary[]>([]);
+  recentItems<RunSummary>(8)
+    .then((r) => (recentRuns = r.runs.filter((x) => x.state === 'open' && !x.inactive).slice(0, 5)))
+    .catch(() => {});
+  const continueRuns = $derived(recentRuns.filter((r) => !assigned.some((a) => a.id === r.id)));
+  const showInactive = $derived(flag('inactive'));
+  let loadError = $state('');
   let newProcedure = $state(false);
   let newFolder = $state(false);
   let importing = $state(false);
 
   async function load() {
-    listing = (await feedback.attempt(() => library.root(showInactive))) ?? listing;
+    try {
+      listing = await library.root(showInactive);
+      loadError = '';
+    } catch (e) {
+      loadError = e instanceof Error ? e.message : String(e);
+    }
   }
 
   $effect(() => {
@@ -49,6 +63,11 @@
 
   <SearchBox />
 
+  {#if continueRuns.length}
+    <h2>Continue where you left off</h2>
+    <RunList runs={continueRuns} showProcedure />
+  {/if}
+
   {#if assigned.length}
     <h2>Assigned to me</h2>
     <RunList runs={assigned} showProcedure />
@@ -56,12 +75,12 @@
 
   <div class="row wrap">
     <h2 class="grow">Procedures and folders</h2>
-    <label class="row small"><input type="checkbox" bind:checked={showInactive} /> Show inactive</label>
+    <label class="row small"><input type="checkbox" checked={showInactive} onchange={(e) => setFlag('inactive', (e.currentTarget as HTMLInputElement).checked)} /> Show inactive</label>
   </div>
   {#if listing}
     <ItemList folders={listing.folders} procedures={listing.procedures} empty="No procedures yet. Create one to get started." />
   {:else}
-    <p class="muted">Loading…</p>
+    <LoadState error={loadError} onretry={load} />
   {/if}
 </section>
 

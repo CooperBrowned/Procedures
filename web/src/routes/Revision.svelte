@@ -12,7 +12,7 @@
   import { connection } from '../lib/connection.svelte';
   import { copyNodes } from '../lib/editor/clipboard';
   import { exportRevision } from '../lib/exchange';
-  import { DraftConnection, draftSocketUrl } from '../lib/editor/connection';
+  import { DraftConnection, draftSocketUrl, type DraftState } from '../lib/editor/connection';
   import Editor from '../lib/editor/Editor.svelte';
   import { revisionApi, type RevisionDetail } from '../lib/editor/revisions';
   import { navigate, router } from '../lib/router.svelte';
@@ -33,6 +33,20 @@
   let exporting = $state(false);
 
   const canEdit = $derived(proc !== null && proc.role !== 'viewer');
+  // EDIT-13: say plainly whether changes are saved.
+  let draftState = $state<DraftState | null>(null);
+  $effect(() => {
+    const c = conn;
+    draftState = null;
+    return c?.subscribe((st) => (draftState = st));
+  });
+  const saveText = $derived.by(() => {
+    if (!connection.online || draftState?.status === 'offline') return 'Offline, read-only';
+    if (!draftState || draftState.status === 'connecting' || !draftState.synced) return 'Connecting…';
+    return 'All changes saved';
+  });
+  /** The active draft, if there is one, for the "locked: edit the draft" hint. */
+  const activeDraft = $derived(proc?.revisions.find((r) => r.state === 'draft' && !r.inactive));
   const isDraft = $derived(rev?.state === 'draft');
   const latest = $derived(proc?.revisions.at(-1));
   const hasActiveDraft = $derived(proc?.revisions.some((r) => r.state === 'draft' && !r.inactive) ?? false);
@@ -110,6 +124,8 @@
     if (!rev) return [];
     return [
       { label: 'Version history', hidden: !isDraft, onselect: () => editor?.openHistory() },
+      { label: 'Collapse all steps', hidden: !isDraft, onselect: () => editor?.collapseAll() },
+      { label: 'Expand all steps', hidden: !isDraft, onselect: () => editor?.expandAll() },
       { label: 'Import steps from another procedure', hidden: !isDraft || !canEdit, onselect: () => editor?.openImport() },
       { label: 'Paste steps', hidden: !isDraft || !canEdit, onselect: () => editor?.paste() },
       { label: 'Copy all steps', hidden: isDraft, onselect: () => feedback.attempt(() => copyNodes(rev!.content.steps)).then(() => toast('Copied all steps')) },
@@ -147,13 +163,15 @@
       {/snippet}
       {#snippet meta()}
         {#if isDraft}
-          Started {formatTime(rev!.created_ms)} · Changes save automatically
+          Started {formatTime(rev!.created_ms)} · <span class:muted={saveText !== 'All changes saved'}>{saveText}</span>
         {:else}
           Locked {formatTime(rev!.locked_ms)} · <span title={rev!.content_hash ?? ''}>Fingerprint {rev!.content_hash?.slice(7, 19)}</span>
         {/if}
       {/snippet}
       {#snippet actions()}
         {#if isDraft && canEdit}
+          {#if rev!.inactive}<span class="muted small">Reactivate this draft to lock it</span>
+          {:else if !connection.online}<span class="muted small">Reconnect to lock</span>{/if}
           <button class="button primary" disabled={rev!.inactive || !connection.online} onclick={lock}>Lock Rev {rev!.letter}</button>
         {:else if !isDraft && canEdit && !rev!.inactive}
           <button class="button primary" onclick={() => (startRun = true)}>Start run</button>
@@ -161,6 +179,18 @@
         <Menu items={menu} />
       {/snippet}
     </PageHeader>
+
+    {#if !isDraft && canEdit}
+      <!-- A new user's first question on a locked revision: how do I change it? -->
+      <div class="banner row wrap">
+        <span class="grow">Locked revisions can’t change. Edits go into a new revision.</span>
+        {#if activeDraft}
+          <a class="button" href={`/p/${id}/rev/${activeDraft.letter}`} onclick={navigate}>Edit draft Rev {activeDraft.letter}</a>
+        {:else if latest?.id === rev.id && !rev.inactive}
+          <button class="button" onclick={newRevision}>Start a new revision</button>
+        {/if}
+      </div>
+    {/if}
 
     {#if isDraft && !connection.online}
       <!-- EDIT-16: drafts are edited online only; offline, show the copy saved on this device. -->

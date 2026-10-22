@@ -34,6 +34,11 @@ export class RunConnection {
   /** Changes made here that haven't reached the server yet (OFF-05). */
   pending = $state(0);
   error = $state<string | null>(null);
+  /**
+   * Values typed but not yet sent (number and text fields commit on blur or after a pause).
+   * Completing a step counts them, and sends them first (see `flushInputs`).
+   */
+  drafts = $state<Record<string, string>>({});
 
   private server: RunPayload | null = null;
   private events: StoredEvent[] = [];
@@ -43,6 +48,9 @@ export class RunConnection {
   private waiting = new Map<string, (r: EventResult) => void>();
   private eventsTimer: ReturnType<typeof setTimeout> | null = null;
   private unsubscribe: () => void;
+  /** Sent over the socket, not acknowledged yet: shown at once, like the outbox. */
+  private inflight: EventDraft[] = [];
+  private flushers = new Set<() => Promise<void>>();
 
   constructor(readonly runId: string) {
     this.unsubscribe = outbox.onSynced((id) => {
@@ -80,7 +88,7 @@ export class RunConnection {
   /** Server state, or server events + pending drafts through the shared reducer. */
   private async recompute() {
     if (!this.server) return;
-    const pending = outbox.pendingFor(this.runId, session.me?.id);
+    const pending = [...outbox.pendingFor(this.runId, session.me?.id), ...this.inflight];
     this.pending = pending.length;
     if (pending.length === 0) {
       this.run = this.server;
@@ -93,6 +101,21 @@ export class RunConnection {
       console.error('local run state failed', e);
       this.run = this.server;
     }
+  }
+
+  /** When an event happened (wall clock of the device that made it), if it's in the log. */
+  eventTime(eventId: string): number | null {
+    return this.events.find((e) => e.id === eventId)?.wall_ms ?? this.inflight.find((e) => e.id === eventId)?.wall_ms ?? null;
+  }
+
+  /** Inputs register here so their unsent values go out before a step is completed. */
+  registerFlush(fn: () => Promise<void>): () => void {
+    this.flushers.add(fn);
+    return () => this.flushers.delete(fn);
+  }
+
+  async flushInputs() {
+    await Promise.all([...this.flushers].map((f) => f()));
   }
 
   name(userId: string | undefined | null): string {
@@ -192,11 +215,14 @@ export class RunConnection {
     saveCached(`/api/runs/${this.runId}`, this.detail, {}).catch(() => {}); // OFF-02: changed = recently used
     if (this.ws?.readyState === WebSocket.OPEN && navigator.onLine) {
       const acks = drafts.map((d) => new Promise<EventResult>((resolve) => this.waiting.set(d.id, resolve)));
-      this.pending += drafts.length;
+      this.inflight.push(...drafts);
       this.ws.send(JSON.stringify({ type: 'submit', events: drafts }));
+      this.recompute();
       const results = await Promise.race([Promise.all(acks), new Promise<null>((r) => setTimeout(() => r(null), 8_000))]);
-      this.pending -= drafts.length;
+      const ids = new Set(drafts.map((d) => d.id));
+      this.inflight = this.inflight.filter((d) => !ids.has(d.id));
       if (results) {
+        await this.recompute();
         for (const r of results) if (r.status === 'rejected' || r.status === 'invalid') feedback.toast(r.reason ?? 'That change was refused.', 'error');
         return results;
       }

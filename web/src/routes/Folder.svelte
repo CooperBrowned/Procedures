@@ -3,6 +3,7 @@
   import Breadcrumb from '../lib/components/Breadcrumb.svelte';
   import ImportDialog from '../lib/components/ImportDialog.svelte';
   import ItemList from '../lib/components/ItemList.svelte';
+  import LoadState from '../lib/components/LoadState.svelte';
   import Menu, { type MenuItem } from '../lib/components/Menu.svelte';
   import MoveDialog from '../lib/components/MoveDialog.svelte';
   import NameDialog from '../lib/components/NameDialog.svelte';
@@ -12,12 +13,14 @@
   import { router } from '../lib/router.svelte';
   import { session } from '../lib/session.svelte';
   import { confirmAction, feedback } from '../lib/ui/feedback.svelte';
+  import { flag, setFlag } from '../lib/urlstate';
 
   let { id }: { id: string } = $props();
 
   let folder = $state<FolderDetail | null>(null);
   let noAccess = $state(false);
-  let showInactive = $state(false);
+  const showInactive = $derived(flag('inactive'));
+  let loadError = $state('');
   let dialogs = $state({ share: false, move: false, rename: false, newProcedure: false, newFolder: false, importing: false });
 
   const canEdit = $derived(folder !== null && folder.role !== 'viewer');
@@ -27,9 +30,10 @@
     try {
       folder = await library.folder(id, showInactive);
       noAccess = false;
+      loadError = '';
     } catch (e) {
       if (isNoAccess(e)) noAccess = true;
-      else feedback.toast(e instanceof Error ? e.message : String(e), 'error');
+      else loadError = e instanceof Error ? e.message : String(e);
     }
   }
 
@@ -75,13 +79,16 @@
       {/snippet}
     </PageHeader>
 
-    <label class="row small"><input type="checkbox" bind:checked={showInactive} /> Show inactive</label>
+    <div class="row wrap">
+      <h2 class="grow">Procedures and folders</h2>
+      <label class="row small"><input type="checkbox" checked={showInactive} onchange={(e) => setFlag('inactive', (e.currentTarget as HTMLInputElement).checked)} /> Show inactive</label>
+    </div>
     <ItemList folders={folder.folders} procedures={folder.procedures} empty="This folder is empty." />
   </section>
 
   <ShareDialog bind:open={dialogs.share} kind="folder" {id} name={folder.name} />
   <ImportDialog bind:open={dialogs.importing} folderId={id} />
-  <MoveDialog bind:open={dialogs.move} kind="folder" {id} name={folder.name} {isOwner} onmoved={load} />
+  <MoveDialog bind:open={dialogs.move} kind="folder" {id} name={folder.name} {isOwner} current={folder.breadcrumb.at(-1) ?? null} onmoved={load} />
   <NameDialog
     bind:open={dialogs.rename}
     title="Rename folder"
@@ -113,5 +120,5 @@
     }}
   />
 {:else}
-  <p class="muted">Loading…</p>
+  <LoadState error={loadError} onretry={load} />
 {/if}

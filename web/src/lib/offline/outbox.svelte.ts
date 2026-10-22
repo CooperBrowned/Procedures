@@ -18,6 +18,8 @@ class Outbox {
   syncing = $state(false);
   /** Why the last attempt stopped (offline, signed out…), shown in the pending list. */
   status = $state<string | null>(null);
+  /** Stuck until the user signs in again: worth a banner, not just a line in a dialog. */
+  needsSignIn = $state(false);
 
   private retryMs = 2_000;
   private timer: ReturnType<typeof setTimeout> | null = null;
@@ -85,8 +87,10 @@ class Outbox {
     const me = session.me?.id;
     if (!me) {
       this.status = 'Sign in again to sync your changes.';
+      this.needsSignIn = true;
       return;
     }
+    this.needsSignIn = false;
     this.syncing = true;
     try {
       await this.uploadBlobs(me);
@@ -100,6 +104,7 @@ class Outbox {
         this.schedule();
       } else if ((e as { status?: number }).status === 401) {
         this.status = 'Your session expired. Sign in again to sync your changes.';
+        this.needsSignIn = true;
       } else {
         this.status = e instanceof Error ? e.message : String(e);
         this.retryMs = Math.min(MAX_BACKOFF_MS, this.retryMs * 2);

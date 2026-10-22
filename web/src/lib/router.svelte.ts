@@ -19,10 +19,12 @@ class Router {
   go(to: string, { replace = false } = {}) {
     const url = new URL(to, location.origin);
     if (url.pathname === this.path && url.search === this.search) return;
+    const newPage = url.pathname !== this.path;
     if (replace) history.replaceState(null, '', url.pathname + url.search);
     else history.pushState(null, '', url.pathname + url.search);
     this.sync();
-    scrollTo(0, 0);
+    // A new page starts at the top; changing a filter or the step in view keeps your place.
+    if (newPage || !replace) scrollTo(0, 0);
   }
 
   param(name: string): string | null {

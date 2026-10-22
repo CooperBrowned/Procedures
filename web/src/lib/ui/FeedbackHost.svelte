@@ -29,18 +29,28 @@
       </label>
     {/if}
     <div class="row wrap dialog-actions">
-      <button class="button" onclick={() => feedback.answer(false)}>{c.cancelLabel ?? 'Cancel'}</button>
-      <button class="button {c.danger ? 'danger-solid' : 'primary'}" disabled={!!c.acknowledge && !acknowledged} onclick={() => feedback.answer(true)}>
+      <!-- Enter does the safe thing: Cancel for dangerous actions, the action otherwise. -->
+      <button class="button" data-autofocus={c.danger ? true : undefined} onclick={() => feedback.answer(false)}>{c.cancelLabel ?? 'Cancel'}</button>
+      <button class="button {c.danger ? 'danger-solid' : 'primary'}" data-autofocus={c.danger ? undefined : true} disabled={!!c.acknowledge && !acknowledged} onclick={() => feedback.answer(true)}>
         {c.confirmLabel ?? 'Confirm'}
       </button>
     </div>
   {/if}
 </Dialog>
 
-<div class="toasts" aria-live="polite">
+<div class="toasts">
   {#each feedback.toasts as t (t.id)}
     <div class="toast" class:toast-error={t.kind === 'error'} role={t.kind === 'error' ? 'alert' : 'status'}>
       <span class="grow">{t.message}</span>
+      {#if t.action}
+        <button
+          class="button toast-action"
+          onclick={() => {
+            t.action!.run();
+            feedback.dismiss(t.id);
+          }}>{t.action.label}</button
+        >
+      {/if}
       <button class="button icon" aria-label="Dismiss" onclick={() => feedback.dismiss(t.id)}>×</button>
     </div>
   {/each}

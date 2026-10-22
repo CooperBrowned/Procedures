@@ -91,3 +91,38 @@ jobs:
       - run: npm --prefix web ci
       - run: npm --prefix web run build
       - run: npm run test:integration
+
+  # UI-01..05, NFR-02, NFR-04: main flows and axe checks in real browsers, phone and desktop sizes.
+  e2e:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [chromium-desktop, chromium-phone, firefox-desktop, webkit-phone]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo install worker-build --locked
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen-cli@0.2.129
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            web/package-lock.json
+      - run: npm ci
+      - run: npm --prefix web ci
+      - run: npm --prefix web run build
+      - run: npx playwright install --with-deps ${{ startsWith(matrix.project, 'firefox') && 'firefox' || startsWith(matrix.project, 'webkit') && 'webkit' || 'chromium' }}
+      - run: npm run test:e2e -- --project ${{ matrix.project }}
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-report-${{ matrix.project }}
+          path: e2e/playwright-report

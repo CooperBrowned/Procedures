@@ -33,10 +33,19 @@
 
   async function submit(e: SubmitEvent) {
     e.preventDefault();
+    const name = value.trim();
+    if (!name) {
+      error = `${label} can’t be blank.`;
+      return;
+    }
+    if (initial && name === initial.trim()) {
+      open = false; // nothing changed: no request, no audit entry
+      return;
+    }
     busy = true;
     error = '';
     try {
-      await onsubmit(value);
+      await onsubmit(name);
       open = false;
     } catch (err) {
       error = err instanceof Error ? err.message : String(err);
@@ -50,13 +59,12 @@
   <form class="stack" onsubmit={submit}>
     <label>
       {label}
-      <!-- svelte-ignore a11y_autofocus -->
-      <input bind:value {maxlength} required autofocus />
+      <input bind:value {maxlength} required />
     </label>
     {#if error}<p class="error" role="alert">{error}</p>{/if}
-    <div class="row">
-      <button class="button primary" disabled={busy}>{submitLabel}</button>
+    <div class="row dialog-actions">
       <button type="button" class="button" onclick={() => (open = false)}>Cancel</button>
+      <button class="button primary" disabled={busy}>{submitLabel}</button>
     </div>
   </form>
 </Dialog>

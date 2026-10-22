@@ -2,6 +2,7 @@
   import { isNoAccess, library, type Activity, type ProcedureDetail } from '../lib/api';
   import Breadcrumb from '../lib/components/Breadcrumb.svelte';
   import Dialog from '../lib/components/Dialog.svelte';
+  import LoadState from '../lib/components/LoadState.svelte';
   import Menu, { type MenuItem } from '../lib/components/Menu.svelte';
   import MoveDialog from '../lib/components/MoveDialog.svelte';
   import NameDialog from '../lib/components/NameDialog.svelte';
@@ -17,13 +18,22 @@
   import { session } from '../lib/session.svelte';
   import { formatTime } from '../lib/time';
   import { confirmAction, feedback } from '../lib/ui/feedback.svelte';
+  import { setParam } from '../lib/urlstate';
 
   let { id }: { id: string } = $props();
 
   let proc = $state<ProcedureDetail | null>(null);
   let noAccess = $state(false);
   let runs = $state<RunSummary[] | null>(null);
-  let filters = $state<RunFilters>({ state: '', issues: false, showInactive: false, revision: '' });
+  // RUN-08 filters, kept in the URL so coming back from a run keeps them.
+  const filters = $derived<RunFilters>({
+    state: (router.param('state') ?? '') as RunFilters['state'],
+    issues: router.param('issues') === '1',
+    showInactive: router.param('inactive') === '1',
+    revision: router.param('rev') ?? '',
+    assignee: router.param('assignee') ?? '',
+  });
+  let loadError = $state('');
   let activity = $state<Activity[] | null>(null);
   let dialogs = $state({ share: false, move: false, rename: false, describe: false, startRun: false });
   let description = $state('');
@@ -37,9 +47,10 @@
     try {
       proc = await library.procedure(id);
       noAccess = false;
+      loadError = '';
     } catch (e) {
       if (isNoAccess(e)) noAccess = true;
-      else feedback.toast(e instanceof Error ? e.message : String(e), 'error');
+      else loadError = e instanceof Error ? e.message : String(e);
     }
   }
 
@@ -175,21 +186,28 @@
       <h2 class="grow">Runs</h2>
       <label class="small">
         <span class="sr-only">Revision</span>
-        <select bind:value={filters.revision}>
+        <select value={filters.revision} onchange={(e) => setParam('rev', (e.currentTarget as HTMLSelectElement).value)}>
           <option value="">All revisions</option>
           {#each [...proc.revisions].reverse().filter((r) => r.state === 'locked') as r (r.id)}<option value={r.letter}>Rev {r.letter}</option>{/each}
         </select>
       </label>
       <label class="small">
         <span class="sr-only">State</span>
-        <select bind:value={filters.state}>
+        <select value={filters.state} onchange={(e) => setParam('state', (e.currentTarget as HTMLSelectElement).value)}>
           <option value="">Open and completed</option>
           <option value="open">Open</option>
           <option value="completed">Completed</option>
         </select>
       </label>
-      <label class="row small"><input type="checkbox" bind:checked={filters.issues} /> With issues</label>
-      <label class="row small"><input type="checkbox" bind:checked={filters.showInactive} /> Show inactive</label>
+      <label class="small">
+        <span class="sr-only">Assigned to</span>
+        <select value={filters.assignee} onchange={(e) => setParam('assignee', (e.currentTarget as HTMLSelectElement).value)}>
+          <option value="">Anyone</option>
+          <option value={session.me?.id}>Assigned to me</option>
+        </select>
+      </label>
+      <label class="row small"><input type="checkbox" checked={filters.issues} onchange={(e) => setParam('issues', (e.currentTarget as HTMLInputElement).checked ? '1' : null)} /> With issues</label>
+      <label class="row small"><input type="checkbox" checked={filters.showInactive} onchange={(e) => setParam('inactive', (e.currentTarget as HTMLInputElement).checked ? '1' : null)} /> Show inactive</label>
     </div>
     {#if runs}
       <RunList {runs} empty={latestLocked ? 'No runs yet. Start one from a locked revision.' : 'Lock a revision to start running this procedure.'} />
@@ -222,7 +240,7 @@
   </section>
 
   <ShareDialog bind:open={dialogs.share} kind="procedure" {id} name={proc.title} onchange={() => (activity = null)} />
-  <MoveDialog bind:open={dialogs.move} kind="procedure" {id} name={proc.title} {isOwner} onmoved={load} />
+  <MoveDialog bind:open={dialogs.move} kind="procedure" {id} name={proc.title} {isOwner} current={proc.breadcrumb.at(-1) ?? null} onmoved={load} />
   <StartRunDialog bind:open={dialogs.startRun} procedure={proc} />
   <NameDialog
     bind:open={dialogs.rename}
@@ -247,5 +265,5 @@
     </form>
   </Dialog>
 {:else}
-  <p class="muted">Loading…</p>
+  <LoadState error={loadError} onretry={load} />
 {/if}

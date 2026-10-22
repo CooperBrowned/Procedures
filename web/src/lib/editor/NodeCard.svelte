@@ -1,14 +1,16 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import * as Y from 'yjs';
   import Markdown from '../components/Markdown.svelte';
   import Menu, { type MenuItem } from '../components/Menu.svelte';
   import { uploadImage } from '../images/upload';
   import { imageUrl } from '../markdown';
-  import { confirmAction, feedback, toast } from '../ui/feedback.svelte';
+  import { feedback, toast } from '../ui/feedback.svelte';
   import type { Peer } from './connection';
   import { verificationTypeLabel, type VerificationType } from './content';
   import { addImage, addVerification, readVerification, verificationMaps, type OutlineNode } from './doc';
   import VerificationRow from './VerificationRow.svelte';
+  import { useUndoable } from './undo';
   import YTextField from './YTextField.svelte';
 
   let {
@@ -21,8 +23,10 @@
     peers,
     procedureId,
     selected,
+    expanded,
     menu,
     onselect,
+    ontoggle,
     onpresence,
   }: {
     doc: Y.Doc;
@@ -34,12 +38,14 @@
     peers: Peer[];
     procedureId: string;
     selected: boolean;
+    expanded: boolean;
     menu: MenuItem[];
     onselect: (on: boolean) => void;
+    ontoggle: () => void;
     onpresence: (nodeId: string | null) => void;
   } = $props();
 
-  let expanded = $state(true);
+  const undoable = useUndoable();
   let preview = $state(false);
   let uploading = $state(false);
   let addType = $state<VerificationType | ''>('');
@@ -86,10 +92,8 @@
     if (fileInput) fileInput.value = '';
   }
 
-  async function removeImage(sha: string) {
-    const ok = await confirmAction({ title: 'Remove this image?', message: 'It will be removed from this draft. Earlier revisions keep it.', confirmLabel: 'Remove', danger: true });
-    if (!ok) return;
-    doc.transact(() => {
+  function removeImage(sha: string) {
+    undoable('Image removed', () => doc.transact(() => {
       const arr = node.map.get('images') as Y.Array<{ sha256: string }>;
       const i = arr.toArray().findIndex((x) => x.sha256 === sha);
       if (i >= 0) arr.delete(i, 1);
@@ -97,13 +101,16 @@
       const ref = new RegExp(`\\n?!\\[[^\\]]*\\]\\(${imageUrl(sha).replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}\\)\\n?`);
       const m = ref.exec(text);
       if (m) instructions.delete(m.index, m[0].length);
-    });
+    }));
   }
 
-  function add(type: VerificationType) {
-    addVerification(doc, node.id, type);
+  async function add(type: VerificationType) {
+    const vid = addVerification(doc, node.id, type);
     addType = '';
     toast(`${verificationTypeLabel[type]} verification added`);
+    // Straight to naming it.
+    await tick();
+    if (vid) document.querySelector<HTMLInputElement>(`[data-vid="${vid}"] .vrow-label`)?.focus();
   }
 </script>
 
@@ -118,9 +125,9 @@
       <YTextField text={title} label={`Step ${number} title`} placeholder={depth === 0 ? 'Step title' : 'Substep title'} maxlength={200} readonly={!editable} class="node-title" onfocus={focus} onblur={() => onpresence(null)} />
     {/if}
     {#each editingHere as p (p.key)}
-      <span class="peer-dot" style={`--peer:${p.color}`} title={`${p.name} is editing this`}>{p.name.slice(0, 1)}</span>
+      <span class="peer-dot" style={`--peer:${p.color}`} title={`${p.name} is editing this`} role="img" aria-label={`${p.name} is editing this`}>{p.name.slice(0, 1)}</span>
     {/each}
-    <button class="button icon" aria-expanded={expanded} aria-label={expanded ? `Collapse ${number}` : `Expand ${number}`} onclick={() => (expanded = !expanded)}>{expanded ? '▾' : '▸'}</button>
+    <button class="button icon" aria-expanded={expanded} aria-label={expanded ? `Collapse ${number}` : `Expand ${number}`} onclick={ontoggle}>{expanded ? '▾' : '▸'}</button>
     <Menu items={menu} label={`Actions for ${number}`} />
   </div>
 
@@ -170,7 +177,7 @@
         {#if verifications.length}
           <ul class="vrows">
             {#each verifications as v, i (v.id)}
-              <VerificationRow {doc} nodeId={node.id} {v} {editable} first={i === 0} last={i === verifications.length - 1} />
+              <VerificationRow {doc} nodeId={node.id} {v} {editable} first={i === 0} last={i === verifications.length - 1} {number} index={i} />
             {/each}
           </ul>
         {:else}

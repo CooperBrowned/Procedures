@@ -40,6 +40,14 @@
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       buttons[(i - 1 + buttons.length) % buttons.length]?.focus();
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      buttons[0]?.focus();
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      buttons.at(-1)?.focus();
+    } else if (e.key === 'Tab') {
+      open = false;
     }
   }
 </script>
@@ -58,6 +66,8 @@
               disabled={item.disabled}
               onclick={() => {
                 open = false;
+                // Focus returns to ⋯, so a dialog opened from here gives it back on close.
+                root?.querySelector<HTMLButtonElement>('.menu-trigger')?.focus();
                 item.onselect();
               }}>{item.label}</button
             >

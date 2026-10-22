@@ -2,10 +2,22 @@
   import type * as Y from 'yjs';
   import { verificationTypeLabel, type VerificationDef, type VerificationType } from './content';
   import { deleteVerification, moveVerification, setVerificationField } from './doc';
+  import { useUndoable } from './undo';
 
   // EDIT-08..11: one verification's definition. Fields are last-writer-wins map entries.
-  let { doc, nodeId, v, editable, first, last }: { doc: Y.Doc; nodeId: string; v: VerificationDef; editable: boolean; first: boolean; last: boolean } =
-    $props();
+  let {
+    doc,
+    nodeId,
+    v,
+    editable,
+    first,
+    last,
+    number,
+    index,
+  }: { doc: Y.Doc; nodeId: string; v: VerificationDef; editable: boolean; first: boolean; last: boolean; number: string; index: number } = $props();
+
+  const undoable = useUndoable();
+  const name = $derived(v.label || `verification ${index + 1}`);
 
   const set = (field: string, value: string | number | boolean | null) => setVerificationField(doc, nodeId, v.id, field, value);
   const DECIMAL = /^[+-]?(\d+(\.\d*)?|\.\d+)$/;
@@ -20,7 +32,7 @@
   const bad = (value: string | null) => !!value && !DECIMAL.test(value);
 </script>
 
-<li class="vrow" aria-label={`Verification: ${v.label || 'untitled'}`}>
+<li class="vrow" data-vid={v.id} aria-label={`Verification ${index + 1} of step ${number}: ${v.label || 'untitled'}`}>
   <div class="vrow-main">
     <label class="vrow-type">
       <span class="sr-only">Type</span>
@@ -29,18 +41,18 @@
       </select>
     </label>
     <label class="grow">
-      <span class="sr-only">Label</span>
-      <input value={v.label} readonly={!editable} placeholder="What to record, e.g. Resistance" maxlength="200" oninput={(e) => set('label', (e.currentTarget as HTMLInputElement).value)} />
+      <span class="sr-only">{`Label for verification ${index + 1} of step ${number}`}</span>
+      <input class="vrow-label" value={v.label} readonly={!editable} placeholder="What to record, e.g. Resistance" maxlength="200" oninput={(e) => set('label', (e.currentTarget as HTMLInputElement).value)} />
     </label>
     <label class="switch" title="Optional verifications don't block completing the step">
-      <input type="checkbox" checked={v.optional} disabled={!editable} aria-label="Optional" onchange={(e) => set('optional', (e.currentTarget as HTMLInputElement).checked)} />
+      <input type="checkbox" checked={v.optional} disabled={!editable} aria-label={`${name} is optional`} onchange={(e) => set('optional', (e.currentTarget as HTMLInputElement).checked)} />
       Optional
     </label>
     {#if editable}
       <div class="vrow-tools">
-        <button class="button icon" aria-label="Move verification up" disabled={first} onclick={() => moveVerification(doc, nodeId, v.id, -1)}>↑</button>
-        <button class="button icon" aria-label="Move verification down" disabled={last} onclick={() => moveVerification(doc, nodeId, v.id, 1)}>↓</button>
-        <button class="button icon" aria-label="Remove verification" onclick={() => deleteVerification(doc, nodeId, v.id)}>✕</button>
+        <button class="button icon" aria-label={`Move ${name} up`} disabled={first} onclick={() => moveVerification(doc, nodeId, v.id, -1)}>↑</button>
+        <button class="button icon" aria-label={`Move ${name} down`} disabled={last} onclick={() => moveVerification(doc, nodeId, v.id, 1)}>↓</button>
+        <button class="button icon" aria-label={`Remove ${name}`} onclick={() => undoable(`Removed ${name}`, () => deleteVerification(doc, nodeId, v.id))}>✕</button>
       </div>
     {/if}
   </div>
