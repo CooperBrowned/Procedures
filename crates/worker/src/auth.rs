@@ -1,0 +1,301 @@
+//! Google sign-in (AUTH-01, AUTH-04), sessions (AUTH-06) and the current user (AUTH-07).
+
+use crate::db::{self, audit, d1, n, opt, s, stmt, User, USER_COLUMNS};
+use crate::http::{self, ApiError};
+use crate::util::{new_id, now_ms, random_token};
+use procedures_core::access::email_domain;
+use procedures_core::auth::{
+    ct_eq, decode_id_token, pkce_challenge, session_token_hash, validate_claims, GOOGLE_AUTH_URL, GOOGLE_TOKEN_URL,
+    SESSION_TOUCH_INTERVAL_MS, SESSION_TTL_MS,
+};
+use procedures_core::text::{clean, Field};
+use serde::Deserialize;
+use worker::wasm_bindgen::JsValue;
+use worker::{Env, Fetch, Headers, Method, Request, RequestInit, Response, Url};
+
+const OAUTH_COOKIE: &str = "oauth";
+const SESSION_COOKIE: &str = "session";
+const OAUTH_COOKIE_TTL_S: u64 = 600;
+/// SEC-06 [ASSUMED]: sign-in attempts per IP per 10 minutes.
+const SIGNIN_LIMIT: u64 = 30;
+const SIGNIN_WINDOW_MS: u64 = 10 * 60 * 1000;
+
+fn client_id(env: &Env) -> Result<String, ApiError> {
+    Ok(env.var("GOOGLE_CLIENT_ID").map_err(|_| ApiError::new(500, "GOOGLE_CLIENT_ID not configured"))?.to_string())
+}
+
+fn redirect_uri(env: &Env) -> Result<String, ApiError> {
+    Ok(format!("{}/auth/google/callback", http::app_origin(env)?))
+}
+
+/// Only same-site relative paths may be returned to after sign-in (no open redirects).
+fn safe_return_path(p: Option<&str>) -> String {
+    match p {
+        Some(p) if p.starts_with('/') && !p.starts_with("//") && !p.contains('\\') && p.len() <= 512 => p.to_string(),
+        _ => "/".to_string(),
+    }
+}
+
+/// GET /auth/google/start?return=/p/123
+pub async fn start(req: &Request, env: &Env) -> Result<Response, ApiError> {
+    let url = req.url()?;
+    let ret = url.query_pairs().find(|(k, _)| k == "return").map(|(_, v)| v.into_owned());
+    let (state, nonce, verifier) = (random_token()?, random_token()?, random_token()?);
+
+    let mut google = Url::parse(GOOGLE_AUTH_URL).map_err(|e| ApiError::new(500, e.to_string()))?;
+    google
+        .query_pairs_mut()
+        .append_pair("response_type", "code")
+        .append_pair("client_id", &client_id(env)?)
+        .append_pair("redirect_uri", &redirect_uri(env)?)
+        .append_pair("scope", "openid email profile")
+        .append_pair("state", &state)
+        .append_pair("nonce", &nonce)
+        .append_pair("code_challenge", &pkce_challenge(&verifier))
+        .append_pair("code_challenge_method", "S256")
+        .append_pair("prompt", "select_account");
+
+    // Values are base64url, so '.' is a safe separator; the return path is base64url'd too.
+    let packed =
+        format!("{state}.{nonce}.{verifier}.{}", procedures_core::auth::token_from_bytes(safe_return_path(ret.as_deref()).as_bytes()));
+    let cookie = http::set_cookie(&http::cookie_name(env, OAUTH_COOKIE)?, &packed, OAUTH_COOKIE_TTL_S);
+    http::redirect(google.as_str(), &[cookie])
+}
+
+#[derive(Deserialize)]
+struct TokenResponse {
+    id_token: String,
+}
+
+/// GET /auth/google/callback?code=…&state=…
+pub async fn callback(req: &Request, env: &Env) -> Result<Response, ApiError> {
+    let db = d1(env)?;
+    let now = now_ms();
+    if !db::rate_limit(&db, &format!("signin:{}", http::client_ip(req)), SIGNIN_LIMIT, SIGNIN_WINDOW_MS, now).await? {
+        return Err(ApiError::too_many());
+    }
+
+    let url = req.url()?;
+    let q = |k: &str| url.query_pairs().find(|(name, _)| name == k).map(|(_, v)| v.into_owned());
+    if let Some(err) = q("error") {
+        return Err(ApiError::bad_request(format!("Google sign-in was cancelled ({err})")));
+    }
+    let (code, state) = (q("code").ok_or_else(|| ApiError::bad_request("missing code"))?, q("state").unwrap_or_default());
+
+    let oauth_name = http::cookie_name(env, OAUTH_COOKIE)?;
+    let packed = http::cookie(req, &oauth_name).ok_or_else(|| ApiError::bad_request("sign-in expired, try again"))?;
+    let parts: Vec<&str> = packed.split('.').collect();
+    let [want_state, nonce, verifier, ret] = parts[..] else { return Err(ApiError::bad_request("bad sign-in cookie")) };
+    if !ct_eq(&state, want_state) {
+        return Err(ApiError::bad_request("state mismatch"));
+    }
+    let ret = base64_return(ret);
+
+    // Exchange the code (PKCE) for tokens.
+    let client_secret =
+        env.secret("GOOGLE_CLIENT_SECRET").map_err(|_| ApiError::new(500, "GOOGLE_CLIENT_SECRET not configured"))?.to_string();
+    let body = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("code", &code)
+        .append_pair("client_id", &client_id(env)?)
+        .append_pair("client_secret", &client_secret)
+        .append_pair("redirect_uri", &redirect_uri(env)?)
+        .append_pair("grant_type", "authorization_code")
+        .append_pair("code_verifier", verifier)
+        .finish();
+    let headers = Headers::new();
+    headers.set("Content-Type", "application/x-www-form-urlencoded")?;
+    let mut init = RequestInit::new();
+    init.with_method(Method::Post).with_headers(headers).with_body(Some(JsValue::from_str(&body)));
+    let mut resp = Fetch::Request(Request::new_with_init(GOOGLE_TOKEN_URL, &init)?).send().await?;
+    if resp.status_code() != 200 {
+        return Err(ApiError::new(502, format!("token exchange failed: {}", resp.status_code())));
+    }
+    let tokens: TokenResponse = resp.json().await?;
+
+    let claims = decode_id_token(&tokens.id_token).map_err(|e| ApiError::bad_request(e.to_string()))?;
+    let identity = validate_claims(claims, &client_id(env)?, now / 1000, nonce).map_err(|e| ApiError::new(403, e.to_string()))?;
+    let email = identity.email.to_ascii_lowercase();
+    let domain = email_domain(&email).ok_or_else(|| ApiError::new(403, "unsupported email address"))?;
+
+    let user_id = sign_in_user(&db, env, &identity.sub, &email, &domain, identity.name.as_deref(), now).await?;
+
+    let token = random_token()?;
+    let session = stmt(
+        &db,
+        "INSERT INTO sessions (token_hash, user_id, created_ms, expires_ms, last_seen_ms) VALUES (?1, ?2, ?3, ?4, ?3)",
+        &[s(&session_token_hash(&token)), s(&user_id), n(now), n(now + SESSION_TTL_MS)],
+    )?;
+    session.run().await?;
+
+    let cookies =
+        [http::set_cookie(&http::cookie_name(env, SESSION_COOKIE)?, &token, SESSION_TTL_MS / 1000), http::clear_cookie(&oauth_name)];
+    http::redirect(&ret, &cookies)
+}
+
+fn base64_return(encoded: &str) -> String {
+    use base64::Engine;
+    let decoded = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(encoded).ok().and_then(|b| String::from_utf8(b).ok());
+    safe_return_path(decoded.as_deref())
+}
+
+/// Create or refresh the user row, recompute org membership (ORG-04), apply the initial admin
+/// (ORG-05), activate pending email grants (SHR-03) and audit, all in one D1 batch.
+async fn sign_in_user(
+    db: &worker::D1Database,
+    env: &Env,
+    sub: &str,
+    email: &str,
+    domain: &str,
+    name: Option<&str>,
+    now: u64,
+) -> Result<String, ApiError> {
+    #[derive(Deserialize)]
+    struct Existing {
+        id: String,
+        #[serde(deserialize_with = "f64_bool")]
+        is_admin: bool,
+    }
+    #[derive(Deserialize)]
+    struct OrgRow {
+        org_id: String,
+    }
+    let existing: Option<Existing> = stmt(db, "SELECT id, is_admin FROM users WHERE google_sub = ?1", &[s(sub)])?.first(None).await?;
+    let org: Option<OrgRow> = stmt(db, "SELECT org_id FROM org_domains WHERE domain = ?1", &[s(domain)])?.first(None).await?;
+    let org_id = org.map(|o| o.org_id);
+
+    let initial_admin = env.var("INITIAL_ADMIN_EMAIL").ok().map(|v| v.to_string().trim().to_ascii_lowercase());
+    let env_admin = initial_admin.as_deref() == Some(email);
+
+    let mut batch = Vec::new();
+    let user_id = match &existing {
+        Some(u) => {
+            batch.push(stmt(
+                db,
+                "UPDATE users SET email = ?2, email_domain = ?3, org_id = ?4, is_admin = ?5, last_login_ms = ?6 WHERE id = ?1",
+                &[s(&u.id), s(email), s(domain), opt(org_id.as_deref()), n((u.is_admin || env_admin) as u64), n(now)],
+            )?);
+            u.id.clone()
+        }
+        None => {
+            let id = new_id()?;
+            let display = name
+                .and_then(|n| clean(Field::DisplayName, n).ok())
+                .unwrap_or_else(|| email.split('@').next().unwrap_or(email).to_string());
+            batch.push(stmt(
+                db,
+                "INSERT INTO users (id, google_sub, email, email_domain, display_name, org_id, is_admin, created_ms, last_login_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8)",
+                &[s(&id), s(sub), s(email), s(domain), s(&display), opt(org_id.as_deref()), n(env_admin as u64), n(now)],
+            )?);
+            batch.push(audit(db, now, Some(&id), "user.created", "user", &id, None, serde_json::json!({ "email": email }))?);
+            id
+        }
+    };
+    if env_admin && !existing.as_ref().is_some_and(|u| u.is_admin) {
+        batch.push(audit(db, now, None, "admin.granted", "user", &user_id, None, serde_json::json!({ "source": "INITIAL_ADMIN_EMAIL" }))?);
+    }
+    // SHR-03: pending grants for this email become user grants. OR IGNORE: if the user already
+    // has a direct grant on the same item, the email grant stays and still matches by email.
+    batch.push(stmt(
+        db,
+        "UPDATE OR IGNORE grants SET subject_kind = 'user', subject_id = ?1 WHERE subject_kind = 'email' AND subject_id = ?2 COLLATE NOCASE",
+        &[s(&user_id), s(email)],
+    )?);
+    batch.push(audit(db, now, Some(&user_id), "auth.sign_in", "user", &user_id, None, serde_json::json!({ "org_id": org_id }))?);
+    db.batch(batch).await?;
+    Ok(user_id)
+}
+
+fn f64_bool<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+    Ok(f64::deserialize(d)? != 0.0)
+}
+
+/// The signed-in user for this request, extending the sliding session (AUTH-06).
+pub async fn current_user(req: &Request, env: &Env) -> Result<Option<User>, ApiError> {
+    let Some(token) = http::cookie(req, &http::cookie_name(env, SESSION_COOKIE)?) else { return Ok(None) };
+    let db = d1(env)?;
+    let now = now_ms();
+    #[derive(Deserialize)]
+    struct Row {
+        #[serde(flatten)]
+        user: User,
+        last_seen_ms: f64,
+    }
+    let hash = session_token_hash(&token);
+    let row: Option<Row> = stmt(
+        &db,
+        &format!(
+            "SELECT {USER_COLUMNS}, se.last_seen_ms FROM sessions se JOIN users u ON u.id = se.user_id LEFT JOIN orgs o ON o.id = u.org_id \
+             WHERE se.token_hash = ?1 AND se.expires_ms > ?2"
+        ),
+        &[s(&hash), n(now)],
+    )?
+    .first(None)
+    .await?;
+    let Some(row) = row else { return Ok(None) };
+    if now.saturating_sub(row.last_seen_ms as u64) > SESSION_TOUCH_INTERVAL_MS {
+        stmt(
+            &db,
+            "UPDATE sessions SET last_seen_ms = ?2, expires_ms = ?3 WHERE token_hash = ?1",
+            &[s(&hash), n(now), n(now + SESSION_TTL_MS)],
+        )?
+        .run()
+        .await?;
+    }
+    Ok(Some(row.user))
+}
+
+pub async fn require_user(req: &Request, env: &Env) -> Result<User, ApiError> {
+    current_user(req, env).await?.ok_or_else(ApiError::unauthorized)
+}
+
+/// POST /auth/logout. The client warns about unsynced changes first (AUTH-08).
+pub async fn logout(req: &Request, env: &Env) -> Result<Response, ApiError> {
+    let name = http::cookie_name(env, SESSION_COOKIE)?;
+    if let Some(token) = http::cookie(req, &name) {
+        let db = d1(env)?;
+        stmt(&db, "DELETE FROM sessions WHERE token_hash = ?1", &[s(&session_token_hash(&token))])?.run().await?;
+    }
+    let mut resp = http::json(&serde_json::json!({ "ok": true }))?;
+    resp.headers_mut().append("Set-Cookie", &http::clear_cookie(&name))?;
+    Ok(resp)
+}
+
+/// GET /api/me
+pub async fn me(req: &Request, env: &Env) -> Result<Response, ApiError> {
+    http::json(&require_user(req, env).await?)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UpdateMe {
+    display_name: String,
+}
+
+/// PATCH /api/me — AUTH-07: display name is editable; email is not.
+pub async fn update_me(req: Request, env: &Env) -> Result<Response, ApiError> {
+    let user = require_user(&req, env).await?;
+    let body: UpdateMe = http::read_json(req).await?;
+    let name = clean(Field::DisplayName, &body.display_name).map_err(|e| ApiError::bad_request(e.to_string()))?;
+    let db = d1(env)?;
+    let now = now_ms();
+    db.batch(vec![
+        stmt(&db, "UPDATE users SET display_name = ?2 WHERE id = ?1", &[s(&user.id), s(&name)])?,
+        audit(&db, now, Some(&user.id), "user.renamed", "user", &user.id, None, serde_json::json!({ "display_name": name }))?,
+    ])
+    .await?;
+    http::json(&User { display_name: name, ..user })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::safe_return_path;
+
+    #[test]
+    fn open_redirects_blocked() {
+        assert_eq!(safe_return_path(Some("/p/123")), "/p/123");
+        assert_eq!(safe_return_path(Some("//evil.com")), "/");
+        assert_eq!(safe_return_path(Some("https://evil.com")), "/");
+        assert_eq!(safe_return_path(Some("/\\evil.com")), "/");
+        assert_eq!(safe_return_path(None), "/");
+    }
+}

@@ -1,0 +1,21 @@
+[package]
+name = "procedures-worker"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+procedures-core = { path = "../core" }
+worker = { version = "0.8", features = ["d1"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+hex.workspace = true
+uuid.workspace = true
+base64 = "0.22"
+url = "2"
+getrandom = { version = "0.2", features = ["js"] }

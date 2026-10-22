@@ -1,0 +1,13 @@
+{
+  "name": "procedures",
+  "private": true,
+  "scripts": {
+    "build:worker": "worker-build --release crates/worker",
+    "build:web": "npm --prefix web run build",
+    "dev": "wrangler dev",
+    "db:migrate:local": "wrangler d1 migrations apply procedures --local"
+  },
+  "devDependencies": {
+    "wrangler": "4.151.3"
+  }
+}

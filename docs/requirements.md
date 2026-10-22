@@ -1,0 +1,590 @@
+---
+title: Procedures — Requirements & Compliance Specification
+version: 0.2
+date: 2026-10-22
+owner: Cooper
+status: Draft — remaining [ASSUMED] items in §19 stand unless overturned
+---
+
+# Procedures — Requirements & Compliance Specification
+
+## 0. How to read this document
+
+- **Requirement IDs** (`AUTH-01`, `RUN-07`, …) are stable. Code, tests, and issues reference them.
+- **SHALL** = mandatory for v1. **SHOULD** = expected unless there's a recorded reason not to. **MAY** = optional / future.
+- Every SHALL has an acceptance test in the **Compliance Matrix (§18)**. The app is "done" when every row in §18 passes.
+- Items marked **[ASSUMED]** are decisions I made to fill a gap. They're listed again in §19 so you can overturn them.
+- Cloudflare free-tier numbers are current as of the date above and **must be re-verified at deploy time** (§15).
+
+---
+
+## 1. Purpose & scope
+
+A collaborative, offline-capable web app for writing step-by-step **procedures** and executing them as **runs**, with full traceability of every action taken during a run.
+
+**Users:** Cooper and his teams (e.g. a university rocket team). Small number of users (target ≤ 200 accounts, ≤ 30 concurrent).
+
+**In scope (v1):** Google sign-in, admin-defined domain-based orgs, Google-Docs-style sharing and folders, real-time collaborative procedure authoring, revision locking, runs with multi-type verification, offline run execution with sync, immutable history and audit log, Markdown export/import, full mobile UI as an installable PWA.
+
+**Out of scope (v1):** Email/password accounts, saving photos to the device photo library, native iOS/Android apps, notifications/reminders (including deadline alerts), branching/conditional steps, importing runs, PDF export, billing or usage-metering consoles (the org admin page in ORG-05 is in scope), rich text verification (formats/regex/dropdowns/signatures).
+
+---
+
+## 2. Glossary
+
+| Term | Meaning |
+|---|---|
+| **Procedure** | A named document family containing one or more revisions. Sharing applies to the whole procedure. |
+| **Revision (rev)** | One version of a procedure, lettered A, B, C … Z, AA, AB … Either **Draft** (editable) or **Locked** (permanently read-only). |
+| **Run** | One execution instance of a single **locked** revision. Holds all data captured while performing it. |
+| **Node** | A **step** (level 1) or **substep** (level 2). |
+| **Verification** | An input attached to a node: checkbox, text, number, or image. A node has 0..N verifications. |
+| **Resolved** | A node that is either **Completed** or **Skipped**. |
+| **Issue** | A recorded problem on a run: an out-of-range number, a skipped node, or a post-sync discrepancy (§10.6). |
+| **Event** | An immutable record of one action. All run state is derived from events. |
+| **HLC** | Hybrid Logical Clock timestamp. Used to order events across devices (§10.3). |
+| **Org** | An admin-created group defined by one or more email domains. Users whose verified email is on one of those domains are members (§4). |
+| **Admin** | A system-level user who can create and edit orgs. Not a per-procedure role. |
+| **Inactive** | Soft-deleted. Hidden from default lists and searches, but still retrievable. Nothing is ever hard-deleted. |
+
+---
+
+## 3. Accounts & authentication (`AUTH`)
+
+- **AUTH-01** **Google sign-in SHALL be the only way to sign in** (OpenID Connect, authorization code flow with PKCE). There are no passwords, so the system sends no email.
+- **AUTH-02** *(Removed in v0.2: email/password accounts.)*
+- **AUTH-03** *(Removed in v0.2: covered by AUTH-04.)*
+- **AUTH-04** A Google account SHALL be allowed to sign in only if the ID token's `email_verified` claim is true. The user's identity key is the Google `sub` claim; the email is an attribute.
+- **AUTH-05** *(Removed in v0.2: no account linking needed.)*
+- **AUTH-06** Sessions SHALL use HttpOnly, Secure, SameSite=Lax cookies. Session lifetime SHALL be long enough to support offline use (**[ASSUMED]** 30 days, sliding). Offline actions taken under a session that later expires SHALL still sync after the user re-authenticates as the same user.
+- **AUTH-07** Users SHALL have a display name (defaults to the Google name, editable) and an email, which is refreshed from Google on each sign-in and can't be edited in the app.
+- **AUTH-08** Signing out with unsynced changes SHALL show a blocking warning listing the count of unsynced changes.
+
+---
+
+## 4. Organizations (`ORG`)
+
+- **ORG-01** Orgs SHALL exist only when an **admin creates them**. An org has a name and a list of one or more email domains, matched exactly (no automatic subdomain or Public Suffix List matching). A user is a member of an org if their verified email domain is on its list. A domain belongs to at most one org.
+- **ORG-02** The system SHALL be seeded with exactly one org: **University of Maryland**, domains `umd.edu` and `terpmail.umd.edu`.
+- **ORG-03** Users whose domain isn't on any org's list (including all consumer domains such as gmail.com) SHALL be in no org. For them, "share with my org" and run assignment are unavailable. They can still share with individual emails and receive shares.
+- **ORG-04** Org membership SHALL be recomputed on every sign-in and whenever an admin changes an org's domain list. Org-wide grants follow membership automatically.
+- **ORG-05** Admins SHALL be able to create orgs, rename them, add and remove domains, and grant or revoke admin to other users through an in-app admin page. Cooper's account is the initial admin, set by deploy configuration (an env var naming his Google email). All admin actions are audited.
+- **ORG-06** Admin status SHALL NOT grant access to any procedure, folder, or run. Admins see content only through normal sharing.
+
+---
+
+## 5. Sharing, access & folders (`SHR`)
+
+### 5.1 Roles
+
+| Role | Can do |
+|---|---|
+| **Viewer** | See the procedure, all revisions, all runs, all comments, all history and audit entries; export Markdown. **Cannot comment.** |
+| **Editor** | Everything a viewer can, plus: edit drafts, create revisions, lock revisions, create runs, execute runs (complete/undo/skip), comment on runs, assign runs, mark items inactive, share with others at ≤ Editor. |
+| **Owner** | Everything an editor can, plus: transfer ownership. Exactly one owner per procedure and per folder. |
+
+- **SHR-01** Access SHALL be granted per **procedure** (all revisions and runs) or per **folder** (everything inside, recursively). Effective role = highest role from any grant path.
+- **SHR-02** A procedure or folder SHALL be shareable with: (a) specific people by email (any email, in or out of org), (b) the owner's whole org, at a chosen role, (c) **everyone** — any signed-in user, **view-only**.
+- **SHR-03** Sharing by email with someone who has no account SHALL create a pending grant that activates the first time that email signs in with Google.
+- **SHR-04** Every procedure, revision, and run SHALL have a stable, human-shareable URL (e.g. `/p/{procId}`, `/p/{procId}/rev/C`, `/r/{runId}`). Opening a URL without access SHALL show a "request access" page, and SHALL NOT leak the title. **[ASSUMED]** Request-access is an in-app notice to the owner, not an email.
+- **SHR-05** Each user SHALL have a private space (**My Procedures**). Items there are visible only to the user unless shared.
+- **SHR-06** Users SHALL be able to create folders (nested), move procedures between folders they can edit, and share folders.
+- **SHR-07** The UI SHALL provide a **Shared with me** view listing all procedures and folders shared with the user that aren't in their own space.
+- **SHR-08** Revoking access SHALL take effect on the server immediately. Data already cached on a revoked user's device SHALL be purged on next sync, and any offline events they submit after revocation SHALL be rejected and audited (not silently dropped).
+- **SHR-09** All sharing changes SHALL be recorded in the audit log.
+
+---
+
+## 6. Procedures & revisions (`PROC`, `REV`)
+
+- **PROC-01** A user SHALL be able to create a procedure (title, optional description) in their space or in a folder where they are an editor. It starts with Rev A as a draft.
+- **PROC-02** Procedures SHALL be markable **inactive** (and reactivated) by editors. Inactive procedures are hidden from default lists/search but reachable by a "Show inactive" filter and by direct URL.
+- **REV-01** A procedure SHALL have at most **one** draft revision at any time.
+- **REV-02** A new revision SHALL only be creatable when the **latest** revision is locked. The new draft SHALL start as a copy of the latest locked revision's content.
+- **REV-03** Revision letters SHALL be assigned sequentially: A … Z, AA … AZ, BA …. **[ASSUMED]** A draft made inactive keeps its letter, and the next draft gets the next letter (gaps are visible and explained in history).
+- **REV-04** Any editor SHALL be able to lock a draft. Locking SHALL require a confirmation dialog containing the words **THIS CANNOT BE UNDONE** in large type, the revision letter, and an explicit confirm action. The dialog SHALL appear every time.
+- **REV-05** A locked revision SHALL be permanently immutable: no edits to content, structure, verifications, or instructional images by any user or API. The server SHALL enforce this regardless of the client.
+- **REV-06** Each locked revision SHALL store a content hash (SHA-256 of its canonical serialized form). Runs record this hash.
+- **REV-07** Every locked revision SHALL remain runnable regardless of newer revisions. The UI SHALL show "Superseded by Rev X" on older revisions without blocking runs.
+- **REV-08** Drafts and locked revisions SHALL be markable inactive. They SHALL NOT be deletable. An inactive locked revision's existing runs remain fully accessible.
+- **REV-09** **[ASSUMED]** Runs can't be started from an inactive revision.
+
+---
+
+## 7. Procedure authoring (`EDIT`)
+
+### 7.1 Structure
+
+- **EDIT-01** A revision SHALL contain an ordered list of **steps**. Each step MAY contain an ordered list of **substeps**. There are no deeper levels.
+- **EDIT-02** Each node SHALL have: a title (plain text, ≤ 200 chars), Markdown instructions (≤ 50,000 chars), 0..N instructional images, and 0..N verifications.
+- **EDIT-03** Nodes SHALL be addable, deletable (while draft), reorderable by drag-and-drop on desktop and mobile, and promotable/demotable between step and substep where structurally valid. Demoting a step that has substeps SHALL be blocked with an explanation.
+- **EDIT-04** Steps and substeps SHALL be numbered automatically (1, 1.1, 1.2, 2 …) in the UI and exports.
+
+### 7.2 Markdown instructions
+
+- **EDIT-05** Instructions SHALL support CommonMark plus GFM tables, task-list rendering (display only), and fenced code blocks.
+- **EDIT-06** Raw HTML in Markdown SHALL NOT be rendered. All rendered output SHALL pass through a sanitizer with an allowlist. Links SHALL open with `rel="noopener noreferrer"`, and only `http`, `https`, and `mailto` schemes are allowed.
+- **EDIT-07** Instructional images SHALL be insertable by upload or paste, stored in object storage, and referenced from the Markdown. They SHALL be compressed per §11. Images SHALL be viewable full-screen with pinch-zoom on mobile.
+
+### 7.3 Verifications (definition)
+
+- **EDIT-08** A node SHALL support any number and any mix of verification types: **checkbox**, **text**, **number**, **image**. Example that MUST be expressible: 12 image verifications (9 required, 3 optional), 3 numbers, 1 text, 1 checkbox on a single node.
+- **EDIT-09** Each verification SHALL have a label and an **Optional** toggle, **off by default** (i.e. required).
+- **EDIT-10** Number verifications SHALL have: optional min, optional max (inclusive), optional unit label (free text), optional target value (display only), and decimal-places hint. Min ≤ max is enforced.
+- **EDIT-11** Image verifications SHALL allow one or more images per verification. **[ASSUMED]** An image verification is satisfied by ≥ 1 image.
+- **EDIT-12** A node with zero verifications is completed by a single **Complete** action.
+
+### 7.4 Real-time collaboration
+
+- **EDIT-13** Multiple users SHALL be able to edit the same draft simultaneously, seeing each other's changes within **≤ 1 s p95** on a normal connection, including character-by-character text edits.
+- **EDIT-14** Draft editing SHALL use a CRDT (Yjs on the client, `yrs` on the server) so concurrent edits merge without loss.
+- **EDIT-15** The editor SHALL show presence: who is in the document and which node each person is editing.
+- **EDIT-16** Draft editing is **online-only**. When offline, drafts SHALL be read-only with a clear banner. Locked revisions SHALL be fully readable offline (§10).
+- **EDIT-17** Draft version history SHALL be retained (periodic CRDT snapshots, at minimum one per editing session per user) and viewable. Restoring a snapshot creates a new edit, not a rewrite of history.
+
+### 7.5 Reuse
+
+- **EDIT-18** Users SHALL be able to **import steps** from any procedure revision they can view: pick steps/substeps in a picker and insert them at a position. Imported content is copied (including instructional images and verifications), not linked.
+- **EDIT-19** Users SHALL be able to **copy and paste** one or more steps, substeps, or mixed selections within and between drafts, including across browser tabs. The clipboard SHALL carry a structured format and a Markdown fallback (pasting into a plain text editor yields readable Markdown).
+- **EDIT-20** Pasting substeps at step level SHALL convert them to steps. Pasting a step that has substeps at substep level SHALL be rejected with an explanation.
+
+---
+
+## 8. Runs (`RUN`)
+
+### 8.1 Lifecycle
+
+- **RUN-01** An editor SHALL be able to create a run from any active **locked** revision, online or offline. Creating a run from a draft SHALL be impossible (UI and server).
+- **RUN-02** A run SHALL record the revision ID and content hash it was created from and SHALL render that revision's content exactly. Since locked revisions are immutable, this is the frozen snapshot.
+- **RUN-03** A run SHALL have: a name (default `"{Procedure} Rev {X} — {date}"`, editable while open), creator, created time, optional **deadline** (date-time with timezone, display only, no notifications), and 0..N **assignees**.
+- **RUN-04** Assignees SHALL be selectable by name or email from verified users in the run creator's org. **[ASSUMED]** Assignment is informational (assignees get a "Assigned to me" list) and doesn't restrict who may execute.
+- **RUN-05** A run's states are **Open** and **Completed**. A run SHALL be markable **inactive** independently of state. Runs SHALL NOT be deletable.
+- **RUN-06** The **Complete run** action SHALL be enabled only when every node is resolved and every required verification on every completed node is satisfied. When disabled, the UI SHALL list what remains, with links to each item.
+- **RUN-07** Completing a run SHALL require a confirmation dialog and SHALL then make the run permanently read-only **except comments**. A completed run SHALL NOT be re-openable.
+- **RUN-08** All runs of a procedure (all revisions) SHALL be listable by anyone with view access, filterable by revision, state, assignee, issues > 0, and active/inactive.
+
+### 8.2 Executing nodes
+
+- **RUN-09** Multiple users SHALL be able to execute the same run simultaneously, on the same or different nodes. Changes by one user SHALL appear for others within **≤ 1 s p95** when online.
+- **RUN-10** Users SHALL be able to work on nodes in any order. The UI SHALL default to a guided "next unresolved node" flow and SHALL also provide a step list for jumping anywhere.
+- **RUN-11** A node SHALL be **completable** only when all its required verifications are satisfied. A step with substeps SHALL be completable only when all its substeps are resolved.
+- **RUN-12** A completed or skipped node SHALL be **undoable** (returns it to unresolved; verification values stay as they were and remain editable). Undo/redo SHALL be possible any number of times, in any order, on any node, while the run is open.
+- **RUN-13** **Skip** SHALL require: (1) clicking Skip, (2) entering a non-empty reason (trimmed, ≥ 1 non-whitespace char, ≤ 2,000 chars), (3) clicking Skip again to confirm. Skipping a step SHALL also skip its unresolved substeps with the same reason, each recorded as its own event.
+- **RUN-14** Recording completion SHALL capture: who, when (HLC + wall-clock + device timezone), and which device/session. Each individual verification entry SHALL capture the same.
+
+### 8.3 Verification inputs
+
+- **RUN-15 Checkbox:** check/uncheck. Each toggle is an event.
+- **RUN-16 Number:** accepts decimal input. The value SHALL be range-checked live as the user types, showing in-range or out-of-range state before completion. Out-of-range values SHALL NOT block completion. They SHALL put an **out-of-range flag** on the node. Values SHALL be stored as canonical decimal strings (not floats) to avoid rounding artifacts. Non-numeric input SHALL be rejected at the input.
+- **RUN-17 Text:** free text, ≤ 10,000 characters, stored and rendered as plain text (never interpreted as HTML or Markdown). See §9 for the editing and locking model.
+- **RUN-18 Image:** an **Add image** button on all platforms (file picker, multiple selection) and a **Use camera** button on mobile (native camera capture). Multiple images per image verification. Each image can be removed while the run is open (removal is an event; the image is retained in history).
+- **RUN-19** *(Removed in v0.2: saving captured photos to the device photo library. A PWA can't do it silently, and prompting after every photo is too disruptive.)* **Use camera** SHALL NOT show any save or share prompt after capture, so many photos can be taken in a row.
+
+### 8.4 Comments
+
+- **RUN-20** Each node in a run SHALL have a comment thread. Comments are plain text (≤ 5,000 chars), timestamped, attributed, and may have image attachments **[ASSUMED]**. **Only editors can comment**; viewers see comments read-only. The server enforces this.
+- **RUN-21** Editors SHALL be able to add comments while the run is open **and after completion**. **[ASSUMED]** Comments are append-only: editing creates a new version (history kept), and deletion hides the comment but keeps it in history.
+
+### 8.5 Progress & issues
+
+- **RUN-22** Each run SHALL show a progress bar on the run page (sticky on mobile) and in run lists, showing resolved/total nodes, with distinct segments for completed, skipped, and remaining, plus a numeric "x / y" label.
+- **RUN-23** Each run SHALL show an **issue count** = out-of-range numbers + skipped nodes + post-sync discrepancies, with an issues panel listing each and linking to it. Issue badges SHALL appear on affected nodes. **[ASSUMED]** The count reflects the run's *current* state (e.g. a number corrected into range clears its flag), and the history still shows that it was once out of range.
+
+---
+
+## 9. Real-time behaviour & concurrency in runs (`RT`)
+
+- **RT-01** Run state SHALL be **event-sourced**: the server and every client derive state from an append-only event log. No event is ever modified or removed.
+- **RT-02** For every input type (checkbox, number, text, image, completion, skip, undo), current value = the value from the event with the greatest HLC. All other values remain in history. **No submitted value is ever discarded.**
+- **RT-03** Simultaneous image submissions to the same verification SHALL both be retained. **[ASSUMED]** Images accumulate (an image verification holds a set), so concurrent adds both appear. Removals are explicit events.
+- **RT-04 Text editing lock:** when an online user focuses a text verification, they SHALL acquire an exclusive lease on it (server-granted, renewed by heartbeat, auto-expires **[ASSUMED]** 30 s after last heartbeat). Other online users SHALL see it as locked, showing who holds it, and SHALL see the text update live as it's typed (keystroke broadcast).
+- **RT-05** Live keystrokes SHALL NOT each become persisted events. A text value SHALL be committed as an event on blur, after **[ASSUMED]** 2 s of typing inactivity, and at least every 10 s during continuous typing. Each commit is a history entry.
+- **RT-06** Offline text edits take no lock. On sync they're resolved by RT-02 (greatest HLC wins; others go to history). The UI SHALL mark a text value that was superseded this way.
+- **RT-07** Lease holders whose connection drops SHALL have their last committed text preserved. Uncommitted local text SHALL be kept in the device outbox and synced as a normal offline edit.
+
+---
+
+## 10. Offline & sync (`OFF`, `SYNC`)
+
+### 10.1 Offline capability
+
+- **OFF-01** The app SHALL be an installable PWA with a service worker that caches the app shell so it launches with no network.
+- **OFF-02** The client SHALL automatically cache, with no user action, **every procedure (all revisions, including instructional images) and every run the user has opened or changed in the last 30 days**, plus the full procedure/folder listing. Cached items SHALL be kept in sync in the background while the app is open.
+- **OFF-02a** Every procedure and run SHALL have a **Keep offline forever** toggle, per user and per device. Items with it on are never evicted. A procedure kept forever also keeps all its runs.
+- **OFF-02b** Items not opened or changed for 30 days and not kept forever SHALL be evicted from the device cache, but never while they have unsynced changes.
+- **OFF-02c** **[ASSUMED]** The text and verification definitions (no images) of the latest locked revision of *every* procedure the user can access SHALL always be cached, since they're small. This keeps "start a run of any procedure offline" (OFF-03) working even for a procedure untouched for 30 days. Its instructional images are fetched when online.
+- **OFF-02d** Settings SHALL show device storage used by the cache, with the option to clear items that aren't kept forever.
+- **OFF-03** Offline, a user SHALL be able to: create runs from any active locked revision available on the device (OFF-02, OFF-02c), perform every run action (complete, undo, skip, all verification types including camera and images, comments), and complete runs.
+- **OFF-04** Offline-created IDs SHALL be globally unique (UUIDv7) so no ID collides on sync.
+- **OFF-05** The UI SHALL show connection state at all times and an **"N unsynced changes"** indicator whenever the outbox is non-empty. Tapping it SHALL list the pending items.
+- **OFF-06** The app SHALL request persistent storage (`navigator.storage.persist()`) and warn if it's denied. On iOS it SHALL prompt the user to install to the Home Screen.
+- **OFF-07** Images captured offline SHALL be stored locally (compressed version plus full-res if selected) and uploaded on reconnect. Upload SHALL be resumable/retried with exponential backoff.
+
+### 10.2 Sync
+
+- **SYNC-01** All offline actions SHALL be queued in a durable local outbox (IndexedDB) and sent automatically when connectivity returns while the app is open. On iOS, sync occurs only while the app is open (accepted risk, §19 R1). Where Background Sync is supported (Android/desktop Chromium), it SHOULD also be used.
+- **SYNC-02** Sync SHALL be idempotent: retransmitted events are deduplicated by event ID.
+- **SYNC-03** The server SHALL validate every synced event against current permissions and run state. Rejected events SHALL be stored and audited with a reason, never silently dropped.
+
+### 10.3 Ordering & time
+
+- **SYNC-04** Every event SHALL carry: a Hybrid Logical Clock timestamp, device wall-clock time (UTC epoch ms), the device's IANA timezone, and the server receive time.
+- **SYNC-05** Ordering and last-write-wins SHALL use HLC. The client HLC SHALL be advanced on every message received from the server.
+- **SYNC-06** If a device's wall clock differs from server time by more than **[ASSUMED]** 5 minutes when it connects, its events from that offline window SHALL be flagged "clock skew" in the history.
+- **SYNC-07** All times SHALL be stored in UTC and displayed in the **viewer's** local timezone by default, with a tooltip/toggle showing the original device timezone and UTC. Exports SHALL use ISO 8601 with offset.
+
+### 10.4 Completion vs. late-arriving offline data
+
+Late events are compared to the run's completion event using HLC.
+
+- **SYNC-08** Events with HLC **earlier than** the completion event SHALL be accepted and merged into the history in HLC order. They SHALL be labeled **"late-synced"** in the history, with their receive time.
+- **SYNC-09** Events with HLC **later than** the completion event SHALL be stored in the run under **Post-completion submissions (not applied)**. They're fully visible and attributed, and they SHALL NOT change the run's state.
+- **SYNC-10** If merging late-synced events (SYNC-08) changes the recomputed final state so that completion criteria are no longer met (e.g. a late undo un-resolves a node), the run SHALL remain completed, the affected node SHALL get a **post-sync discrepancy** issue, and the run's issue count SHALL include it. **[ASSUMED]**
+- **SYNC-11** If two devices complete the same run offline, the completion with the lowest HLC SHALL be the run's completion, and the other SHALL be recorded as a post-completion submission.
+
+---
+
+## 11. Images & storage (`IMG`)
+
+- **IMG-01** All images (run verifications, comments, instructional images) SHALL be compressed **on the client** before upload by default: longest edge ≤ **3072 px**, **JPEG** at quality ≈ 0.85, target ≈ 0.5–1.5 MB. JPEG is used because it carries embedded metadata reliably across all browsers and viewers (IMG-05). Images already under these limits SHALL NOT be re-encoded.
+- **IMG-02** The user SHALL be able to tick **Keep full-resolution** per image. The original file is then uploaded in addition to the compressed version.
+- **IMG-03** Full-resolution originals SHALL be limited to **50 MB** each. Larger files SHALL be rejected with a clear message (the compressed version may still be attached). Only image MIME types SHALL be accepted (JPEG, PNG, WebP, HEIC/HEIF, AVIF). Raw formats SHALL be rejected.
+- **IMG-04** HEIC input SHALL be converted to JPEG for the compressed version.
+- **IMG-05** **No metadata SHALL be stripped from any image.** Full-res originals are stored byte-for-byte. For compressed versions, the original's metadata blocks (EXIF including GPS, XMP, ICC profile, and maker notes) SHALL be copied verbatim into the compressed JPEG. Only the pixel-dimension fields may differ. Pixels SHALL stay in the original's sensor orientation so the copied EXIF Orientation tag remains correct, and display SHALL honor that tag.
+- **IMG-05a** On upload the client SHALL also extract the metadata to JSON, stored server-side with the image record, so it survives even if a file is later re-encoded. The UI SHALL show an image's metadata (capture time, camera, GPS location) in its detail view.
+- **IMG-05b** Because GPS is kept, anyone with view access to a run can see where its photos were taken. This is accepted (§19 R4) and SHALL be noted in the share dialog.
+- **IMG-06** Every stored image SHALL be content-addressed (SHA-256) and immutable. Replacing an image adds a new image; the old one remains in history.
+- **IMG-07** Images SHALL only be served to users with view access to the containing procedure/run (authorized via the Worker; no public bucket URLs).
+- **IMG-08** The app SHALL display a storage meter (used / free-tier cap) to all users. At **90%** it SHALL warn. At **98%** new uploads SHALL be blocked and the app goes read-only for uploads with a banner, while all other functions keep working. Offline-captured images SHALL be kept in the device outbox until space is available, never discarded.
+- **IMG-09** Capacity target: **5,000 images** (compressed) within the free tier, with headroom for some full-res originals (see §15 budget).
+- **IMG-10** Thumbnails SHALL be generated client-side at upload (≤ 400 px) and stored, so lists and timelines don't load full images.
+
+---
+
+## 12. History & audit (`HIST`, `AUD`)
+
+- **HIST-01** Every run event SHALL be viewable in a **run history** timeline (filterable by node, user, type) and in a per-node history drawer, showing old → new values, images, user, times (SYNC-04), and labels (late-synced, clock skew, superseded, post-completion, rejected).
+- **HIST-02** History SHALL be immutable from every interface. There SHALL be no API to edit or delete events.
+- **HIST-03** Each run's event log SHALL be hash-chained (each event includes the hash of the previous event in server order). The UI SHALL show a "history verified" indicator, and export SHALL include the chain head hash. *(Gives tamper evidence for records.)*
+- **AUD-01** A global audit log SHALL record: sign-ins, first sign-in (account creation), org and admin changes (ORG-05), sharing/permission changes, folder moves, procedure/revision create/lock/inactive/reactivate, run create/complete/inactive/assign, exports, imports, rejected sync events, and storage-cap state changes.
+- **AUD-02** Each procedure SHALL have an **Activity** view showing audit entries scoped to it (all revisions and runs), visible to viewers.
+- **AUD-03** Audit entries SHALL be append-only and retained indefinitely.
+
+---
+
+## 13. Export & import (`EXP`)
+
+- **EXP-01** Any viewer SHALL be able to export a **revision** to Markdown in the format in Appendix A.
+- **EXP-02** Any viewer SHALL be able to export a **run** to Markdown: header (procedure, rev, hash, run name, creator, created, deadline, assignees, state, completed by/at, issue count), each node with its instructions, final values, who/when per verification, flags, skip reasons, comments, and an appendix with the full event history and post-completion submissions.
+- **EXP-03** Exports SHALL be downloadable as a single `.md` (images referenced by authenticated app URLs) or a `.zip` bundle containing the `.md` and an `images/` folder with relative links. **[ASSUMED]** The zip is the default.
+- **EXP-04** Users SHALL be able to import a procedure exported by this app (`.md` or `.zip`) as a **new procedure** (Rev A draft) in a location they can edit. Import of run exports SHALL be rejected with a clear message.
+- **EXP-05** Export → import → export of a revision SHALL produce semantically identical Markdown (round-trip fidelity), except for IDs and dates.
+- **EXP-06** Import SHALL validate the format version and report line-numbered errors for malformed input without creating partial procedures.
+
+---
+
+## 14. UI, mobile & accessibility (`UI`)
+
+- **UI-01** Every feature in this document SHALL be fully usable on phones (≥ 360 px wide) and desktop. There is no feature that requires desktop.
+- **UI-02** Touch targets SHALL be ≥ 44×44 px. The run page SHALL be operable one-handed (primary actions reachable at the bottom on mobile).
+- **UI-03** The run page SHALL keep the progress bar, sync state, and the current node's primary action visible while scrolling on mobile.
+- **UI-04** Light and dark modes SHALL be supported, following the system setting with a manual override.
+- **UI-05** The app SHALL meet WCAG 2.1 AA for contrast, keyboard operability on desktop, and screen-reader labels on all controls.
+- **UI-06** Destructive or irreversible actions (lock revision, skip, complete run, mark inactive) SHALL always require explicit confirmation, as specified per feature.
+- **UI-07** Lists SHALL support search by title across procedures the user can access, with inactive items excluded unless "Show inactive" is on.
+
+---
+
+## 15. Platform, architecture & free-tier budget (`PLAT`)
+
+### 15.1 Stack
+
+| Layer | Choice |
+|---|---|
+| Backend | **Rust** on Cloudflare Workers (`worker` crate, compiled to WebAssembly) |
+| Real-time + per-document state | **Durable Objects** (SQLite-backed, WebSocket Hibernation API): one DO per draft (Yjs/`yrs` doc), one DO per run (event log, leases, broadcast) |
+| Global index | **D1**: users, orgs, grants, folders, procedure/revision/run metadata, audit log, search |
+| Images & exports | **R2** (private bucket, served through the Worker) |
+| Frontend | TypeScript PWA (**[ASSUMED]** SolidJS or Svelte, static build), served by Workers Static Assets on the custom domain |
+| Client storage | IndexedDB (outbox, cache), Cache Storage (shell, images) |
+| CRDT | Yjs (client) ↔ `yrs` (server) |
+
+- **PLAT-01** The whole system SHALL run on the Cloudflare **Workers Free** plan with no paid add-ons.
+- **PLAT-02** The app SHALL be served on Cooper's custom domain (DNS on Cloudflare) over HTTPS only, with HSTS.
+- **PLAT-03** Heavy compute (image compression, HEIC conversion, thumbnailing, Markdown rendering, hashing images) SHALL run on the client. The server does validation, ordering, storage, and broadcast only, to stay within per-request CPU limits.
+- **PLAT-04** The deployed Worker bundle SHALL fit within the free-plan compressed size limit (verify at build; see §15.2).
+- **PLAT-05** The build SHALL include a quota-usage dashboard (admin page) showing daily requests, DO rows written, D1 rows written, and R2 storage against free limits.
+
+### 15.2 Free-tier limits (verify at deploy)
+
+| Resource | Free limit (as researched 2026-10-21) | Design impact |
+|---|---|---|
+| Workers requests | 100,000 / day | Fine for team scale. Static assets don't count against it. |
+| Workers CPU | Small per-invocation budget (tens of ms) | PLAT-03 |
+| Worker size | ~1–3 MB compressed (sources disagree) | Keep Rust wasm lean; verify in CI |
+| DO requests | 100,000 / day; incoming WS messages billed 20:1 | Keystroke broadcast is cheap; hibernate idle sockets |
+| DO duration | 13,000 GB-s / day | Hibernation API required |
+| DO SQLite rows written | 100,000 / day | Keystrokes are NOT persisted (RT-05); commit batching |
+| DO storage | 5 GB total | Event logs are small; images live in R2 |
+| D1 | 5 GB; 5 M rows read / day; 100 k rows written / day | Index only |
+| R2 | 10 GB; 1 M Class A, 10 M Class B ops / month; no egress fees | Primary image constraint |
+
+### 15.3 Storage budget (5,000-image target)
+
+- 5,000 compressed images × ~1 MB avg ≈ **5 GB**
+- 5,000 thumbnails × ~40 KB ≈ **0.2 GB**
+- Instructional images (assume 1,000 × 1 MB) ≈ **1 GB**
+- Headroom for full-res originals ≈ **3.5 GB** (≈ 70 × 50 MB worst case, or ≈ 700 × 5 MB typical phone originals)
+
+Total ≈ 10 GB → IMG-08 thresholds protect the cap. Above this, R2 costs about $0.015/GB-month (a paid upgrade, out of scope).
+
+---
+
+## 16. Security & input handling (`SEC`)
+
+- **SEC-01** All user-supplied text (titles, instructions, text verifications, comments, skip reasons, names) SHALL be length-limited **on the server** (limits in this spec), validated as UTF-8, and normalized (NFC). Oversized or invalid requests SHALL be rejected with 4xx without partial writes.
+- **SEC-02** Every message and request body SHALL have a hard size cap enforced before parsing (**[ASSUMED]** 256 KB for JSON/WS messages; images go to R2 via size-checked upload). Parsing SHALL use bounds-checked Rust deserialization with no `unsafe` in request-handling code. *(This is the "don't get Heartbled" requirement: no trusting client-supplied lengths, no over-reads, no unbounded allocations.)*
+- **SEC-03** Plain-text fields SHALL always be rendered as text nodes (never `innerHTML`). Markdown SHALL be rendered through the sanitizer in EDIT-06. A strict Content-Security-Policy SHALL forbid inline scripts and third-party script origins.
+- **SEC-04** Every API call and WebSocket message SHALL be authorized server-side against D1 grants. The client is never trusted for permissions, lock state, revision immutability, or run completion state.
+- **SEC-05** State-changing HTTP endpoints SHALL be protected against CSRF (SameSite cookies + Origin check). WebSocket upgrades SHALL check Origin.
+- **SEC-06** Rate limits SHALL apply to sign-in attempts, uploads per user, and share invitations per user.
+- **SEC-10** The admin page and its API SHALL be reachable only by admins, checked server-side.
+- **SEC-07** Uploaded images SHALL be served with `Content-Type` from a server-side allowlist, `X-Content-Type-Options: nosniff`, and `Content-Disposition` appropriate to type. SVG uploads SHALL be rejected.
+- **SEC-08** Dependencies SHALL be audited in CI (`cargo audit`, `npm audit`). The build SHALL fail on known critical vulnerabilities.
+- **SEC-09** Fuzz tests SHALL cover the Markdown import parser and the event/message decoder.
+
+---
+
+## 17. Non-functional requirements (`NFR`)
+
+- **NFR-01** Real-time propagation ≤ 1 s p95 (EDIT-13, RUN-09) for up to 10 concurrent editors per document.
+- **NFR-02** Run page interactive within 2 s on a mid-range phone on 4G, and within 1 s offline from cache.
+- **NFR-03** No data loss: in a chaos test (§18, T-SYNC), 0 of N submitted events or images may be missing after sync.
+- **NFR-04** Browser support: current and previous major versions of Safari (iOS + macOS), Chrome (Android + desktop), Firefox, Edge.
+- **NFR-05** The codebase SHALL have automated tests for every SHALL that can be automated, run in CI on every push.
+
+---
+
+## 18. Compliance matrix
+
+Method: **A** = automated test (unit/integration/E2E in CI), **M** = manual test script on real devices (iPhone Safari PWA, Android Chrome PWA, desktop browser), **I** = inspection/code review.
+
+| ID | Acceptance test | Method |
+|---|---|---|
+| AUTH-01 | Sign in with Google from desktop and both mobile PWAs; land in My Procedures; no password or sign-up form exists anywhere | A+M |
+| AUTH-04 | Google token with `email_verified=false` is refused; user keyed by `sub` | A |
+| AUTH-06 | Cookie flags present; offline actions taken under an expired session sync after re-login | A |
+| AUTH-07 | Rename display name; email updates from Google on next sign-in | A |
+| AUTH-08 | Sign out with 3 pending events shows a warning with "3" | A |
+| ORG-01 | Domains match exactly: `x.umd.edu` is NOT in UMD unless listed; a domain can't be added to two orgs | A |
+| ORG-02 | Fresh deploy contains only the UMD org with `umd.edu` + `terpmail.umd.edu`; users on both domains are in it | A |
+| ORG-03 | Two gmail.com users share no org; "share with org" and assignment unavailable to them; individual sharing works | A |
+| ORG-04 | Admin adds a domain → that domain's users join on next request and org grants apply; removing it revokes them | A |
+| ORG-05 | Admin creates org, edits domains, grants admin; each action audited; initial admin set from env var | A |
+| ORG-06 | Admin with no shares can't open a private procedure | A |
+| SHR-01 | Folder grant gives access to nested procedures; highest role wins across paths | A |
+| SHR-02 | Each share mode grants exactly the stated access; "everyone" is view-only for a signed-in stranger | A |
+| SHR-03 | Share to an email with no account; first Google sign-in with it → access appears | A |
+| SHR-04 | Each URL type opens the right page; no-access URL shows request page without the title | A |
+| SHR-05 | Item in My Procedures invisible to another user's lists, search, and direct URL | A |
+| SHR-06 | Create nested folders, move procedure, share folder | A+M |
+| SHR-07 | Shared item appears in Shared with me | A |
+| SHR-08 | Revoke while target is offline; their cache purges on sync; their offline events are rejected and audited | A |
+| SHR-09 | Each sharing change appears in the audit log | A |
+| PROC-01 | Create procedure → Rev A draft exists | A |
+| PROC-02 | Inactive procedure hidden by default, visible with filter and by URL; reactivate works | A |
+| REV-01 | Second draft creation is refused while one exists | A |
+| REV-02 | "New revision" disabled/refused while latest is a draft; after lock, new draft copies content | A |
+| REV-03 | Letters A→Z→AA; inactive draft keeps its letter | A |
+| REV-04 | Lock dialog shows "THIS CANNOT BE UNDONE", appears on every lock, and cancel leaves the draft unlocked | A+M |
+| REV-05 | Direct API/WS edits to a locked revision are rejected | A |
+| REV-06 | Hash is stable across re-serialization; run stores it | A |
+| REV-07 | Rev B runnable after Rev C locked; "Superseded" label shown | A |
+| REV-08 | No delete endpoint exists; inactive works for drafts and locked revs | A+I |
+| REV-09 | Run creation from an inactive revision refused | A |
+| EDIT-01..04 | Build a 2-level structure; 3rd level impossible; reorder by drag on desktop and phone; numbering correct; invalid demote blocked | A+M |
+| EDIT-05..06 | Rendering fixture: GFM tables render; `<script>`, `<img onerror>`, `javascript:` links are neutralized | A |
+| EDIT-07 | Paste image into instructions → compressed, stored, renders, zoomable on phone | A+M |
+| EDIT-08 | Create the 12-image/3-number/1-text/1-checkbox node; survives save, lock, export, import | A |
+| EDIT-09 | New verification defaults to required | A |
+| EDIT-10 | Min > max rejected; unit/target saved | A |
+| EDIT-11..12 | Image verification satisfied by ≥1 image; zero-verification node completes with one click | A |
+| EDIT-13 | Two clients type in the same instruction; each sees the other's characters ≤ 1 s p95 | A |
+| EDIT-14 | Concurrent edits to the same paragraph merge without loss (CRDT property test) | A |
+| EDIT-15 | Presence shows both users and their nodes | M |
+| EDIT-16 | Offline: draft read-only with banner; locked revision fully readable | A+M |
+| EDIT-17 | Snapshots listed; restore creates a new edit | A |
+| EDIT-18 | Import 2 steps + 1 substep from another procedure, including images and verifications | A |
+| EDIT-19 | Copy steps across tabs and procedures; paste into a text editor yields Markdown | A+M |
+| EDIT-20 | Substep→step conversion on paste; invalid paste rejected | A |
+| RUN-01 | Create run from locked rev online and offline; draft run creation refused by server | A |
+| RUN-02 | Run renders the exact locked content; stored hash matches | A |
+| RUN-03 | Name/deadline/assignees saved; deadline shown with timezone; no notification sent | A |
+| RUN-04 | Assignee picker shows only verified same-org users; "Assigned to me" lists it | A |
+| RUN-05 | No delete endpoint; inactive toggles | A+I |
+| RUN-06 | Complete-run disabled with an accurate remaining list until everything is resolved | A |
+| RUN-07 | After completion: all inputs refused (UI + server) except comments; no reopen path | A |
+| RUN-08 | Run list filters work; viewer sees all runs | A |
+| RUN-09 | Two users complete different nodes, and the same node, concurrently; both see updates ≤ 1 s p95 | A |
+| RUN-10 | Guided next-node flow plus jump-anywhere list | M |
+| RUN-11 | Completion refused with an unsatisfied required verification or unresolved substep; optional ones don't block | A |
+| RUN-12 | Complete → undo → redo ×5 on random nodes in random order; state and history correct | A |
+| RUN-13 | Skip without reason impossible; two-click confirm; skipping a step skips its substeps | A+M |
+| RUN-14 | Every completion and verification event shows user, HLC, wall time, timezone, device | A |
+| RUN-15..17 | Checkbox toggles logged; number accepts `12.50`, rejects `abc`, flags out-of-range live, stores `"12.50"`; text 10,000-char limit enforced | A |
+| RUN-18 | Add image (multi-select) on desktop/phone; Use camera on iPhone and Android; remove keeps history | M |
+| RUN-19 | Take 10 photos in a row with Use camera on iPhone and Android; no prompt appears between shots | M |
+| RUN-20..21 | Editor comments (with image) on an open and a completed run; edit and hide keep history; viewer has no comment box and server rejects a viewer comment | A |
+| RUN-22 | Progress bar segments match counts; sticky on mobile | A+M |
+| RUN-23 | Issue count = out-of-range + skipped + discrepancies; panel links work | A |
+| RT-01..02 | Property test: random concurrent event streams converge to the same state on all clients and server; no value missing from history | A |
+| RT-03 | Two simultaneous image adds → both present | A |
+| RT-04 | User A focuses text → B sees lock + live text; lease expires 30 s after A's tab is killed | A |
+| RT-05 | Typing 500 chars produces ≤ N commit events (not 500); final text committed on blur | A |
+| RT-06 | Two offline text edits → greatest HLC is current, other in history marked superseded | A |
+| RT-07 | Kill connection mid-typing; uncommitted text syncs later | A |
+| OFF-01 | Airplane mode cold start of installed PWA loads app | M |
+| OFF-02 | Open a procedure and a run, go offline: both fully available, including images, with no user action | A+M |
+| OFF-02a | Keep-forever item survives a simulated 31-day clock advance; its runs are cached too | A |
+| OFF-02b | Untouched item evicted after 30 days; item with unsynced changes not evicted | A |
+| OFF-02c | Offline: start a run of a procedure never opened on this device | A |
+| OFF-02d | Settings shows cache size; clear keeps kept-forever items | A |
+| OFF-03 | Offline: create run, do every action type, complete it; reconnect → server matches device | A+M |
+| OFF-04 | IDs are UUIDv7; collision test over 10⁶ generated IDs | A |
+| OFF-05 | Offline indicator + accurate unsynced count; list of pending items | A+M |
+| OFF-06 | Persistent storage requested; iOS install prompt shown in Safari | M |
+| OFF-07 | 20 offline photos upload on reconnect; interrupted upload resumes | A+M |
+| SYNC-01 | Outbox survives app kill and device reboot | M |
+| SYNC-02 | Replaying the same batch twice yields no duplicates | A |
+| SYNC-03 | Event from revoked user / to locked revision is stored as rejected + audited | A |
+| SYNC-04..05 | Every event has HLC, wall time, tz, receive time; HLC monotonic across reconnects | A |
+| SYNC-06 | Device clock set +1 h → events flagged clock skew | A+M |
+| SYNC-07 | Viewer in another tz sees local times; tooltip shows device tz; export uses ISO 8601 offsets | A |
+| SYNC-08 | Offline edits made before another user completes the run → merged, labeled late-synced | A |
+| SYNC-09 | Offline edits made after completion → shown under post-completion, state unchanged | A |
+| SYNC-10 | Late undo before completion → run stays completed, discrepancy issue added | A |
+| SYNC-11 | Two offline completions → lowest HLC wins, other recorded | A |
+| IMG-01 | 12 MP photo → JPEG ≤ 3072 px, ~0.5–1.5 MB; small image not re-encoded | A |
+| IMG-02..03 | Full-res kept when ticked; 51 MB and raw files rejected with a message | A |
+| IMG-04 | HEIC from iPhone converts | M |
+| IMG-05 | Fixture photos (iPhone HEIC, Android JPEG, rotated): `exiftool` diff of original vs. compressed shows only dimension fields changed, GPS/XMP/ICC/maker notes present; displays upright; full-res is byte-identical | A |
+| IMG-05a | Metadata JSON stored and shown in image detail view | A |
+| IMG-05b | Share dialog shows the location notice | A |
+| IMG-06 | Re-upload of the same bytes dedupes; replace keeps old in history | A |
+| IMG-07 | Unauthorized image URL request → 403/404 | A |
+| IMG-08 | Simulated 90% → warning; 98% → uploads blocked, outbox retains images, rest works | A |
+| IMG-09 | Load test with 5,000 images: lists/thumbnails performant, storage within budget | A |
+| IMG-10 | Thumbnails ≤ 400 px used in lists | A |
+| HIST-01 | Timeline and node drawer show all labels and filters | A+M |
+| HIST-02 | No edit/delete endpoints for events (route inventory) | A+I |
+| HIST-03 | Tampering with a stored event breaks the chain indicator | A |
+| AUD-01..03 | Each listed action produces an audit entry; no delete path | A+I |
+| EXP-01..02 | Revision and run exports match Appendix A; run export includes history and post-completion data | A |
+| EXP-03 | .md and .zip both download; zip links resolve offline | A |
+| EXP-04 | Import .md and .zip as new Rev A draft; run export import refused | A |
+| EXP-05 | Round-trip test on a fixture covering every feature | A |
+| EXP-06 | Malformed file → line-numbered errors, nothing created | A |
+| UI-01..03 | Full E2E suite run at 360 px and 1440 px widths; sticky elements present | A+M |
+| UI-04 | Light/dark/system | M |
+| UI-05 | Automated axe scan with zero AA violations + keyboard walk-through | A+M |
+| UI-06 | Each irreversible action requires confirmation | A |
+| UI-07 | Search finds by title, honors inactive filter and permissions | A |
+| PLAT-01..02 | Deployed on Workers Free, custom domain, HTTPS + HSTS | I |
+| PLAT-03 | Server CPU per request p99 under the free limit in load test | A |
+| PLAT-04 | CI fails if wasm bundle exceeds the limit | A |
+| PLAT-05 | Quota dashboard shows live numbers | M |
+| SEC-01..02 | Oversized/invalid UTF-8/oversized-frame inputs rejected with 4xx and no partial write; `#![forbid(unsafe_code)]` in handler crates | A+I |
+| SEC-03 | XSS fixture suite in every text field; CSP header present | A |
+| SEC-04 | Authorization test matrix: every endpoint × every role | A |
+| SEC-05 | Cross-origin POST and WS upgrade rejected | A |
+| SEC-06 | Sign-in, upload and invite floods throttled | A |
+| SEC-10 | Non-admin gets 403 on every admin endpoint | A |
+| SEC-07 | Served image headers correct; SVG rejected | A |
+| SEC-08 | CI audit step present and blocking | I |
+| SEC-09 | Fuzz targets run ≥ 10 min in CI nightly, zero crashes | A |
+| NFR-01..02 | Measured in load/perf test | A |
+| NFR-03 | Chaos test: 3 devices, random disconnects, 1,000 events + 50 images → 0 lost | A |
+| NFR-04 | E2E suite across browser matrix | A |
+| NFR-05 | Coverage report maps tests to requirement IDs | I |
+
+---
+
+## 19. Open questions, assumptions & risks
+
+### 19.1 Decisions closed in v0.2 (2026-10-22)
+
+1. Google sign-in only; no email/password, no outbound email (AUTH).
+2. Viewers cannot comment (§5.1, RUN-20).
+3. Orgs are admin-created with exact domain lists; seeded with UMD only (`umd.edu`, `terpmail.umd.edu`); consumer domains form no org (ORG).
+4. No photo-library backup and no post-capture prompts (RUN-19).
+5. No metadata stripped from any image, including GPS (IMG-05).
+6. Automatic offline caching of everything opened or changed in the last 30 days, plus Keep offline forever (OFF-02).
+7. App name: **Procedures**.
+
+### 19.2 Assumptions to confirm or overturn
+
+Session length 30 days (AUTH-06); request-access as in-app notice (SHR-04); draft letter gaps (REV-03); no runs from inactive revisions (REV-09); assignment is informational (RUN-04); image verification needs ≥ 1 image (EDIT-11); comments may have images and are append-only (RUN-20/21); issue count reflects current state (RUN-23); images accumulate rather than replace (RT-03); 30 s lease, 2 s/10 s text commits (RT-04/05); latest locked revision text of every accessible procedure always cached (OFF-02c); 5-min skew threshold (SYNC-06); discrepancy handling (SYNC-10); zip as default export (EXP-03); frontend framework choice (§15.1).
+
+### 19.3 Accepted risks
+
+- **R1:** iOS PWAs sync only while open, and storage can be evicted if not installed or unused. Mitigations: OFF-05, OFF-06, AUTH-08.
+- **R2:** HLC ordering can be skewed by a badly wrong device clock. Mitigation: SYNC-06 flagging.
+- **R3:** Free-tier limits can change. Mitigation: PLAT-05 dashboard, §15.2 re-verification.
+- **R4:** Photos keep GPS, so sharing a run (especially "share with everyone") reveals where photos were taken. Mitigation: IMG-05b notice.
+
+---
+
+## Appendix A — Markdown exchange format (v1)
+
+Exports are CommonMark with YAML front matter and fenced `verify` blocks. Importers SHALL accept exactly this format.
+
+````markdown
+---
+format: procedures/v1
+kind: revision            # or: run
+procedure: "Ejection Charge Prep"
+revision: C
+locked: 2026-10-21T19:20:00-04:00
+hash: sha256:3f1c…
+---
+
+# Ejection Charge Prep — Rev C
+
+## 1. Inspect e-match continuity
+
+Measure continuity with the meter on the 200 Ω range.
+
+![Meter setup](images/7a3e….jpg)
+
+```verify
+- type: number
+  label: Resistance
+  unit: Ω
+  min: 1.0
+  max: 2.5
+  optional: false
+- type: image
+  label: Meter reading photo
+  optional: false
+```
+
+### 1.1 Record lot number
+
+```verify
+- type: text
+  label: Lot number
+  optional: false
+```
+
+## 2. Load black powder
+
+…
+````
+
+Run exports add, under each node, a `result` block (status, completed by/at, values with who/when, flags, skip reason), a `comments` section, and at the end `## History` (every event, chronological) and `## Post-completion submissions`.
+
+## Appendix B — Event types (run log)
+
+`run.created`, `run.renamed`, `run.deadline_set`, `run.assigned`, `run.unassigned`, `node.completed`, `node.skipped`, `node.undone`, `verify.checkbox_set`, `verify.number_set`, `verify.text_committed`, `verify.image_added`, `verify.image_removed`, `comment.added`, `comment.edited`, `comment.hidden`, `run.completed`, `run.inactive_set`, `event.rejected` (server-generated).
+
+Every event: `id` (UUIDv7), `run_id`, `node_id?`, `verification_id?`, `type`, `payload`, `actor_user_id`, `device_id`, `hlc`, `wall_ms`, `tz`, `received_ms` (server), `prev_hash`, `hash`, `labels[]`.

@@ -1,0 +1,27 @@
+name = "procedures"
+main = "crates/worker/build/index.js"
+compatibility_date = "2026-10-01"
+workers_dev = false
+
+[build]
+command = "worker-build --release crates/worker"
+
+# PWA built by `npm --prefix web run build`. API and auth routes reach the Worker first.
+[assets]
+directory = "web/dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*", "/auth/*"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "procedures"
+database_id = "00000000-0000-0000-0000-000000000000" # replaced at deploy (`wrangler d1 create procedures`)
+migrations_dir = "migrations"
+
+[vars]
+APP_ORIGIN = "http://localhost:8787"
+GOOGLE_CLIENT_ID = ""
+INITIAL_ADMIN_EMAIL = "" # ORG-05: Google email of the first admin
+
+# GOOGLE_CLIENT_SECRET is a secret: `.dev.vars` locally, `wrangler secret put` in production.

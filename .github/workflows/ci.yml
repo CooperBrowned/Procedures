@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo clippy -p procedures-worker --target wasm32-unknown-unknown -- -D warnings
+      - name: Domain tests (NFR-05)
+        run: cargo test -p procedures-core
+      - name: Install worker-build
+        run: cargo install worker-build --locked
+      - name: Build Worker
+        run: worker-build --release crates/worker
+      - name: Worker size within free plan (PLAT-04)
+        run: |
+          size=$(gzip -9 -c crates/worker/build/index_bg.wasm | wc -c)
+          echo "gzipped wasm: $size bytes"
+          test "$size" -lt 3000000
+      - name: Dependency audit (SEC-08)
+        run: |
+          cargo install cargo-audit --locked
+          cargo audit
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - run: npm run build
+      - name: Dependency audit (SEC-08)
+        run: npm audit --audit-level=critical
+
+  migrations:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Apply D1 migrations to a fresh local database
+        run: npx wrangler d1 migrations apply procedures --local
