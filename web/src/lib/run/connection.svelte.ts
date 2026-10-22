@@ -1,11 +1,16 @@
-// Live run (RUN-09, RT-04): state pushed by the run's Durable Object, events submitted over the
-// socket (or HTTP when it's down), text leases and live typing from others.
+// Live run (RUN-09, RT-04) that also works offline (OFF-03). Online, state is pushed by the run's
+// Durable Object and changes go over the socket. Offline, or while changes are still waiting in the
+// outbox, the screen shows the server's last events plus this device's pending ones, run through
+// procedures-core in the browser (RT-01) — the same result the server will produce on sync.
 
-import { connection } from '../connection.svelte';
+import { localRunState } from '../core';
+import { cachedGet, saveCached } from '../offline/cache';
+import { outbox } from '../offline/outbox.svelte';
+import { session } from '../session.svelte';
 import { feedback } from '../ui/feedback.svelte';
-import { runsApi, type EventResult, type RunDetail, type RunPayload } from './api';
+import { runsApi, type EventResult, type History, type RunDetail, type RunPayload } from './api';
 import { events as device } from './device';
-import type { EventBody, EventDraft } from './events';
+import type { EventBody, EventDraft, StoredEvent } from './events';
 
 export interface Lease {
   verification_id: string;
@@ -15,24 +20,34 @@ export interface Lease {
   expires_ms: number;
 }
 
+type Detail = RunDetail & { people?: Record<string, string> };
+
 export class RunConnection {
-  detail = $state<RunDetail | null>(null);
+  detail = $state<Detail | null>(null);
+  /** What the page shows: server state, plus this device's pending changes when there are any. */
   run = $state<RunPayload | null>(null);
   people = $state<Record<string, string>>({});
   status = $state<'connecting' | 'online' | 'offline'>('connecting');
   leases = $state<Lease[]>([]);
   typing = $state<Record<string, { text: string; name: string; at: number }>>({});
   myKey = $state<string | null>(null);
+  /** Changes made here that haven't reached the server yet (OFF-05). */
   pending = $state(0);
   error = $state<string | null>(null);
 
+  private server: RunPayload | null = null;
+  private events: StoredEvent[] = [];
   private ws: WebSocket | null = null;
   private closed = false;
   private retry = 0;
   private waiting = new Map<string, (r: EventResult) => void>();
-  private refreshTimer: ReturnType<typeof setTimeout> | null = null;
+  private eventsTimer: ReturnType<typeof setTimeout> | null = null;
+  private unsubscribe: () => void;
 
   constructor(readonly runId: string) {
+    this.unsubscribe = outbox.onSynced((id) => {
+      if (id === runId) this.load();
+    });
     this.load();
     this.connect();
   }
@@ -47,22 +62,52 @@ export class RunConnection {
 
   async load() {
     try {
-      const d = await runsApi.get(this.runId);
+      const [d, h] = await Promise.all([
+        cachedGet<Detail>(`/api/runs/${this.runId}`, () => runsApi.get(this.runId) as Promise<Detail>),
+        cachedGet<History>(`/api/runs/${this.runId}/events`, () => runsApi.history(this.runId)).catch(() => null),
+      ]);
       this.detail = d;
-      this.run = d.run;
-      this.people = (d as RunDetail & { people?: Record<string, string> }).people ?? {};
+      this.server = d.run;
+      this.events = h?.events ?? this.events;
+      this.people = { ...(h as { people?: Record<string, string> } | null)?.people, ...d.people };
+      this.error = null;
+      await this.recompute();
     } catch (e) {
       this.error = e instanceof Error ? e.message : String(e);
     }
   }
 
+  /** Server state, or server events + pending drafts through the shared reducer. */
+  private async recompute() {
+    if (!this.server) return;
+    const pending = outbox.pendingFor(this.runId, session.me?.id);
+    this.pending = pending.length;
+    if (pending.length === 0) {
+      this.run = this.server;
+      return;
+    }
+    try {
+      const local = await localRunState(this.server.content, this.events, pending, session.me?.id ?? '', this.role);
+      this.run = { ...this.server, ...local };
+    } catch (e) {
+      console.error('local run state failed', e);
+      this.run = this.server;
+    }
+  }
+
   name(userId: string | undefined | null): string {
     if (!userId) return 'Someone';
+    if (userId === session.me?.id) return session.me.display_name;
     return this.people[userId] ?? 'Someone';
   }
 
   private connect() {
     if (this.closed) return;
+    if (!navigator.onLine) {
+      this.status = 'offline';
+      addEventListener('online', () => this.connect(), { once: true });
+      return;
+    }
     this.status = 'connecting';
     const url = `${location.origin.replace(/^http/, 'ws')}/api/runs/${encodeURIComponent(this.runId)}/ws?wall_ms=${Date.now()}`;
     const ws = new WebSocket(url);
@@ -70,6 +115,7 @@ export class RunConnection {
     ws.onopen = () => {
       this.status = 'online';
       this.retry = 0;
+      if (outbox.pendingFor(this.runId, session.me?.id).length) outbox.flush();
     };
     ws.onmessage = (e) => this.onMessage(String(e.data));
     ws.onclose = () => {
@@ -94,10 +140,15 @@ export class RunConnection {
         break;
       case 'state': {
         const run = msg.run as RunPayload;
-        this.run = run;
+        this.server = run;
+        if (this.detail) {
+          this.detail = { ...this.detail, run };
+          saveCached(`/api/runs/${this.runId}`, this.detail, { touch: false }).catch(() => {});
+        }
         // SYNC-05: keep this device's clock ahead of everything it has seen.
         for (const s of Object.values(run.state.nodes)) if (s.status !== 'unresolved') device.observe(s.hlc);
-        if (this.hasUnknownPeople(run)) this.refreshPeopleSoon();
+        this.refreshEventsSoon();
+        this.recompute();
         break;
       }
       case 'ack':
@@ -121,58 +172,53 @@ export class RunConnection {
     }
   }
 
-  private hasUnknownPeople(run: RunPayload): boolean {
-    const ids = [
-      ...Object.values(run.state.nodes).flatMap((s) => (s.status === 'unresolved' ? [] : [s.by])),
-      ...Object.values(run.state.comments).map((c) => c.by),
-      ...run.state.assignees,
-    ];
-    return ids.some((id) => !(id in this.people));
+  /** Keep the saved event log current so the run can continue offline at any moment. */
+  private refreshEventsSoon() {
+    if (this.eventsTimer) return;
+    this.eventsTimer = setTimeout(async () => {
+      this.eventsTimer = null;
+      const h = await runsApi.history(this.runId).catch(() => null);
+      if (!h) return;
+      this.events = h.events;
+      const people = (h as { people?: Record<string, string> }).people;
+      if (people) this.people = { ...this.people, ...people };
+      saveCached(`/api/runs/${this.runId}/events`, h, { touch: false }).catch(() => {});
+    }, 1_500);
   }
 
-  private refreshPeopleSoon() {
-    if (this.refreshTimer) return;
-    this.refreshTimer = setTimeout(async () => {
-      this.refreshTimer = null;
-      const d = await runsApi.get(this.runId).catch(() => null);
-      if (d) this.people = (d as RunDetail & { people?: Record<string, string> }).people ?? this.people;
-    }, 300);
-  }
-
-  /** Submit events; resolves with each result. Rejections are shown to the user. */
+  /** Submit changes. Online they're sent and acknowledged; otherwise they wait in the outbox. */
   async submit(...bodies: EventBody[]): Promise<EventResult[]> {
     const drafts: EventDraft[] = bodies.map((b) => device.make(this.runId, b));
-    this.pending += drafts.length;
-    connection.unsynced += drafts.length;
-    try {
-      let results: EventResult[];
-      if (this.ws?.readyState === WebSocket.OPEN) {
-        const acks = drafts.map((d) => new Promise<EventResult>((resolve) => this.waiting.set(d.id, resolve)));
-        this.ws.send(JSON.stringify({ type: 'submit', events: drafts }));
-        results = await Promise.race([
-          Promise.all(acks),
-          new Promise<EventResult[]>((_, reject) => setTimeout(() => reject(new Error('timeout')), 10_000)),
-        ]).catch(async () => (await runsApi.submit(this.runId, drafts)).results);
-      } else {
-        results = (await runsApi.submit(this.runId, drafts)).results;
-        await this.load();
-      }
-      for (const r of results) if (r.status === 'rejected' || r.status === 'invalid') feedback.toast(r.reason ?? 'That change was refused.', 'error');
-      return results;
-    } catch (e) {
-      feedback.toast(`Couldn't save: ${e instanceof Error ? e.message : String(e)}`, 'error');
-      return [];
-    } finally {
+    saveCached(`/api/runs/${this.runId}`, this.detail, {}).catch(() => {}); // OFF-02: changed = recently used
+    if (this.ws?.readyState === WebSocket.OPEN && navigator.onLine) {
+      const acks = drafts.map((d) => new Promise<EventResult>((resolve) => this.waiting.set(d.id, resolve)));
+      this.pending += drafts.length;
+      this.ws.send(JSON.stringify({ type: 'submit', events: drafts }));
+      const results = await Promise.race([Promise.all(acks), new Promise<null>((r) => setTimeout(() => r(null), 8_000))]);
       this.pending -= drafts.length;
-      connection.unsynced = Math.max(0, connection.unsynced - drafts.length);
+      if (results) {
+        for (const r of results) if (r.status === 'rejected' || r.status === 'invalid') feedback.toast(r.reason ?? 'That change was refused.', 'error');
+        return results;
+      }
+      // No answer in time: keep them safe in the outbox (resending is deduplicated).
     }
+    await outbox.add(this.runId, drafts);
+    await this.recompute();
+    const local = await localRunState(this.server!.content, this.events, outbox.pendingFor(this.runId, session.me?.id), session.me?.id ?? '', this.role).catch(
+      () => null,
+    );
+    const results = drafts.map(
+      (d) => (local?.pending.find((p) => p.id === d.id) as EventResult | undefined) ?? { id: d.id, status: 'accepted' as const },
+    );
+    for (const r of results) if (r.status === 'rejected' || r.status === 'invalid') feedback.toast(r.reason ?? 'That change would be refused.', 'error');
+    return results;
   }
 
   private send(msg: object) {
     if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg));
   }
 
-  /** RT-04: take or renew the exclusive edit lease on a text verification. */
+  /** RT-04: take or renew the exclusive edit lease on a text verification (online only, RT-06). */
   lease(verificationId: string) {
     this.send({ type: 'lease', verification_id: verificationId });
   }
@@ -186,7 +232,6 @@ export class RunConnection {
     this.send({ type: 'typing', verification_id: verificationId, text });
   }
 
-  /** The lease on a field held by someone else, if any. */
   heldByOther(verificationId: string): Lease | undefined {
     const now = Date.now();
     return this.leases.find((l) => l.verification_id === verificationId && l.key !== this.myKey && l.expires_ms > now);
@@ -195,6 +240,53 @@ export class RunConnection {
   destroy() {
     this.closed = true;
     this.ws?.close();
-    if (this.refreshTimer) clearTimeout(this.refreshTimer);
+    this.unsubscribe();
+    if (this.eventsTimer) clearTimeout(this.eventsTimer);
   }
+}
+
+/**
+ * OFF-03: start a run with no connection. The run exists on this device at once (from the cached
+ * locked revision) and is created on the server when the outbox syncs.
+ */
+export async function startRunOffline(created: EventDraft & { type: 'run.created' }, summary: Partial<RunDetail['summary']>, content: RunPayload['content']) {
+  const me = session.me!;
+  const local = await localRunState(content, [], [created], me.id, 'editor');
+  const run: RunPayload = {
+    run_id: created.run_id,
+    procedure_id: summary.procedure_id!,
+    revision_id: created.payload.revision_id,
+    content_hash: created.payload.content_hash,
+    content,
+    ...local,
+  };
+  const detail: Detail = {
+    run,
+    role: 'editor',
+    summary: {
+      id: created.run_id,
+      procedure_id: summary.procedure_id!,
+      revision_id: created.payload.revision_id,
+      letter: summary.letter ?? '',
+      procedure_title: summary.procedure_title ?? '',
+      name: created.payload.name,
+      state: 'open',
+      inactive: false,
+      created_by: me.id,
+      creator_name: me.display_name,
+      created_ms: created.wall_ms,
+      deadline_ms: created.payload.deadline?.utc_ms ?? null,
+      deadline_tz: created.payload.deadline?.tz ?? null,
+      completed_ms: null,
+      progress_total: local.progress.total,
+      progress_completed: 0,
+      progress_skipped: 0,
+      issue_count: 0,
+      updated_ms: created.wall_ms,
+    },
+    people: { [me.id]: me.display_name },
+  };
+  await saveCached(`/api/runs/${created.run_id}`, detail);
+  await saveCached(`/api/runs/${created.run_id}/events`, { events: [], labels: {}, chain: { ok: true, head: '' }, people: {} });
+  await outbox.add(created.run_id, [created]);
 }

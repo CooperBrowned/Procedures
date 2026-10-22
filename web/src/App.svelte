@@ -1,9 +1,11 @@
 <script lang="ts">
   import { onMount, type Component } from 'svelte';
   import Notices from './lib/components/Notices.svelte';
+  import PendingDialog from './lib/components/PendingDialog.svelte';
   import UpdateBanner from './lib/components/UpdateBanner.svelte';
   import FeedbackHost from './lib/ui/FeedbackHost.svelte';
   import { connection } from './lib/connection.svelte';
+  import { deviceStorage } from './lib/offline/device.svelte';
   import { matchPath, navigate, router } from './lib/router.svelte';
   import { session } from './lib/session.svelte';
   import Admin from './routes/Admin.svelte';
@@ -18,8 +20,19 @@
   import Shared from './routes/Shared.svelte';
   import SignIn from './routes/SignIn.svelte';
 
+  let pendingOpen = $state(false);
+  let started = false;
+
   onMount(() => {
     session.refresh();
+  });
+
+  // M7: once someone is signed in, keep their offline copies fresh and sync what's waiting.
+  $effect(() => {
+    if (session.me && !started) {
+      started = true;
+      deviceStorage.start();
+    }
   });
 
   // SHR-04: stable, shareable URLs.
@@ -54,7 +67,7 @@
     <span class="dot" class:offline={!connection.online} aria-hidden="true"></span>
     <span>{connection.online ? 'Online' : 'Offline'}</span>
     {#if connection.unsynced > 0}
-      <span class="badge">{connection.unsynced} unsynced</span>
+      <button class="badge badge-button" onclick={() => (pendingOpen = true)} aria-haspopup="dialog">{connection.unsynced} unsynced</button>
     {/if}
   </div>
   {#if session.me}
@@ -76,6 +89,15 @@
 {/if}
 
 <UpdateBanner />
+
+{#if session.me && deviceStorage.showInstallHint}
+  <div class="banner row wrap" role="note">
+    <span class="grow">To keep procedures and runs available offline on this iPhone or iPad, tap Share, then <strong>Add to Home Screen</strong>, and open Procedures from there.</span>
+    <button class="button" onclick={() => deviceStorage.dismissInstallHint()}>Dismiss</button>
+  </div>
+{/if}
+
+<PendingDialog bind:open={pendingOpen} />
 
 <main>
   {#if !session.loaded}

@@ -14,6 +14,14 @@ export default defineConfig({
       // JS, which keeps the CSP free of inline scripts (SEC-03).
       registerType: 'prompt',
       injectRegister: false,
+      // Our own service worker (src/sw.ts): precache + offline photo serving from IndexedDB.
+      strategies: 'injectManifest',
+      srcDir: 'src',
+      filename: 'sw.ts',
+      injectManifest: {
+        globPatterns: ['**/*.{js,css,html,svg,png,woff2,wasm}'],
+        maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
+      },
       includeAssets: ['icons/*.png', 'icons/icon.svg'],
       manifest: {
         name: 'Procedures',
@@ -29,12 +37,6 @@ export default defineConfig({
           { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png' },
           { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
-      },
-      workbox: {
-        navigateFallback: '/index.html',
-        // API and auth must always reach the network; offline data comes from IndexedDB (M7).
-        navigateFallbackDenylist: [/^\/api\//, /^\/auth\//],
-        globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
       },
     }),
   ],

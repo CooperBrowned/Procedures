@@ -138,6 +138,44 @@ pub async fn search(req: &Request, env: &Env) -> Result<Response, ApiError> {
     http::json(&procedures)
 }
 
+#[derive(Serialize, Deserialize)]
+struct ManifestEntry {
+    procedure_id: String,
+    title: String,
+    updated_ms: f64,
+    revision_id: Option<String>,
+    letter: Option<String>,
+    content_hash: Option<String>,
+}
+
+/// GET /api/offline/manifest — OFF-02c: every active procedure I can access (owned, shared, or
+/// inside a shared folder, plus link-shared ones I've been given directly) with its latest active
+/// locked revision, so the client can cache those and start runs offline.
+pub async fn offline_manifest(req: &Request, env: &Env) -> Result<Response, ApiError> {
+    let user = require_user(req, env).await?;
+    let db = d1(env)?;
+    let [a1, a2, a3] = me_args(&user);
+    let rows: Vec<ManifestEntry> = all(
+        &db,
+        &format!(
+            "WITH RECURSIVE {cte}
+             SELECT p.id AS procedure_id, p.title, p.updated_ms, r.id AS revision_id, r.letter, r.content_hash
+             FROM procedures p
+             LEFT JOIN revisions r ON r.id = (
+               SELECT id FROM revisions WHERE procedure_id = p.id AND state = 'locked' AND inactive = 0 ORDER BY letter_index DESC LIMIT 1)
+             WHERE p.inactive = 0
+               AND (p.owner_id = ?1
+                    OR p.folder_id IN (SELECT id FROM acc)
+                    OR EXISTS (SELECT 1 FROM grants g WHERE g.resource_type = 'procedure' AND g.resource_id = p.id AND {GRANT_MATCHES_ME}))
+             ORDER BY p.updated_ms DESC LIMIT 1000",
+            cte = accessible_folders_cte()
+        ),
+        &[a1, a2, a3],
+    )
+    .await?;
+    http::json(&rows)
+}
+
 // ---- Folders --------------------------------------------------------------------------------
 
 #[derive(Serialize)]

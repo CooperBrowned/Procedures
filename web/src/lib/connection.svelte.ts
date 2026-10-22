@@ -1,4 +1,4 @@
-// OFF-05: connection state is always visible. The outbox count is wired up in M7.
+// OFF-05: connection state is always visible; `unsynced` is the outbox count.
 
 class Connection {
   online = $state(navigator.onLine);

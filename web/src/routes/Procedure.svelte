@@ -13,6 +13,7 @@
   import { revisionApi } from '../lib/editor/revisions';
   import { runsApi, type RunFilters, type RunSummary } from '../lib/run/api';
   import { navigate, router } from '../lib/router.svelte';
+  import { keepOffline } from '../lib/offline/keep.svelte';
   import { session } from '../lib/session.svelte';
   import { formatTime } from '../lib/time';
   import { confirmAction, feedback } from '../lib/ui/feedback.svelte';
@@ -95,6 +96,7 @@
       },
     },
     { label: 'New revision', hidden: !canEdit || !!draft || !latestLocked, onselect: newRevision },
+    keepOffline.item('procedures', proc?.id),
     { label: proc?.inactive ? 'Reactivate' : 'Mark inactive', hidden: !canEdit, danger: !proc?.inactive, onselect: toggleInactive },
   ]);
 

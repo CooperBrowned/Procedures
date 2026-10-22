@@ -1,7 +1,10 @@
 <script lang="ts">
   import type { ProcedureDetail } from '../api';
   import { deviceTimezone, uuidv7 } from '../ids';
+  import { revisionApi } from '../editor/revisions';
+  import { isNetworkError } from '../offline/cache';
   import { runsApi, type OrgUser } from '../run/api';
+  import { startRunOffline } from '../run/connection.svelte';
   import { events } from '../run/device';
   import { router } from '../router.svelte';
   import { session } from '../session.svelte';
@@ -60,11 +63,28 @@
         assignees: assignees.map((a) => a.id),
       },
     });
-    const res = await feedback.attempt(() => runsApi.create(created));
-    busy = false;
-    if (res) {
+    try {
+      if (!navigator.onLine) throw new TypeError('offline');
+      const res = await runsApi.create(created);
       open = false;
       router.go(`/r/${res.id}`);
+    } catch (e) {
+      if (!isNetworkError(e)) {
+        feedback.toast(e instanceof Error ? e.message : String(e), 'error');
+      } else {
+        // OFF-03: no connection — start it on this device; it syncs when you're back online.
+        const ok = await feedback.attempt(async () => {
+          const rev = await revisionApi.get(chosen.id);
+          await startRunOffline(created as Parameters<typeof startRunOffline>[0], { procedure_id: procedure.id, procedure_title: procedure.title, letter: chosen.letter }, rev.content);
+        });
+        if (ok !== undefined) {
+          feedback.toast('Run started on this device. It will sync when you’re back online.');
+          open = false;
+          router.go(`/r/${runId}`);
+        }
+      }
+    } finally {
+      busy = false;
     }
   }
 </script>

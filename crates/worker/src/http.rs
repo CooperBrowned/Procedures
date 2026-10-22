@@ -68,7 +68,7 @@ pub fn with_security_headers(mut resp: Response) -> worker::Result<Response> {
     Ok(resp)
 }
 
-pub const CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; \
+pub const CSP: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob: data:; \
     connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; \
     form-action 'self'; worker-src 'self'; manifest-src 'self'";
 

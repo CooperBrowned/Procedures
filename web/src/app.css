@@ -1476,3 +1476,10 @@ textarea.invalid {
 .tl-rejected {
   border-left-color: var(--danger);
 }
+
+.badge-button {
+  border: 0;
+  font: inherit;
+  min-height: 32px;
+  cursor: pointer;
+}

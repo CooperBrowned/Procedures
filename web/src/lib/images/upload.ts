@@ -2,6 +2,8 @@
 
 import { ApiError } from '../api';
 import type { ImageAttachment } from '../run/events';
+import { isNetworkError } from '../offline/cache';
+import { outbox } from '../offline/outbox.svelte';
 import { processImage, type ProcessedImage } from './process';
 
 function b64url(text: string): string {
@@ -28,12 +30,31 @@ export interface Uploaded {
   processed: ProcessedImage;
 }
 
-/** Process and upload one photo; returns what a run event or draft stores. */
+/**
+ * Process and upload one photo; returns what a run event or draft stores. With no connection (or
+ * storage full, IMG-08) the files wait on the device and upload later (OFF-07); the hashes are
+ * known up front, so the photo can be attached right away.
+ */
 export async function uploadImage(procedureId: string, file: File, keepFull: boolean): Promise<Uploaded> {
   const p = await processImage(file, keepFull);
-  await put(procedureId, 'thumb', p.thumb, p.thumbSha, p);
-  await put(procedureId, 'compressed', p.compressed, p.compressedSha, p);
-  if (p.full && p.fullSha) await put(procedureId, 'full', p.full, p.fullSha, p);
+  const variants: ['thumb' | 'compressed' | 'full', Blob, string][] = [
+    ['thumb', p.thumb, p.thumbSha],
+    ['compressed', p.compressed, p.compressedSha],
+  ];
+  if (p.full && p.fullSha) variants.push(['full', p.full, p.fullSha]);
+  let deferred = !navigator.onLine;
+  for (const [variant, blob, sha] of variants) {
+    if (!deferred) {
+      try {
+        await put(procedureId, variant, blob, sha, p);
+        continue;
+      } catch (e) {
+        if (!isNetworkError(e) && !(e instanceof ApiError && e.status === 507)) throw e;
+        deferred = true;
+      }
+    }
+    await outbox.addBlob({ sha, procedureId, variant, blob, width: p.width, height: p.height, metadata: variant === 'compressed' ? p.metadata : undefined });
+  }
   return { attachment: { sha256: p.compressedSha, thumb_sha256: p.thumbSha, full_sha256: p.fullSha }, processed: p };
 }
 

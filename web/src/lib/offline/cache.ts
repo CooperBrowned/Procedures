@@ -1,0 +1,227 @@
+// OFF-02: everything opened or changed in the last 30 days is kept on the device and refreshed in
+// the background while the app is open; "keep offline forever" items are never evicted (OFF-02a);
+// the latest locked revision of every accessible procedure is always kept (OFF-02c).
+
+import { openStore, getMeta, setMeta, type CachedResponse } from './db';
+
+const DAY = 24 * 60 * 60 * 1000;
+export const EVICT_AFTER_MS = 30 * DAY;
+const REFRESH_EVERY_MS = 10 * 60 * 1000;
+
+/** Thrown when a request fails because the device is offline and nothing is cached. */
+export class OfflineError extends Error {
+  constructor(path: string) {
+    super(`You're offline and ${path} isn't saved on this device yet.`);
+  }
+}
+
+export const isNetworkError = (e: unknown) => e instanceof TypeError || (e instanceof DOMException && e.name === 'AbortError');
+const statusOf = (e: unknown) => (typeof e === 'object' && e !== null && 'status' in e ? (e as { status: number }).status : 0);
+
+/** Which procedure/run a cached response belongs to (for keep-forever and purges). */
+function owners(path: string, data: unknown): { procedureId?: string; runId?: string } {
+  const d = data as Record<string, any> | null;
+  let m = /^\/api\/procedures\/([^/?]+)/.exec(path);
+  if (m) return { procedureId: m[1] };
+  m = /^\/api\/revisions\/([^/?]+)/.exec(path);
+  if (m) return { procedureId: d?.procedure_id };
+  m = /^\/api\/runs\/([^/?]+)/.exec(path);
+  if (m) return { runId: m[1], procedureId: d?.summary?.procedure_id ?? d?.run?.procedure_id };
+  return {};
+}
+
+export async function readCached<T>(path: string): Promise<T | undefined> {
+  return (await (await openStore()).get('responses', path))?.data as T | undefined;
+}
+
+export async function saveCached(path: string, data: unknown, opts: { touch?: boolean; manifest?: boolean } = {}) {
+  const db = await openStore();
+  const prev = await db.get('responses', path);
+  const now = Date.now();
+  const o = owners(path, data);
+  const entry: CachedResponse & { manifest?: boolean } = {
+    path,
+    data,
+    savedAt: now,
+    usedAt: opts.touch === false ? (prev?.usedAt ?? 0) : now,
+    procedureId: o.procedureId ?? prev?.procedureId,
+    runId: o.runId ?? prev?.runId,
+  };
+  if (opts.manifest || (prev as { manifest?: boolean } | undefined)?.manifest) (entry as { manifest?: boolean }).manifest = true;
+  await db.put('responses', entry);
+}
+
+/** SHR-08: drop everything cached for an item we no longer have access to. */
+export async function purgeFor(path: string) {
+  const db = await openStore();
+  const entry = await db.get('responses', path);
+  await db.delete('responses', path);
+  if (entry?.procedureId) {
+    for (const r of await db.getAllFromIndex('responses', 'procedureId', entry.procedureId)) await db.delete('responses', r.path);
+  }
+}
+
+/**
+ * GET through the cache: network first; on success the response is saved, on a network failure
+ * the saved copy is returned. 403/404 means access is gone, so the saved copy is purged.
+ */
+export async function cachedGet<T>(path: string, fetcher: () => Promise<T>, opts: { touch?: boolean } = {}): Promise<T> {
+  try {
+    const data = await fetcher();
+    await saveCached(path, data, opts).catch(() => {});
+    return data;
+  } catch (e) {
+    const status = statusOf(e);
+    if (status === 403 || status === 404) await purgeFor(path).catch(() => {});
+    if (!isNetworkError(e)) throw e;
+    const hit = await readCached<T>(path).catch(() => undefined);
+    if (hit !== undefined) return hit;
+    throw new OfflineError(path);
+  }
+}
+
+// ---- Keep offline forever (OFF-02a) ---------------------------------------------------------
+
+interface Keep {
+  procedures: string[];
+  runs: string[];
+}
+
+export async function keepSet(): Promise<Keep> {
+  return (await getMeta<Keep>('keep')) ?? { procedures: [], runs: [] };
+}
+
+export async function setKeep(kind: 'procedures' | 'runs', id: string, on: boolean) {
+  const k = await keepSet();
+  const list = new Set(k[kind]);
+  if (on) list.add(id);
+  else list.delete(id);
+  await setMeta('keep', { ...k, [kind]: [...list] });
+}
+
+// ---- Eviction (OFF-02b) ---------------------------------------------------------------------
+
+/** Remove items untouched for 30 days unless kept forever, part of OFF-02c, or holding unsynced changes. */
+export async function evict(now = Date.now()): Promise<number> {
+  const db = await openStore();
+  const keep = await keepSet();
+  const all = await db.getAll('responses');
+  // A run's detail and its event log go together: used when either was, kept when its procedure is.
+  const runUsed = new Map<string, number>();
+  const keptRuns = new Set([...keep.runs, ...(await db.getAll('outbox')).map((o) => o.runId)]);
+  for (const r of all) {
+    if (!r.runId) continue;
+    runUsed.set(r.runId, Math.max(runUsed.get(r.runId) ?? 0, r.usedAt));
+    if (r.procedureId && keep.procedures.includes(r.procedureId)) keptRuns.add(r.runId);
+  }
+  let removed = 0;
+  for (const r of all) {
+    const usedAt = r.runId ? (runUsed.get(r.runId) ?? r.usedAt) : r.usedAt;
+    const kept =
+      (r as { manifest?: boolean }).manifest || (r.procedureId && keep.procedures.includes(r.procedureId)) || (r.runId && keptRuns.has(r.runId));
+    if (now - usedAt > EVICT_AFTER_MS && !kept && r.path.match(/^\/api\/(procedures|revisions|runs|folders)\//)) {
+      await db.delete('responses', r.path);
+      removed++;
+    }
+  }
+  return removed;
+}
+
+/** OFF-02d: clear everything that isn't kept forever or waiting to sync. */
+export async function clearCache(): Promise<number> {
+  return evict(Number.MAX_SAFE_INTEGER);
+}
+
+export async function cacheStats(): Promise<{ items: number; bytes: number | null; quota: number | null }> {
+  const db = await openStore();
+  const items = await db.count('responses');
+  const est = navigator.storage?.estimate ? await navigator.storage.estimate().catch(() => null) : null;
+  return { items, bytes: est?.usage ?? null, quota: est?.quota ?? null };
+}
+
+// ---- Background refresh and prefetch (OFF-02, OFF-02c) --------------------------------------
+
+async function fetchJson(path: string): Promise<unknown> {
+  const res = await fetch(path, { credentials: 'same-origin' });
+  if (!res.ok) throw Object.assign(new Error(res.statusText), { status: res.status });
+  return res.json();
+}
+
+async function refreshOne(path: string, opts: { manifest?: boolean } = {}) {
+  try {
+    const data = await fetchJson(path);
+    await saveCached(path, data, { touch: false, manifest: opts.manifest });
+    return data;
+  } catch (e) {
+    const status = statusOf(e);
+    if (status === 403 || status === 404) await purgeFor(path);
+    return undefined;
+  }
+}
+
+/** Warm the image cache (served by the service worker) for photos in recently used items. */
+function imagesIn(data: unknown): string[] {
+  const text = JSON.stringify(data ?? '');
+  return [...new Set(text.match(/sha256:[0-9a-f]{64}/g) ?? [])];
+}
+
+async function warmImages(shas: string[]) {
+  for (const sha of shas.slice(0, 300)) {
+    await fetch(`/api/images/${sha}`, { credentials: 'same-origin' }).catch(() => {});
+  }
+}
+
+let running = false;
+
+/** One pass: manifest prefetch, refresh of recent and kept items, keep-forever runs, images. */
+export async function syncCache() {
+  if (running || !navigator.onLine) return;
+  running = true;
+  try {
+    const db = await openStore();
+    // OFF-02c: latest locked revision text of every accessible procedure (no images).
+    const manifest = (await refreshOne('/api/offline/manifest')) as { procedure_id: string; revision_id: string | null }[] | undefined;
+    for (const m of manifest ?? []) {
+      if (!m.revision_id) continue;
+      if (!(await db.get('responses', `/api/revisions/${m.revision_id}`))) await refreshOne(`/api/revisions/${m.revision_id}`, { manifest: true });
+      if (!(await db.get('responses', `/api/procedures/${m.procedure_id}`))) await refreshOne(`/api/procedures/${m.procedure_id}`, { manifest: true });
+    }
+    // OFF-02: keep recently used items fresh.
+    const keep = await keepSet();
+    const now = Date.now();
+    const recent = (await db.getAll('responses')).filter(
+      (r) =>
+        now - r.savedAt > 60_000 &&
+        (now - r.usedAt <= EVICT_AFTER_MS || (r.procedureId && keep.procedures.includes(r.procedureId)) || (r.runId && keep.runs.includes(r.runId))),
+    );
+    const shas: string[] = [];
+    for (const r of recent) {
+      const data = await refreshOne(r.path);
+      if (data && now - r.usedAt <= EVICT_AFTER_MS) shas.push(...imagesIn(data));
+    }
+    // OFF-02a: a procedure kept forever keeps all its runs.
+    for (const pid of keep.procedures) {
+      const runs = (await refreshOne(`/api/procedures/${pid}/runs?show_inactive=1`)) as { id: string }[] | undefined;
+      for (const r of runs ?? []) {
+        await refreshOne(`/api/runs/${r.id}`);
+        await refreshOne(`/api/runs/${r.id}/events`);
+      }
+      const proc = await refreshOne(`/api/procedures/${pid}`);
+      for (const rev of ((proc as { revisions?: { id: string }[] } | undefined)?.revisions ?? [])) shas.push(...imagesIn(await refreshOne(`/api/revisions/${rev.id}`)));
+    }
+    await warmImages([...new Set(shas)]);
+    await evict();
+  } finally {
+    running = false;
+  }
+}
+
+let timer: ReturnType<typeof setInterval> | null = null;
+
+export function startBackgroundCache() {
+  if (timer) return;
+  const go = () => syncCache().catch(() => {});
+  setTimeout(go, 5_000);
+  timer = setInterval(go, REFRESH_EVERY_MS);
+  addEventListener('online', go);
+}

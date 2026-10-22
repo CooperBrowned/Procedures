@@ -5,3 +5,4 @@ node_modules/
 .wrangler/
 .dev.vars
 *.log
+/web/src/lib/core/pkg/

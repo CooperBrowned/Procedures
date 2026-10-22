@@ -1,5 +1,7 @@
 // Thin JSON client for the Worker API. Cookies carry the session (AUTH-06).
 
+import { cachedGet } from './offline/cache';
+
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -9,13 +11,20 @@ export class ApiError extends Error {
   }
 }
 
-export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   if (init.body !== undefined && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
   const res = await fetch(path, { ...init, headers, credentials: 'same-origin' });
   const body = res.headers.get('Content-Type')?.includes('application/json') ? await res.json() : null;
   if (!res.ok) throw new ApiError(res.status, body?.error ?? res.statusText);
   return body as T;
+}
+
+/** GETs read through the device cache so the app works offline (OFF-02); writes go straight out. */
+export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const method = (init.method ?? 'GET').toUpperCase();
+  if (method !== 'GET' || !path.startsWith('/api/')) return request<T>(path, init);
+  return cachedGet(path, () => request<T>(path, init));
 }
 
 export interface Me {

@@ -689,6 +689,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "procedures-client"
+version = "0.1.0"
+dependencies = [
+ "procedures-core",
+ "serde",
+ "serde_json",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "procedures-core"
 version = "0.1.0"
 dependencies = [

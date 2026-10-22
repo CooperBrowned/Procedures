@@ -8,12 +8,17 @@
     "preview": "vite preview",
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "test": "vitest run",
-    "icons": "node scripts/make-icons.mjs"
+    "icons": "node scripts/make-icons.mjs",
+    "build:core": "node scripts/build-core.mjs",
+    "prebuild": "npm run build:core",
+    "precheck": "npm run build:core",
+    "pretest": "npm run build:core"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "7.3.1",
     "@tsconfig/svelte": "5.0.8",
     "@types/markdown-it": "14.2.0",
+    "fake-indexeddb": "^6.2.6",
     "happy-dom": "21.0.4",
     "svelte": "5.57.2",
     "svelte-check": "4.7.7",
@@ -21,10 +26,16 @@
     "vite": "8.3.5",
     "vite-plugin-pwa": "2.0.0",
     "vitest": "5.0.5",
+    "workbox-core": "7.4.1",
+    "workbox-expiration": "7.4.1",
+    "workbox-precaching": "7.4.1",
+    "workbox-routing": "7.4.1",
+    "workbox-strategies": "7.4.1",
     "workbox-window": "7.4.1"
   },
   "dependencies": {
     "dompurify": "3.4.17",
+    "idb": "8.0.4",
     "markdown-it": "15.0.3",
     "yjs": "13.6.33"
   }

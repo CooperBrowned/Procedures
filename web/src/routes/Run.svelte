@@ -16,6 +16,7 @@
   import HistoryDialog from '../lib/run/HistoryDialog.svelte';
   import VerificationInput from '../lib/run/VerificationInput.svelte';
   import { router } from '../lib/router.svelte';
+  import { keepOffline } from '../lib/offline/keep.svelte';
   import { session } from '../lib/session.svelte';
   import { formatTime } from '../lib/time';
   import { confirmAction, feedback, toast } from '../lib/ui/feedback.svelte';
@@ -205,6 +206,7 @@
     { label: 'Set deadline', hidden: !canAct, onselect: () => (deadlineOpen = true) },
     { label: 'Assign people', hidden: !canAct || !session.me?.org_id, onselect: openAssign },
     { label: 'Complete run…', hidden: !canAct || (run?.remaining.length ?? 0) === 0, onselect: () => (remainingOpen = true) },
+    keepOffline.item('runs', run ? id : undefined),
     { label: run?.state.inactive ? 'Reactivate run' : 'Mark run inactive', hidden: !conn.canEdit, danger: !run?.state.inactive, onselect: toggleInactive },
   ]);
 

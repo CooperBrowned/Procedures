@@ -8,6 +8,7 @@
   import PageHeader from '../lib/components/PageHeader.svelte';
   import RevisionView from '../lib/components/RevisionView.svelte';
   import StartRunDialog from '../lib/components/StartRunDialog.svelte';
+  import { connection } from '../lib/connection.svelte';
   import { copyNodes } from '../lib/editor/clipboard';
   import { DraftConnection, draftSocketUrl } from '../lib/editor/connection';
   import Editor from '../lib/editor/Editor.svelte';
@@ -149,7 +150,7 @@
       {/snippet}
       {#snippet actions()}
         {#if isDraft && canEdit}
-          <button class="button primary" disabled={rev!.inactive} onclick={lock}>Lock Rev {rev!.letter}</button>
+          <button class="button primary" disabled={rev!.inactive || !connection.online} onclick={lock}>Lock Rev {rev!.letter}</button>
         {:else if !isDraft && canEdit && !rev!.inactive}
           <button class="button primary" onclick={() => (startRun = true)}>Start run</button>
         {/if}
@@ -157,7 +158,11 @@
       {/snippet}
     </PageHeader>
 
-    {#if isDraft && conn}
+    {#if isDraft && !connection.online}
+      <!-- EDIT-16: drafts are edited online only; offline, show the copy saved on this device. -->
+      <p class="banner" role="status">You're offline. Drafts can only be edited online, so this is the last copy saved on this device, read-only until you reconnect.</p>
+      <RevisionView content={rev.content} />
+    {:else if isDraft && conn}
       {#key conn}
         <Editor bind:this={editor} {conn} procedureId={proc.id} revisionId={rev.id} />
       {/key}
