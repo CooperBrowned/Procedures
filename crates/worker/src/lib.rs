@@ -54,6 +54,12 @@ async fn route(req: Request, env: &Env) -> std::result::Result<Response, ApiErro
 
     match (method, segs.as_slice()) {
         (Method::Get, ["api", "health"]) => Ok(Response::from_json(&serde_json::json!({ "ok": true }))?),
+        // Public, no sign-in: who runs this site, for the privacy policy and terms pages. Set in
+        // Cloudflare (SUPPORT_EMAIL, OPERATOR_NAME) so no address is ever in the repo.
+        (Method::Get, ["api", "public", "info"]) => {
+            let get = |k: &str| env.var(k).ok().map(|v| v.to_string()).filter(|v| !v.trim().is_empty());
+            Ok(Response::from_json(&serde_json::json!({ "contact_email": get("SUPPORT_EMAIL"), "operator": get("OPERATOR_NAME") }))?)
+        }
 
         (Method::Get, ["auth", "google", "start"]) => auth::start(&req, env).await,
         (Method::Get, ["auth", "google", "callback"]) => auth::callback(&req, env).await,

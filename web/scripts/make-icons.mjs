@@ -1,58 +1,37 @@
-// Writes the PWA PNG icons (a check mark on a dark rounded square) with no image dependencies.
-import { writeFileSync } from 'node:fs';
-import { deflateSync } from 'node:zlib';
+// Renders the app icons from the logo (web/public/icons/icon.svg) with headless Chromium.
+// Run from the repo root after changing the logo: node web/scripts/make-icons.mjs
+import { chromium } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
-const crcTable = Array.from({ length: 256 }, (_, n) => {
-  let c = n;
-  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-  return c >>> 0;
-});
-const crc32 = (buf) => {
-  let c = 0xffffffff;
-  for (const b of buf) c = crcTable[(c ^ b) & 0xff] ^ (c >>> 8);
-  return (c ^ 0xffffffff) >>> 0;
-};
-const chunk = (type, data) => {
-  const len = Buffer.alloc(4);
-  len.writeUInt32BE(data.length);
-  const td = Buffer.concat([Buffer.from(type), data]);
-  const crc = Buffer.alloc(4);
-  crc.writeUInt32BE(crc32(td));
-  return Buffer.concat([len, td, crc]);
-};
+const dir = join(import.meta.dirname, '..', 'public', 'icons');
+// Solid dark logo for icons on a white tile (the SVG's dark-mode rule doesn't apply here).
+const svg = readFileSync(join(dir, 'icon.svg'), 'utf8').replace(/<style>[\s\S]*?<\/style>/, '').replace('<g ', '<g fill="#111" ');
 
-// Distance from point p to segment ab.
-const segDist = (px, py, ax, ay, bx, by) => {
-  const dx = bx - ax, dy = by - ay;
-  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)));
-  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
-};
+// [file, size, logo scale within the tile, rounded corners?]
+const icons = [
+  ['icon-192.png', 192, 0.82, false],
+  ['icon-512.png', 512, 0.82, false],
+  // Android masks icons to a circle or squircle: keep the logo inside the central 80% safe zone.
+  ['maskable-512.png', 512, 0.62, false],
+  // iOS adds its own rounded corners and doesn't allow transparency.
+  ['apple-touch-icon.png', 180, 0.78, false],
+  ['favicon-32.png', 32, 1.0, false],
+  // Google OAuth consent screen: 120x120, JPG/PNG/BMP, under 1 MB.
+  ['google-consent-120.png', 120, 0.86, false],
+];
 
-function icon(size) {
-  const s = size / 64;
-  const raw = Buffer.alloc((size * 4 + 1) * size);
-  for (let y = 0; y < size; y++) {
-    raw[y * (size * 4 + 1)] = 0;
-    for (let x = 0; x < size; x++) {
-      const u = (x + 0.5) / s, v = (y + 0.5) / s;
-      const d = Math.min(segDist(u, v, 18, 33, 27, 42), segDist(u, v, 27, 42, 46, 22));
-      const check = d < 3.5;
-      const [r, g, b] = check ? [0x38, 0xbd, 0xf8] : [0x0f, 0x17, 0x2a];
-      const o = y * (size * 4 + 1) + 1 + x * 4;
-      raw[o] = r; raw[o + 1] = g; raw[o + 2] = b; raw[o + 3] = 255;
-    }
-  }
-  const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(size, 0);
-  ihdr.writeUInt32BE(size, 4);
-  ihdr[8] = 8; ihdr[9] = 6; ihdr[10] = 0; ihdr[11] = 0; ihdr[12] = 0;
-  return Buffer.concat([
-    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-    chunk('IHDR', ihdr),
-    chunk('IDAT', deflateSync(raw)),
-    chunk('IEND', Buffer.alloc(0)),
-  ]);
+const browser = await chromium.launch();
+const page = await browser.newPage({ deviceScaleFactor: 1 });
+for (const [file, size, scale] of icons) {
+  const inner = Math.round(size * scale);
+  await page.setViewportSize({ width: size, height: size });
+  await page.setContent(
+    `<html><body style="margin:0;width:${size}px;height:${size}px;display:grid;place-items:center;background:#fff">
+       <div style="width:${inner}px;height:${inner}px">${svg.replace(/width="512" height="512"/, `width="${inner}" height="${inner}"`)}</div>
+     </body></html>`,
+  );
+  await page.screenshot({ path: join(dir, file), omitBackground: false });
+  console.log(`${file} ${size}x${size}`);
 }
-
-for (const size of [192, 512]) writeFileSync(new URL(`../public/icons/icon-${size}.png`, import.meta.url), icon(size));
-console.log('icons written');
+await browser.close();

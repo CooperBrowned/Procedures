@@ -26,16 +26,17 @@ export default defineConfig({
       manifest: {
         name: 'Procedures',
         short_name: 'Procedures',
-        description: 'Write procedures and run them, online or offline.',
+        description: 'Write step-by-step procedures and run them with your team, online or offline.',
         start_url: '/',
         scope: '/',
         display: 'standalone',
-        background_color: '#0f172a',
-        theme_color: '#0f172a',
+        background_color: '#ffffff',
+        theme_color: '#f5f5f7',
         icons: [
-          { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
-          { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png' },
-          { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+          { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+          { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+          // Logo inside Android's safe zone, for launchers that crop icons to circles or squircles.
+          { src: '/icons/maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
       },
     }),

@@ -169,4 +169,10 @@
   <div class="card">
     <button class="button danger" onclick={signOut}>Sign out</button>
   </div>
+
+  <footer class="site-footer">
+    <a href="/privacy" onclick={navigate}>Privacy Policy</a>
+    <span aria-hidden="true">·</span>
+    <a href="/terms" onclick={navigate}>Terms of Service</a>
+  </footer>
 </section>

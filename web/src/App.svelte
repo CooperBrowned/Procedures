@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, type Component } from 'svelte';
+  import Logo from './lib/components/Logo.svelte';
   import Notices from './lib/components/Notices.svelte';
   import PendingDialog from './lib/components/PendingDialog.svelte';
   import UpdateBanner from './lib/components/UpdateBanner.svelte';
@@ -21,7 +22,9 @@
   import Search from './routes/Search.svelte';
   import Settings from './routes/Settings.svelte';
   import Shared from './routes/Shared.svelte';
+  import Privacy from './routes/Privacy.svelte';
   import SignIn from './routes/SignIn.svelte';
+  import Terms from './routes/Terms.svelte';
 
   let pendingOpen = $state(false);
   let started = false;
@@ -64,6 +67,8 @@
     ['/p/:id/rev/:letter', Revision],
     ['/r/:id', Run],
     ['/settings', Settings],
+    ['/privacy', Privacy],
+    ['/terms', Terms],
     ['/admin', Admin],
   ];
 
@@ -76,13 +81,16 @@
     return { component: NotFound, params: {} };
   });
 
+  // Pages anyone can read without signing in (Google's consent-screen review needs these public).
+  const isPublicPage = $derived(router.path === '/privacy' || router.path === '/terms');
+
   const tab = (path: string) => (router.path === path ? 'page' : undefined);
 </script>
 
 <svelte:window onkeydown={onKey} />
 
 <header class="topbar" bind:this={header}>
-  <a href="/" class="brand" onclick={navigate}>Procedures</a>
+  <a href="/" class="brand" onclick={navigate}><Logo size={22} />Procedures</a>
   <div class="status">
     <span class="dot" class:offline={!connection.online} aria-hidden="true"></span>
     <!-- Only the connection state is announced; the unsynced count changes too often. -->
@@ -147,7 +155,9 @@
 <PendingDialog bind:open={pendingOpen} />
 
 <main>
-  {#if !session.loaded}
+  {#if isPublicPage}
+    <route.component {...route.params} />
+  {:else if !session.loaded}
     <p class="muted">Loading…</p>
   {:else if !session.me}
     <SignIn />

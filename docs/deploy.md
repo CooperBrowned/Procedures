@@ -95,6 +95,8 @@ Choose type **Secret** for each (plain-text variables would be replaced by the n
 | `GOOGLE_CLIENT_SECRET` | the OAuth client secret |
 | `INITIAL_ADMIN_EMAILS` | comma-separated Google emails of the first admins (ORG-05) |
 | `CF_API_TOKEN` | optional: a token with only **Account Analytics → Read**, for the admin quota dashboard (PLAT-05) |
+| `SUPPORT_EMAIL` | the contact address shown on `/privacy` and `/terms` (Google's consent-screen review expects one) |
+| `OPERATOR_NAME` | optional: who runs the site, named as "we" on `/privacy` and `/terms` |
 
 Secrets take effect immediately; no redeploy needed. Sign-in fails with "GOOGLE_CLIENT_SECRET not
 configured" until the first one is set.

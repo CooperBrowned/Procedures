@@ -1,1 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#0f172a"/><path d="M18 33l9 9 19-20" fill="none" stroke="#38bdf8" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="65.5 68.5 376 376" width="512" height="512" role="img" aria-label="Procedures">
+  <title>Procedures</title>
+  <style>
+    g { fill: #111; }
+    @media (prefers-color-scheme: dark) { g { fill: #f5f5f7; } }
+  </style>
+  <g transform="translate(224 326) rotate(45)">
+    <path fill-rule="evenodd" d="M-36 -14 L-36 -150 C-36 -214 -18 -262 0 -296 C18 -262 36 -214 36 -150 L36 -14 Z M-19 -140 a19 19 0 1 0 38 0 a19 19 0 1 0 -38 0 Z"/>
+    <path d="M45 -100 L102 -14 L45 -14 Z"/>
+    <path d="M-45 -84 L-88 -14 L-45 -14 Z"/>
+    <path d="M-132 4 H36 V66 H-132 A31 31 0 0 1 -132 4 Z"/>
+  </g>
+</svg>
