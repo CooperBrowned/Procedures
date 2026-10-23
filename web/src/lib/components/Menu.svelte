@@ -15,16 +15,38 @@
   let open = $state(false);
   let root: HTMLDivElement | undefined = $state();
   let list: HTMLUListElement | undefined = $state();
+  // Where the list sits relative to ⋯ once measured; null keeps the CSS default (right-aligned).
+  let left: number | null = $state(null);
   const visible = $derived(items.filter((i) => !i.hidden));
 
+  const EDGE = 8;
+
+  // Right-align under ⋯ when there's room, otherwise slide it so it stays on screen: ⋯ can sit at
+  // the left edge on a phone (next to a page's main button), where right-aligning runs off-screen.
+  function place() {
+    if (!root || !list) return;
+    const r = root.getBoundingClientRect();
+    const w = list.offsetWidth;
+    const vw = document.documentElement.clientWidth;
+    left = Math.max(EDGE - r.left, Math.min(r.width - w, vw - EDGE - w - r.left));
+  }
+
   $effect(() => {
-    if (!open) return;
+    if (!open) {
+      left = null;
+      return;
+    }
+    place();
     list?.querySelector<HTMLButtonElement>('button:not([disabled])')?.focus();
     const onDown = (e: PointerEvent) => {
       if (root && !root.contains(e.target as Node)) open = false;
     };
     document.addEventListener('pointerdown', onDown);
-    return () => document.removeEventListener('pointerdown', onDown);
+    window.addEventListener('resize', place);
+    return () => {
+      document.removeEventListener('pointerdown', onDown);
+      window.removeEventListener('resize', place);
+    };
   });
 
   function onKey(e: KeyboardEvent) {
@@ -56,7 +78,7 @@
   <div class="menu" bind:this={root} onkeydown={onKey} role="presentation">
     <button class="button menu-trigger" aria-haspopup="menu" aria-expanded={open} aria-label={label} onclick={() => (open = !open)}>{text}</button>
     {#if open}
-      <ul class="menu-list" role="menu" bind:this={list}>
+      <ul class="menu-list" role="menu" bind:this={list} style:left={left === null ? undefined : `${left}px`} style:right={left === null ? undefined : 'auto'}>
         {#each visible as item (item.label)}
           <li role="none">
             <button
