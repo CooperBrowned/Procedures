@@ -1320,10 +1320,15 @@ details.card > summary {
   width: 44px;
 }
 
+/* Placed by Menu.svelte against the window (it opens as a popover, in the top layer). */
 .menu-list {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 6px);
+  position: fixed;
+  inset: auto;
+  top: 0;
+  left: 0;
+  border: none;
+  color: var(--text);
+  overflow-y: auto;
   z-index: 30;
   /* Size to the longest item, not the 44px ⋯ it hangs from. */
   width: max-content;
@@ -1363,6 +1368,13 @@ details.card > summary {
 .menu-item:focus-visible {
   background: var(--surface-2);
   outline: none;
+}
+
+/* With a mouse, menu rows needn't be finger-sized, so long menus fit below their ⋯. */
+@media (pointer: fine) {
+  .menu-item {
+    min-height: 36px;
+  }
 }
 
 .menu-item.danger {
@@ -2191,8 +2203,8 @@ details.card > summary {
 /* ---- Draft editor on wide screens: the step list beside the chosen step, as in a run ---- */
 
 @media (min-width: 900px) {
-  .edit-layout {
-    grid-template-columns: 300px 1fr;
+  .run-layout.edit-layout {
+    grid-template-columns: 340px 1fr;
   }
 
   .step-nav.edit-nav {
@@ -2211,9 +2223,9 @@ details.card > summary {
   background: var(--surface);
 }
 
-/* Substep numbers line up under their step's title: past the grip and the caret. */
+/* Substeps sit a little in from their step. */
 .edit-row.substep {
-  padding-left: 46px;
+  padding-left: 34px;
 }
 
 .edit-row:hover {
@@ -2350,71 +2362,35 @@ button.row-caret:hover {
   scroll-margin-top: calc(var(--topbar-h) + 12px);
 }
 
-/* The step actions over the step list (wide screens). */
-.nav-tools {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 2px 2px 8px;
-  border-bottom: 1px solid var(--separator, var(--border));
-  margin-bottom: 4px;
+/* The one step beside the step list (wide screens): Write/Preview on the title's line, and the
+   instructions, images and verifications lined up under the step's number. */
+.node-card.panel {
+  padding: 14px 20px 20px;
 }
 
-.nav-tools-row {
-  display: flex;
-  gap: 4px;
+.node-card.panel .node-head {
+  gap: 10px;
 }
 
-.tool {
-  font: inherit;
-  font-size: var(--fs-sm);
-  font-weight: 500;
-  flex: 1 1 0;
-  min-width: 0;
-  min-height: 34px;
-  padding: 0 6px;
-  border: none;
-  border-radius: 9px;
-  background: var(--surface-2);
-  color: var(--text);
-  cursor: pointer;
-  white-space: nowrap;
+.node-card.panel .node-body {
+  padding: 10px 0 0;
 }
 
-.tool:hover:not(:disabled) {
-  background: var(--accent-bg);
-}
-
-.tool:disabled {
-  color: var(--faint);
-  cursor: default;
-}
-
-.tool-danger:not(:disabled) {
-  color: var(--danger);
-}
-
-.nav-tools .menu-trigger {
-  min-height: 34px;
-  width: 40px;
+/* The selected row's ⋯ in the step list. */
+.edit-row .menu {
   flex: none;
+  margin-right: 2px;
 }
 
-.nav-applies {
-  margin: 2px 4px 0;
-  display: flex;
-  gap: 6px;
-  align-items: baseline;
-  min-width: 0;
+.edit-row .menu-trigger {
+  width: 32px;
+  min-height: 32px;
+  background: transparent;
 }
 
-.nav-applies-what {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-weight: 600;
+.edit-row .menu-trigger:hover,
+.edit-row .menu-trigger[aria-expanded='true'] {
+  background: var(--surface);
 }
 
 .selection-bar {
@@ -2763,6 +2739,12 @@ button.row-caret:hover {
     text-overflow: ellipsis;
   }
 
+  .run-page .page-status {
+    flex-wrap: nowrap;
+    min-width: 0;
+    overflow: hidden;
+  }
+
   .run-page .page-status .tag {
     white-space: nowrap;
   }
@@ -2796,9 +2778,20 @@ button.row-caret:hover {
 }
 
 /* UI-02: one-handed use; the step's actions sit at the bottom of the screen. */
+/* The run fills at least the screen, so its action bar is always at the bottom: docked while a
+   long step scrolls, and still at the bottom when a short step leaves room. */
+.run-page {
+  min-height: calc(100dvh - var(--topbar-h) - 20px);
+}
+
+main:has(> .run-page) {
+  padding-bottom: 0;
+}
+
 .action-bar {
   position: sticky;
   bottom: 0;
+  margin-top: auto !important;
   z-index: 15;
   display: flex;
   flex-direction: column;
@@ -2831,6 +2824,22 @@ button.row-caret:hover {
 
 .action-bar .button.primary {
   min-width: 140px;
+}
+
+/* Phones: the main button takes what's left, so the row never runs past the screen's edge. */
+@media (max-width: 599px) {
+  .action-row {
+    gap: 6px;
+  }
+
+  .action-row > .grow {
+    display: none;
+  }
+
+  .action-bar .button.primary {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
 }
 
 .blockers {

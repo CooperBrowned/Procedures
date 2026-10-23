@@ -170,7 +170,7 @@ test('edit_21 a draft previewed as a run behaves like a run and saves nothing', 
   await expect(page.getByText('All changes saved')).toBeVisible();
 
   await page.getByRole('button', { name: 'Preview run' }).click();
-  await expect(page.getByText('Preview of Rev A')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Back to editing' })).toBeVisible();
   const bar = page.getByRole('toolbar', { name: 'Step actions' });
   // The run's rules apply: the required checkbox comes first.
   await expect(bar.getByRole('button', { name: 'Complete', exact: true })).toBeDisabled();

@@ -33,6 +33,7 @@
     draggable = true,
     collapsible = true,
     selectable = true,
+    panel = false,
     onnudge,
   }: {
     doc: Y.Doc;
@@ -55,6 +56,12 @@
     collapsible?: boolean;
     /** Show the select checkbox (off where the step list beside it does the selecting). */
     selectable?: boolean;
+    /**
+     * The one step on show beside the step list (wide screens): no grip, checkbox, toggle or menu
+     * (the list does those), Write/Preview on the title's line, and everything lined up under the
+     * step's number.
+     */
+    panel?: boolean;
     /** Move one place up or down: the drag handle's arrow keys. */
     onnudge?: (delta: -1 | 1) => void;
   } = $props();
@@ -151,9 +158,17 @@
   }
 </script>
 
-<article class="node-card" class:substep={depth === 1} class:is-selected={selected} data-node-id={node.id} data-depth={depth}>
+{#snippet modeSwitch()}
+  <!-- Write shows the step's parts for editing; Preview shows the whole step as a runner sees it. -->
+  <div class="seg step-mode" role="group" aria-label={`Step ${number} view`}>
+    <button class="seg-btn" aria-pressed={!preview} onclick={() => (preview = false)}>{editable ? 'Write' : 'Details'}</button>
+    <button class="seg-btn" aria-pressed={preview} onclick={() => (preview = true)}>Preview</button>
+  </div>
+{/snippet}
+
+<article class="node-card" class:substep={depth === 1 && !panel} class:panel class:is-selected={selected} data-node-id={node.id} data-depth={depth}>
   <div class="node-head">
-    {#if editable}
+    {#if editable && !panel}
       {#if draggable}
         <button class="drag-handle" data-drag={node.id} aria-label={`Reorder ${number}: drag, or use the up and down arrow keys`} title="Drag to reorder" onkeydown={onHandleKey}>⠿</button>
       {/if}
@@ -168,7 +183,9 @@
     {#each editingHere as p (p.key)}
       <span class="peer-dot" style={`--peer:${p.color}`} title={`${p.name} is editing this`} role="img" aria-label={`${p.name} is editing this`}>{p.name.slice(0, 1)}</span>
     {/each}
-    {#if collapsible}
+    {#if panel}
+      {@render modeSwitch()}
+    {:else if collapsible}
       <button class="button icon" aria-expanded={expanded} aria-label={expanded ? `Collapse ${number}` : `Expand ${number}`} onclick={ontoggle}>{expanded ? '▾' : '▸'}</button>
     {/if}
     <Menu items={menu} label={`Actions for ${number}`} />
@@ -176,11 +193,7 @@
 
   {#if expanded}
     <div class="node-body stack">
-      <!-- Write shows the step's parts for editing; Preview shows the whole step as a runner sees it. -->
-      <div class="seg step-mode" role="group" aria-label={`Step ${number} view`}>
-        <button class="seg-btn" aria-pressed={!preview} onclick={() => (preview = false)}>{editable ? 'Write' : 'Details'}</button>
-        <button class="seg-btn" aria-pressed={preview} onclick={() => (preview = true)}>Preview</button>
-      </div>
+      {#if !panel}{@render modeSwitch()}{/if}
       {#if preview}
         <StepPreview {number} title={titleText} instructions={instructionText} {images} {verifications} />
       {:else}

@@ -25,6 +25,7 @@
   import { session } from '../lib/session.svelte';
   import { formatTime } from '../lib/time';
   import { confirmAction, feedback, toast } from '../lib/ui/feedback.svelte';
+  import { fitToViewport } from '../lib/ui/fit';
 
   let {
     id,
@@ -393,11 +394,11 @@
           <Breadcrumb crumbs={proc?.breadcrumb ?? []} ownedByMe={proc ? proc.owner_id === session.me?.id : true} trail={[{ href: `/p/${summary.procedure_id}`, label: summary.procedure_title }]} />
         {/snippet}
         {#snippet status()}
-          <span class="tag tag-draft">Preview of Rev {summary!.letter}</span>
+          <span class="tag tag-draft hide-phone">Preview of Rev {summary!.letter}</span>
           {#if completed}<span class="tag tag-ok">Completed</span>{/if}
         {/snippet}
         {#snippet meta()}
-          This is how a run of this revision will look and behave. Nothing you do here is saved.
+          Preview of Rev {summary!.letter}: how a run of it will look and behave. Nothing you do here is saved.
         {/snippet}
         {#snippet actions()}
           <button class="button primary" onclick={preview!.onexit}>Back to editing</button>
@@ -445,7 +446,8 @@
     {/if}
 
     <div class="run-layout">
-      <nav class="step-nav card" aria-label="Steps">
+      <!-- Stops above the action bar docked at the bottom, so it scrolls on its own. -->
+      <nav class="step-nav card" aria-label="Steps" use:fitToViewport={() => (document.querySelector('.action-bar')?.getBoundingClientRect().height ?? 0) + 16}>
         <ol>
           {#each navVisible as n (n.node.id)}
             {@const kids = n.node.children.length}

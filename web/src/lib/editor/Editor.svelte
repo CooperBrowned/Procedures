@@ -8,6 +8,7 @@
   import { router } from '../router.svelte';
   import { formatTime } from '../time';
   import { confirmAction, feedback, toast } from '../ui/feedback.svelte';
+  import { fitToViewport } from '../ui/fit';
   import { media } from '../ui/media.svelte';
   import { copyNodes, nodesFromHtml, readClipboardNodes } from './clipboard';
   import type { DraftConnection, DraftState } from './connection';
@@ -370,23 +371,33 @@
     ];
   }
 
-  /** Wide screens: the less common step actions, behind ⋯ on the toolbar. */
-  const moreActions = $derived.by((): MenuItem[] => {
+  /**
+   * Wide screens: everything done to steps, on the ⋯ of the selected row in the step list. It acts
+   * on the selected steps when there are any, or else on that row's step.
+   */
+  const rowActions = $derived.by((): MenuItem[] => {
+    const many = selected.size > 1;
+    const what = many ? ` ${selected.size} steps` : '';
     const one = selected.size === 0 && current ? current : null;
-    return [
-      { label: 'Make substep', hidden: !editable || !one || one.parent !== null, onselect: () => report(structural(() => demote(conn.doc, one!.node.id))) },
-      { label: 'Make step', hidden: !editable || !one || one.parent === null, onselect: () => report(structural(() => promote(conn.doc, one!.node.id))) },
-      { label: 'Import steps below…', hidden: !editable, onselect: () => openImport(targets().at(-1)?.id ?? null) },
-      { label: 'Select steps', hidden: selectMode || selected.size > 0, onselect: () => (selectMode = true) },
+    const copyItem = { label: `Copy${what}`, onselect: () => copy(defsOf(targets())) };
+    const selectItems: MenuItem[] = [
+      { label: 'Select', hidden: selectMode || selected.size > 0, onselect: () => ((selectMode = true), currentId && select(currentId, true)) },
       { label: 'Select all', onselect: () => (selected = new Set(allNodes().map((n) => n.id))) },
       { label: 'Clear selection', hidden: !selectMode && selected.size === 0, onselect: clearSelection },
     ];
-  });
-
-  const appliesTo = $derived.by(() => {
-    if (selected.size) return `${selected.size} selected`;
-    if (!current) return '';
-    return `${current.number} ${titleOf(current.node) || 'Untitled'}`;
+    if (!editable) return [copyItem, ...selectItems];
+    return [
+      { label: 'Add step below', onselect: addStep },
+      { label: one?.parent ? 'Add substep below' : 'Add substep', onselect: addSubstep },
+      { label: `Duplicate${what}`, onselect: () => duplicate(targets()) },
+      copyItem,
+      { label: 'Paste below', onselect: () => paste(targets().at(-1)?.id ?? null) },
+      { label: 'Import steps below…', onselect: () => openImport(targets().at(-1)?.id ?? null) },
+      { label: 'Make substep', hidden: !one || one.parent !== null, onselect: () => report(structural(() => demote(conn.doc, one!.node.id))) },
+      { label: 'Make step', hidden: !one || one.parent === null, onselect: () => report(structural(() => promote(conn.doc, one!.node.id))) },
+      ...selectItems,
+      { label: `Delete${what}`, danger: true, onselect: () => remove(targets()) },
+    ];
   });
 
   // ---- Drag and drop (EDIT-03): pointer events, so touch and mouse behave the same -----------
@@ -428,7 +439,7 @@
   function onNavDown(e: PointerEvent) {
     if (!editable || !navList || e.button !== 0) return;
     const target = e.target as HTMLElement;
-    if (target.closest('input, .row-caret')) return;
+    if (target.closest('input, .row-caret, .menu')) return;
     const row = target.closest<HTMLElement>('[data-row]');
     if (!row) return;
     if (target.closest('[data-drag]')) {
@@ -722,37 +733,16 @@
         <span class="peer-dot" style={`--peer:${p.color}`} title={`${p.name} is editing this`} role="img" aria-label={`${p.name} is editing this`}>{p.name.slice(0, 1)}</span>
       {/each}
     </button>
+    {#if n.id === currentId}
+      <Menu items={rowActions} label={selected.size > 1 ? `Actions for the ${selected.size} selected steps` : `Actions for ${number}`} />
+    {/if}
   </li>
 {/snippet}
 
 {#if media.wide}
   <div class="run-layout edit-layout">
-    <nav class="step-nav card edit-nav" aria-label="Steps" bind:this={navEl}>
-      <!-- Everything you do to steps (not to what's in them) is here, applied to the selected steps
-           or else to the one being edited. -->
-      <div class="nav-tools" role="toolbar" aria-label="Manage steps">
-        {#if editable}
-          <div class="nav-tools-row">
-            <button class="tool" onclick={addStep} title="Add a step below this one">+ Step</button>
-            <button class="tool" onclick={addSubstep} disabled={!current} title="Add a substep to this step">+ Substep</button>
-            <button class="tool" onclick={() => duplicate(targets())} disabled={!appliesTo} title="Duplicate (Ctrl+D)">Duplicate</button>
-          </div>
-        {/if}
-        <div class="nav-tools-row">
-          <button class="tool" onclick={() => copy(defsOf(targets()))} disabled={!appliesTo} title="Copy, to paste here or into another procedure (Ctrl+C)">Copy</button>
-          {#if editable}
-            <button class="tool" onclick={() => paste(targets().at(-1)?.id ?? null)} title="Paste copied steps below (Ctrl+V)">Paste</button>
-            <button class="tool tool-danger" onclick={() => remove(targets())} disabled={!appliesTo} title="Delete (Delete key)">Delete</button>
-          {/if}
-          <Menu items={moreActions} label="More step actions" />
-        </div>
-        {#if appliesTo}
-          <p class="nav-applies small">
-            <span class="muted">Applies to</span> <span class="nav-applies-what">{appliesTo}</span>
-            {#if selected.size}<button class="link small" onclick={clearSelection}>Clear</button>{/if}
-          </p>
-        {/if}
-      </div>
+    <!-- Its height stops at the window's bottom (less the page's bottom margin), so it scrolls on its own. -->
+    <nav class="step-nav card edit-nav" aria-label="Steps" bind:this={navEl} use:fitToViewport={() => 32}>
       <!-- Delegated from the row buttons inside (drag, arrow keys); the rows are the controls. -->
       <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
       <ol class="step-nav-list" bind:this={navList} onpointerdown={onNavDown} onpointermove={onNavMove} onpointerup={onNavUp} onpointercancel={onNavUp} onkeydown={onNavKey}>
@@ -772,14 +762,6 @@
     <div class="node-column stack">
       {#if current}
         {@const cur = current}
-        <div class="row edit-pager">
-          {#if cur.parent}
-            {@const parent = cur.parent}
-            <button class="link small" onclick={() => show(parent.id)}>← Step {cur.number.split('.')[0]} · {titleOf(parent) || 'Untitled'}</button>
-          {/if}
-          <span class="grow"></span>
-          {#if editable}{@render undoRedo()}{/if}
-        </div>
         {#key cur.node.id}
           <NodeCard
             doc={conn.doc}
@@ -792,9 +774,7 @@
             {procedureId}
             selected={false}
             expanded
-            draggable={false}
-            collapsible={false}
-            selectable={false}
+            panel
             ontoggle={() => {}}
             menu={[]}
             onselect={() => {}}
@@ -803,6 +783,8 @@
         {/key}
         <div class="row edit-pager">
           <button class="button" disabled={currentIndex <= 0} onclick={() => show(flat[currentIndex - 1]?.node.id)}>← Previous</button>
+          <span class="grow"></span>
+          {#if editable}{@render undoRedo()}{/if}
           <span class="grow"></span>
           <button class="button" disabled={currentIndex >= flat.length - 1} onclick={() => show(flat[currentIndex + 1]?.node.id)}>Next →</button>
         </div>
