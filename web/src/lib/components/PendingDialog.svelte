@@ -2,6 +2,7 @@
   import { signInUrl } from '../api';
   import { readCached } from '../offline/cache';
   import { outbox } from '../offline/outbox.svelte';
+  import { runTitle, type Titled } from '../run/title';
   import type { EventDraft } from '../run/events';
   import { navigate, router } from '../router.svelte';
   import { formatTime } from '../time';
@@ -21,8 +22,8 @@
     if (!open) return;
     for (const g of groups) {
       if (names[g.runId]) continue;
-      readCached<{ summary?: { name: string; procedure_title: string } }>(`/api/runs/${g.runId}`).then((d) => {
-        if (d?.summary) names = { ...names, [g.runId]: `${d.summary.procedure_title} · ${d.summary.name}` };
+      readCached<{ summary?: Titled & { name: string } }>(`/api/runs/${g.runId}`).then((d) => {
+        if (d?.summary) names = { ...names, [g.runId]: runTitle(d.summary, d.summary.name) };
       });
     }
   });

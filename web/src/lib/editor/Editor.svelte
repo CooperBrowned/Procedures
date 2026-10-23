@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import type * as Y from 'yjs';
   import { library, type ListItem, type RevisionSummary } from '../api';
   import Dialog from '../components/Dialog.svelte';
@@ -110,7 +110,9 @@
     };
     c.doc.on('update', refresh);
     const unsubscribe = c.subscribe((s) => (status = s));
-    refresh();
+    // untrack: refresh() reads `version` (version++); reading it here would make this effect
+    // re-run on every change, forever.
+    untrack(refresh);
     return () => {
       c.doc.off('update', refresh);
       unsubscribe();

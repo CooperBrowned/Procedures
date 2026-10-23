@@ -59,6 +59,8 @@ pub struct RunRow {
     letter: String,
     procedure_title: String,
     name: String,
+    /// RUN-03a: 1, 2, 3… within the procedure.
+    number: Option<f64>,
     state: String,
     #[serde(deserialize_with = "crate::db::int_bool")]
     inactive: bool,
@@ -75,7 +77,8 @@ pub struct RunRow {
     updated_ms: f64,
 }
 
-const RUN_COLS: &str = "SELECT r.id, r.procedure_id, r.revision_id, v.letter, p.title AS procedure_title, r.name, r.state, r.inactive,
+const RUN_COLS: &str =
+    "SELECT r.id, r.procedure_id, r.revision_id, v.letter, p.title AS procedure_title, r.name, r.number, r.state, r.inactive,
        r.created_by, u.display_name AS creator_name, r.created_ms, r.deadline_ms, r.deadline_tz, r.completed_ms,
        r.progress_total, r.progress_completed, r.progress_skipped, r.issue_count, r.updated_ms
      FROM runs r JOIN revisions v ON v.id = r.revision_id JOIN procedures p ON p.id = r.procedure_id JOIN users u ON u.id = r.created_by";
@@ -155,8 +158,10 @@ pub async fn create(req: Request, env: &Env) -> Result<Response, ApiError> {
     let now = now_ms();
     db.batch(vec![stmt(
         &db,
-        "INSERT OR IGNORE INTO runs (id, procedure_id, revision_id, content_hash, name, state, created_by, created_ms, updated_ms)
-         VALUES (?1, ?2, ?3, ?4, ?5, 'open', ?6, ?7, ?7)",
+        // RUN-03a: the next number in this procedure, assigned in the same statement so two runs
+        // created at once can't get the same one (and a retried create keeps its number).
+        "INSERT OR IGNORE INTO runs (id, procedure_id, revision_id, content_hash, name, state, created_by, created_ms, updated_ms, number)
+         VALUES (?1, ?2, ?3, ?4, ?5, 'open', ?6, ?7, ?7, (SELECT COALESCE(MAX(number), 0) + 1 FROM runs WHERE procedure_id = ?2))",
         &[s(&run_id), s(&rev.procedure_id), s(&rev.id), s(&hash), s(&name), s(&user.id), n(now)],
     )?])
     .await?;

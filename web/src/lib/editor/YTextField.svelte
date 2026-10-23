@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
   import * as Y from 'yjs';
   import { LOCAL_TEXT } from './undo';
 
@@ -8,6 +7,7 @@
   let {
     text,
     multiline = false,
+    wrap = false,
     readonly = false,
     label,
     placeholder = '',
@@ -19,6 +19,8 @@
   }: {
     text: Y.Text;
     multiline?: boolean;
+    /** One line of text that wraps instead of scrolling sideways (titles on phones). */
+    wrap?: boolean;
     readonly?: boolean;
     label: string;
     placeholder?: string;
@@ -43,6 +45,7 @@
 
   function onInput() {
     if (!el) return;
+    if (wrap && /[\r\n]/.test(el.value)) el.value = el.value.replace(/[\r\n]+/g, ' ');
     const next = el.value;
     const prev = text.toString();
     if (next === prev) return;
@@ -102,10 +105,24 @@
     autosize();
   });
 
-  onDestroy(() => text.unobserve(observer));
 </script>
 
-{#if multiline}
+{#if wrap}
+  <textarea
+    bind:this={el}
+    class="{className} wrap-line"
+    {value}
+    {readonly}
+    {placeholder}
+    {maxlength}
+    rows="1"
+    aria-label={label}
+    oninput={onInput}
+    onkeydown={(e) => e.key === 'Enter' && e.preventDefault()}
+    {onfocus}
+    {onblur}
+  ></textarea>
+{:else if multiline}
   <textarea
     bind:this={el}
     class={className}

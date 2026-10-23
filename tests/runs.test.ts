@@ -85,6 +85,33 @@ describe('run lifecycle', () => {
     expect(list.find((x: { id: string }) => x.id === runId)).toMatchObject({ state: 'completed', issue_count: 2, progress_completed: 3 });
   });
 
+  it('RUN-03a runs are numbered per procedure, never twice, and keep their number', async () => {
+    const q = await lockedProcedure(owner, 'Numbered');
+    const list = async () => ((await owner.get(`/api/procedures/${q.procedureId}/runs?show_inactive=1`)).body as { id: string; number: number }[]);
+    const first = await startRun(owner, device(), q);
+    expect(first.res.status).toBe(201);
+    // Five at once: all different numbers.
+    const many = await Promise.all([1, 2, 3, 4, 5].map(() => startRun(owner, device(), q)));
+    expect(many.every((m) => m.res.status === 201)).toBe(true);
+    const numbers = (await list()).map((r) => r.number).sort((a, b) => a - b);
+    expect(numbers).toEqual([1, 2, 3, 4, 5, 6]);
+    expect((await list()).find((r) => r.id === first.runId)?.number).toBe(1);
+
+    // A retried create (lost response) keeps its number and adds none.
+    const dev = device();
+    const runId = uuidv7();
+    const created = dev.make(runId, { type: 'run.created', payload: { revision_id: q.revisionId, content_hash: q.hash, name: '', deadline: null, assignees: [] } });
+    expect((await owner.post('/api/runs', { event: created })).status).toBe(201);
+    expect((await owner.post('/api/runs', { event: created })).status).toBeLessThan(300);
+    const after = await list();
+    expect(after).toHaveLength(7);
+    expect(after.find((r) => r.id === runId)?.number).toBe(7);
+
+    // An unnamed run is fine (the number is its name), and numbers can't be changed.
+    expect((await owner.get(`/api/runs/${runId}`)).body.run.state.name).toBe('');
+    expect(() => sql(`UPDATE runs SET number = 99 WHERE id = '${runId}'`)).toThrow();
+  });
+
   it('SYNC-02 resubmitting the same events stores nothing twice', async () => {
     const dev = device();
     const { runId } = await startRun(owner, dev, p);

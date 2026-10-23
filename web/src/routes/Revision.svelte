@@ -8,6 +8,7 @@
   import NoAccess from '../lib/components/NoAccess.svelte';
   import PageHeader from '../lib/components/PageHeader.svelte';
   import RevisionView from '../lib/components/RevisionView.svelte';
+  import RunList from '../lib/components/RunList.svelte';
   import StartRunDialog from '../lib/components/StartRunDialog.svelte';
   import { connection } from '../lib/connection.svelte';
   import { copyNodes } from '../lib/editor/clipboard';
@@ -15,6 +16,7 @@
   import { DraftConnection, draftSocketUrl, type DraftState } from '../lib/editor/connection';
   import Editor from '../lib/editor/Editor.svelte';
   import { revisionApi, type RevisionDetail } from '../lib/editor/revisions';
+  import { runsApi, type RunSummary } from '../lib/run/api';
   import { navigate, router } from '../lib/router.svelte';
   import { session } from '../lib/session.svelte';
   import { formatTime } from '../lib/time';
@@ -30,6 +32,17 @@
   let conn = $state<DraftConnection | null>(null);
   let editor: Editor | undefined = $state();
   let startRun = $state(false);
+  // The runs of this revision, listed above its steps.
+  let runs = $state<RunSummary[] | null>(null);
+  $effect(() => {
+    const r = rev;
+    runs = null;
+    if (!r || r.state !== 'locked') return;
+    runsApi
+      .list(id, { revision: r.letter })
+      .then((list) => (runs = list))
+      .catch(() => (runs = []));
+  });
   let exporting = $state(false);
 
   const canEdit = $derived(proc !== null && proc.role !== 'viewer');
@@ -201,6 +214,18 @@
         <Editor bind:this={editor} {conn} procedureId={proc.id} revisionId={rev.id} />
       {/key}
     {:else}
+      <section class="stack-tight" aria-labelledby="rev-runs-h">
+        <div class="row wrap">
+          <h2 id="rev-runs-h" class="grow">Runs of Rev {rev.letter}</h2>
+          {#if runs && runs.length}<a class="small" href={`/p/${id}?rev=${rev.letter}`} onclick={navigate}>All runs and filters</a>{/if}
+        </div>
+        {#if runs}
+          <RunList {runs} empty={canEdit && !rev.inactive ? `No runs of Rev ${rev.letter} yet. Use Start run to begin one.` : `No runs of Rev ${rev.letter} yet.`} />
+        {:else}
+          <p class="muted small">Loading runs…</p>
+        {/if}
+      </section>
+      <h2>Steps</h2>
       <RevisionView content={rev.content} />
     {/if}
   </section>

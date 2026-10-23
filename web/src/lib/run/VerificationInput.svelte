@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import ImageViewer from '../components/ImageViewer.svelte';
+  import { DECIMAL, rangeState } from '../decimal';
   import { rangeText, type VerificationDef } from '../editor/content';
   import { uploadImage } from '../images/upload';
   import { imageUrl } from '../markdown';
@@ -23,41 +24,9 @@
   const required = $derived(!def.optional);
 
   // ---- Number (RUN-16): exact decimal check as you type; out of range warns but never blocks.
-  const DECIMAL = /^[+-]?(\d+(\.\d*)?|\.\d+)$/;
   let numberDraft = $state<string | null>(null);
   const numberValue = $derived(numberDraft ?? vs?.number ?? '');
-
-  function cmp(a: string, b: string): number {
-    // Exact comparison of decimal strings, no floats (same idea as procedures-core decimal.rs).
-    const norm = (s: string) => {
-      let neg = s.startsWith('-');
-      s = s.replace(/^[+-]/, '');
-      let [i = '', f = ''] = s.split('.');
-      i = i.replace(/^0+/, '') || '0';
-      f = f.replace(/0+$/, '');
-      if (i === '0' && f === '') neg = false;
-      return { neg, i, f };
-    };
-    const x = norm(a);
-    const y = norm(b);
-    if (x.neg !== y.neg) return x.neg ? -1 : 1;
-    const sign = x.neg ? -1 : 1;
-    if (x.i.length !== y.i.length) return sign * (x.i.length - y.i.length);
-    if (x.i !== y.i) return sign * (x.i < y.i ? -1 : 1);
-    const n = Math.max(x.f.length, y.f.length);
-    const fx = x.f.padEnd(n, '0');
-    const fy = y.f.padEnd(n, '0');
-    return fx === fy ? 0 : sign * (fx < fy ? -1 : 1);
-  }
-
-  const range = $derived.by(() => {
-    if (def.kind.type !== 'number' || !DECIMAL.test(numberValue.trim())) return null;
-    const v = numberValue.trim();
-    const lo = def.kind.min;
-    const hi = def.kind.max;
-    if ((lo && cmp(v, lo) < 0) || (hi && cmp(v, hi) > 0)) return 'out';
-    return lo || hi ? 'in' : null;
-  });
+  const range = $derived(rangeState(def.kind, numberValue));
   const numberInvalid = $derived(numberValue.trim() !== '' && !DECIMAL.test(numberValue.trim()));
 
   function setDraft(v: string | null) {

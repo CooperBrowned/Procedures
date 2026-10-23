@@ -28,17 +28,22 @@
   const tz = deviceTimezone();
 
   const chosen = $derived(runnable.find((r) => r.id === revisionId));
-  const today = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date());
+  // Every revision is listed, so it's clear why a draft can't be picked.
+  const why = (r: ProcedureDetail['revisions'][number]) => (r.inactive ? 'inactive' : r.state === 'draft' ? 'draft — lock it to start a run' : '');
+  // RUN-03a: a preview of the number the server will give it (best effort; it decides).
+  let nextNumber = $state<number | null>(null);
 
   $effect(() => {
     if (!open) return;
-    revisionId = revision?.id ?? runnable.at(-1)?.id ?? '';
+    revisionId = revision && runnable.some((r) => r.id === revision.id) ? revision.id : (runnable.at(-1)?.id ?? '');
+    name = '';
     deadline = '';
     assignees = [];
-  });
-  $effect(() => {
-    // RUN-03 default name, kept in step with the chosen revision.
-    if (open && chosen) name = `${procedure.title} Rev ${chosen.letter} — ${today}`;
+    nextNumber = null;
+    runsApi
+      .list(procedure.id, { showInactive: true })
+      .then((runs) => (nextNumber = Math.max(0, ...runs.map((r) => r.number ?? 0)) + 1))
+      .catch(() => {});
   });
 
   async function start(e: SubmitEvent) {
@@ -83,19 +88,27 @@
 </script>
 
 <Dialog bind:open title="Start a run">
-  {#if runnable.length === 0}
-    <p>Lock a revision first. Runs can only be started from a locked revision.</p>
-  {:else}
-    <form class="stack" onsubmit={start}>
+  <form class="stack" onsubmit={start}>
+    <label>
+      Revision
+      <select bind:value={revisionId}>
+        {#if runnable.length === 0}<option value="" disabled>No locked revision yet</option>{/if}
+        {#each [...procedure.revisions].reverse() as r (r.id)}
+          <option value={r.id} disabled={!!why(r)}>Rev {r.letter}{why(r) ? ` — ${why(r)}` : ''}</option>
+        {/each}
+      </select>
+    </label>
+    {#if runnable.length === 0}
+      <p class="banner small">Runs start from a locked revision. Open the draft and lock it when it’s ready.</p>
+    {:else}
+      {#if chosen}
+        <p class="muted small">
+          This will be <strong>{procedure.title} Rev {chosen.letter} Run {nextNumber ?? 'N'}</strong>. Runs are numbered automatically.
+        </p>
+      {/if}
       <label>
-        Revision
-        <select bind:value={revisionId}>
-          {#each [...runnable].reverse() as r (r.id)}<option value={r.id}>Rev {r.letter}</option>{/each}
-        </select>
-      </label>
-      <label>
-        Run name
-        <input bind:value={name} required maxlength="200" />
+        Name (optional)
+        <input bind:value={name} maxlength="200" placeholder="e.g. Night test, Unit 4" />
       </label>
       <label>
         Deadline (optional)
@@ -112,10 +125,10 @@
         {/if}
       </fieldset>
 
-      <div class="row dialog-actions">
-        <button type="button" class="button" onclick={() => (open = false)}>Cancel</button>
-        <button class="button primary" disabled={busy || !chosen || !name.trim()}>Start run</button>
-      </div>
-    </form>
-  {/if}
+    {/if}
+    <div class="row dialog-actions">
+      <button type="button" class="button" onclick={() => (open = false)}>Cancel</button>
+      <button class="button primary" disabled={busy || !chosen}>Start run</button>
+    </div>
+  </form>
 </Dialog>

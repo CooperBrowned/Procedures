@@ -12,6 +12,8 @@ export interface RunSummary {
   letter: string;
   procedure_title: string;
   name: string;
+  /** RUN-03a: 1, 2, 3… within the procedure; null until a run started offline has synced. */
+  number: number | null;
   state: 'open' | 'completed';
   inactive: boolean;
   created_by: string;

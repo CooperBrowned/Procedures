@@ -97,3 +97,58 @@ test('nfr_02 the run page is ready within 2 seconds', async ({ page }) => {
   test.info().annotations.push({ type: 'run page ready (ms)', description: String(ms) });
   expect(ms).toBeLessThan(2_000);
 });
+
+test('edit_13 a step previewed by one person while another edits it', async ({ browser }) => {
+  // The editor's changes win and show up live; what the previewer typed stays.
+  const project = test.info().project.name;
+  const user = async (who: string) => {
+    const ctx = await browser.newContext();
+    const page = await ctx.newPage();
+    await page.goto('/');
+    await page.evaluate(
+      async (email) => (await fetch('/auth/test-login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, name: email.split('@')[0] }) })).status,
+      `${who}-${project}@example.test`,
+    );
+    return page;
+  };
+  const editor = await user('editor');
+  await editor.goto('/');
+  await editor.getByRole('button', { name: 'New procedure' }).click();
+  await editor.getByLabel('Title').fill('Shared draft');
+  await editor.getByRole('button', { name: 'Create' }).click();
+  await expect(editor.getByText('All changes saved')).toBeVisible();
+  await editor.getByRole('button', { name: '+ Add step' }).click();
+  await editor.keyboard.type('Measure');
+  await editor.getByLabel('Add a verification').first().selectOption({ label: 'Number' });
+  await editor.keyboard.type('Length');
+  const pid = new URL(editor.url()).pathname.split('/')[2]!;
+  await editor.evaluate(
+    (args) => fetch(`/api/procedures/${args.pid}/shares`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'email', email: args.email, role: 'editor' }) }),
+    { pid, email: `previewer-${project}@example.test` },
+  );
+
+  const viewer = await user('previewer');
+  await viewer.goto(new URL(editor.url()).pathname);
+  await expect(viewer.getByText('All changes saved')).toBeVisible();
+  await viewer.getByRole('button', { name: 'Preview' }).first().click();
+  const preview = viewer.locator('.step-preview');
+  await preview.locator('input[inputmode=decimal]').fill('12');
+
+  await editor.locator('.vrow-label').first().fill('Length (mm)');
+  await editor.getByRole('checkbox', { name: 'Max' }).check();
+  await editor.keyboard.type('10');
+  await editor.keyboard.press('Tab');
+  await editor.getByLabel('Add a verification').first().selectOption({ label: 'Checkbox' });
+  await editor.keyboard.type('Square');
+
+  await expect(preview.locator('.vlabel', { hasText: 'Length (mm)' })).toBeVisible();
+  await expect(preview.getByRole('checkbox', { name: /Square/ })).toBeVisible();
+  await expect(preview.locator('input[inputmode=decimal]')).toHaveValue('12');
+  await expect(preview.getByText(/Out of range/)).toBeVisible();
+  await expect(editor.locator('.vrow-label').first()).toHaveValue('Length (mm)');
+
+  // Back to Write and Preview again: a fresh start.
+  await viewer.getByRole('button', { name: 'Write' }).first().click();
+  await viewer.getByRole('button', { name: 'Preview' }).first().click();
+  await expect(preview.locator('input[inputmode=decimal]')).toHaveValue('');
+});

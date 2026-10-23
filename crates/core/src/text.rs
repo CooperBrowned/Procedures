@@ -27,7 +27,7 @@ pub enum Field {
     UnitLabel,
     /// [ASSUMED]
     DisplayName,
-    /// [ASSUMED]
+    /// [ASSUMED] Optional: runs are known by their serial number (RUN-03a); a name is extra.
     RunName,
     /// [ASSUMED]
     FolderName,
@@ -61,16 +61,7 @@ impl Field {
 
     /// Fields that must contain at least one non-whitespace character.
     const fn required(self) -> bool {
-        matches!(
-            self,
-            Field::SkipReason
-                | Field::Comment
-                | Field::ProcedureTitle
-                | Field::DisplayName
-                | Field::FolderName
-                | Field::OrgName
-                | Field::RunName
-        )
+        matches!(self, Field::SkipReason | Field::Comment | Field::ProcedureTitle | Field::DisplayName | Field::FolderName | Field::OrgName)
     }
 }
 

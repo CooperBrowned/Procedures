@@ -9,6 +9,7 @@ import type { RevisionDetail } from './editor/revisions';
 import { sha256 } from './images/process';
 import type { History, RunDetail, VerificationState } from './run/api';
 import type { StoredEvent } from './run/events';
+import { runSerial, runTitle } from './run/title';
 
 export type ExportFormat = 'zip' | 'md';
 
@@ -171,7 +172,9 @@ export async function exportRun(detail: RunDetail, history: History, people: Rec
     revision: summary.letter,
     hash: run.content_hash,
     extra: [
-      ['run', st.name],
+      ['run', runSerial(summary)],
+      ['run_number', summary.number === null ? '' : String(summary.number)],
+      ['run_name', st.name],
       ['created_by', summary.creator_name],
       ['created', when(summary.created_ms)],
       ['deadline', st.deadline ? `${isoLocal(st.deadline.utc_ms)} (${st.deadline.tz})` : ''],
@@ -183,7 +186,7 @@ export async function exportRun(detail: RunDetail, history: History, people: Rec
     ],
   };
   const md = await renderMarkdown(meta, run.content, links(format), { nodes, tail });
-  await save(md, run.content, extraImages, format, fileName(summary.procedure_title, `Rev ${summary.letter} - ${st.name}`, 'md').slice(0, -3));
+  await save(md, run.content, extraImages, format, fileName(runTitle({ ...summary, procedure_title: '' }, st.name).trim(), '', 'md').slice(0, -3));
   await recordExport('runs', run.run_id, format);
 }
 

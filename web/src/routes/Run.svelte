@@ -17,6 +17,7 @@
   import { flatNodes, runsApi, type Issue, type Remaining } from '../lib/run/api';
   import CommentThread from '../lib/run/CommentThread.svelte';
   import { RunConnection } from '../lib/run/connection.svelte';
+  import { runExtraName, runSerial } from '../lib/run/title';
   import HistoryDialog from '../lib/run/HistoryDialog.svelte';
   import VerificationInput from '../lib/run/VerificationInput.svelte';
   import { navigate, router } from '../lib/router.svelte';
@@ -274,7 +275,7 @@
       },
     },
     { label: `Issues (${run?.issues.length ?? 0})`, onselect: () => (issuesOpen = true) },
-    { label: 'Rename run', hidden: !canAct, onselect: () => (renameOpen = true) },
+    { label: runExtraName(summary ?? { procedure_title: '', letter: '', number: null }, run?.state.name) ? 'Rename run' : 'Name this run', hidden: !canAct, onselect: () => (renameOpen = true) },
     { label: run?.state.deadline ? 'Change deadline' : 'Set deadline', hidden: !canAct, onselect: openDeadline },
     { label: 'Assign people', hidden: !canAct || !session.me?.org_id, onselect: () => (assignOpen = true) },
     { label: 'Complete run…', hidden: !canAct || (run?.remaining.length ?? 0) === 0, onselect: () => (remainingOpen = true) },
@@ -346,7 +347,7 @@
   </section>
 {:else if run && summary}
   <section class="stack run-page">
-    <PageHeader title={run.state.name}>
+    <PageHeader title={runSerial(summary)}>
       {#snippet crumbs()}
         <Breadcrumb crumbs={proc?.breadcrumb ?? []} ownedByMe={proc ? proc.owner_id === session.me?.id : true} trail={[{ href: `/p/${summary.procedure_id}`, label: summary.procedure_title }, { href: `/p/${summary.procedure_id}/rev/${summary.letter}`, label: `Rev ${summary.letter}` }]} />
       {/snippet}
@@ -355,7 +356,7 @@
         {#if run!.state.inactive}<span class="tag">Inactive</span>{/if}
       {/snippet}
       {#snippet meta()}
-        Started {formatTime(summary!.created_ms)} by {summary!.creator_name}
+        {#if runExtraName(summary!, run!.state.name)}<strong>{runExtraName(summary!, run!.state.name)}</strong>&nbsp;·&nbsp;{/if}Started {formatTime(summary!.created_ms)} by {summary!.creator_name}
         {#if deadlineText}&nbsp;· Due {deadlineText}{/if}
         {#if run!.state.assignees.length}&nbsp;· Assigned to {run!.state.assignees.map((a) => conn.name(a)).join(', ')}{/if}
       {/snippet}
@@ -372,7 +373,7 @@
       </button>
       <span class="sync small">
         <span class="dot" class:offline={conn.status !== 'online'} aria-hidden="true"></span>
-        {conn.pending ? 'Saving…' : conn.status === 'online' ? 'Live' : conn.status === 'connecting' ? 'Connecting…' : 'Offline'}
+        <span class="sync-text">{conn.pending ? 'Saving…' : conn.status === 'online' ? 'Live' : conn.status === 'connecting' ? 'Connecting…' : 'Offline'}</span>
       </span>
     </div>
 
@@ -408,6 +409,7 @@
 
       {#if current}
         {@const st = run.state.nodes[current.node.id]}
+        <div class="node-column stack">
         <article class="node-panel card stack" aria-labelledby="node-title">
           {#if current.parent}<p class="muted small">Step {current.number.split('.')[0]} · {current.parent.title}</p>{/if}
           <div class="row wrap">
@@ -445,7 +447,6 @@
             </div>
           {/if}
 
-          <CommentThread {conn} nodeId={current.node.id} procedureId={summary.procedure_id} />
           <button
             class="link small"
             onclick={() => {
@@ -454,6 +455,11 @@
             }}>History of this step</button
           >
         </article>
+        <!-- Comments are extra, never needed to finish a step: their own card, below the step. -->
+        <section class="card comments-card">
+          <CommentThread {conn} nodeId={current.node.id} procedureId={summary.procedure_id} />
+        </section>
+        </div>
       {:else}
         <p class="card empty muted">This revision has no steps.</p>
       {/if}
@@ -562,9 +568,10 @@
 
   <NameDialog
     bind:open={renameOpen}
-    title="Rename run"
-    label="Name"
-    initial={run.state.name}
+    title="Run name"
+    label="Name (optional, e.g. Night test)"
+    allowEmpty
+    initial={runExtraName(summary, run.state.name)}
     onsubmit={async (name) => {
       const r = await conn.submit({ type: 'run.renamed', payload: { name } });
       if (r[0]?.status !== 'accepted') throw new Error(r[0]?.reason ?? 'Not saved');

@@ -19,6 +19,7 @@
   let busy = $state(false);
   let editing = $state<{ id: string; text: string } | null>(null);
   let uploading = $state(0);
+  const isPhone = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
   let viewing = $state<{ src: string; alt: string } | null>(null);
   const fullTime = (ms: number) => new Date(ms).toLocaleString();
 
@@ -66,8 +67,8 @@
   }
 </script>
 
-<section class="stack-tight comments" aria-label="Comments">
-  <h3 class="small muted">Comments</h3>
+<section class="stack-tight comments" aria-labelledby={`comments-${nodeId}`}>
+  <h3 class="comments-head" id={`comments-${nodeId}`}>Comments <span class="tag tag-muted">optional</span></h3>
   {#each comments as c (c.id)}
     <article class="comment">
       <div class="row wrap small">
@@ -101,7 +102,7 @@
       {/if}
     </article>
   {:else}
-    <p class="muted small">No comments.</p>
+    <p class="muted small">No comments yet. Add one if something’s worth noting; it isn’t needed to complete the step.</p>
   {/each}
 
   {#if conn.canEdit}
@@ -119,8 +120,14 @@
         </div>
       {/if}
       <div class="row wrap">
+        {#if isPhone}
+          <label class="button">
+            📷 Take photo
+            <input type="file" accept="image/*" capture="environment" class="sr-only" aria-label="Take a photo for this comment" onchange={(e) => attach(e.currentTarget as HTMLInputElement)} />
+          </label>
+        {/if}
         <label class="button">
-          Attach photo
+          {isPhone ? 'Add photos' : 'Attach photo'}
           <input type="file" accept="image/*" multiple class="sr-only" aria-label="Attach photos to this comment" onchange={(e) => attach(e.currentTarget as HTMLInputElement)} />
         </label>
         <span class="grow"></span>

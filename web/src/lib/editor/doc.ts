@@ -236,6 +236,20 @@ export function moveVerification(doc: Y.Doc, nodeId: string, vid: string, delta:
   doc.transact(() => list[i]!.map.set('order', keyBetween(before, after)));
 }
 
+/** Move a verification to position `to` among its siblings (drag and drop). */
+export function moveVerificationTo(doc: Y.Doc, nodeId: string, vid: string, to: number) {
+  const node = nodesOf(doc).get(nodeId);
+  if (!node) return;
+  const list = verificationsOf(node);
+  const i = list.findIndex((v) => v.id === vid);
+  if (i < 0 || i === to) return;
+  const rest = list.filter((v) => v.id !== vid);
+  const j = Math.max(0, Math.min(rest.length, to));
+  const before = rest[j - 1]?.order ?? null;
+  const after = rest[j]?.order ?? null;
+  doc.transact(() => list[i]!.map.set('order', keyBetween(before, after)));
+}
+
 export function addImage(doc: Y.Doc, nodeId: string, image: { sha256: string; alt: string }) {
   const arr = nodesOf(doc).get(nodeId)?.get('images');
   if (arr instanceof Y.Array) doc.transact(() => arr.push([image]));

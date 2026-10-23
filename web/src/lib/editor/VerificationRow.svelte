@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import type * as Y from 'yjs';
   import { verificationTypeLabel, type VerificationDef, type VerificationType } from './content';
   import { deleteVerification, moveVerification, setVerificationField } from './doc';
@@ -24,23 +25,64 @@
   const num = $derived(v.kind.type === 'number' ? v.kind : null);
   const minAboveMax = $derived(!!num?.min && !!num?.max && DECIMAL.test(num.min) && DECIMAL.test(num.max) && Number(num.min) > Number(num.max));
 
-  function decimalField(field: 'min' | 'max' | 'target', e: Event) {
+  // EDIT-10: min, target and max are each optional: tick to use one. A ticked box with no number
+  // yet stays ticked on this screen until a number is typed (nothing to save until then).
+  type Bound = 'min' | 'target' | 'max';
+  let ticked = $state<Partial<Record<Bound, boolean>>>({});
+  const isOn = (b: Bound) => ticked[b] ?? (num?.[b] ?? null) !== null;
+  const boundLabel: Record<Bound, string> = { min: 'Min', target: 'Target', max: 'Max' };
+  // Plain object: element refs needn't be reactive (a $state here would re-run effects forever).
+  const inputs: Partial<Record<Bound, HTMLInputElement>> = {};
+
+  async function toggle(b: Bound, on: boolean) {
+    ticked = { ...ticked, [b]: on };
+    if (!on) set(b, null);
+    else {
+      await tick();
+      inputs[b]?.focus();
+    }
+  }
+
+  function decimalField(field: Bound, e: Event) {
     const value = (e.currentTarget as HTMLInputElement).value.trim();
     set(field, value === '' ? null : value);
   }
 
   const bad = (value: string | null) => !!value && !DECIMAL.test(value);
+
+  /** Keyboard alternative to dragging: arrow keys on the handle. */
+  function onHandleKey(e: KeyboardEvent) {
+    if (e.key === 'ArrowUp' && !first) {
+      e.preventDefault();
+      moveVerification(doc, nodeId, v.id, -1);
+      tick().then(() => document.querySelector<HTMLElement>(`[data-vid="${v.id}"] [data-vdrag]`)?.focus());
+    } else if (e.key === 'ArrowDown' && !last) {
+      e.preventDefault();
+      moveVerification(doc, nodeId, v.id, 1);
+      tick().then(() => document.querySelector<HTMLElement>(`[data-vid="${v.id}"] [data-vdrag]`)?.focus());
+    }
+  }
 </script>
 
 <li class="vrow" data-vid={v.id} aria-label={`Verification ${index + 1} of step ${number}: ${v.label || 'untitled'}`}>
   <div class="vrow-main">
+    {#if editable}
+      <button
+        type="button"
+        class="drag-handle"
+        data-vdrag={v.id}
+        aria-label={`Reorder ${name}: drag, or use the up and down arrow keys`}
+        title="Drag to reorder"
+        onkeydown={onHandleKey}>⠿</button
+      >
+    {/if}
     <label class="vrow-type">
       <span class="sr-only">Type</span>
       <select value={v.kind.type} disabled={!editable} onchange={(e) => set('type', (e.currentTarget as HTMLSelectElement).value as VerificationType)}>
         {#each Object.entries(verificationTypeLabel) as [value, label] (value)}<option {value}>{label}</option>{/each}
       </select>
     </label>
-    <label class="grow">
+    <label class="vrow-labelwrap">
       <span class="sr-only">{`Label for verification ${index + 1} of step ${number}`}</span>
       <input class="vrow-label" value={v.label} readonly={!editable} placeholder="What to record, e.g. Resistance" maxlength="200" oninput={(e) => set('label', (e.currentTarget as HTMLInputElement).value)} />
     </label>
@@ -49,46 +91,44 @@
       Optional
     </label>
     {#if editable}
-      <div class="vrow-tools">
-        <button class="button icon" aria-label={`Move ${name} up`} disabled={first} onclick={() => moveVerification(doc, nodeId, v.id, -1)}>↑</button>
-        <button class="button icon" aria-label={`Move ${name} down`} disabled={last} onclick={() => moveVerification(doc, nodeId, v.id, 1)}>↓</button>
-        <button class="button icon" aria-label={`Remove ${name}`} onclick={() => undoable(`Removed ${name}`, () => deleteVerification(doc, nodeId, v.id))}>✕</button>
-      </div>
+      <button class="button icon vrow-remove" aria-label={`Remove ${name}`} onclick={() => undoable(`Removed ${name}`, () => deleteVerification(doc, nodeId, v.id))}>✕</button>
     {/if}
   </div>
   {#if num}
-    <div class="vrow-number">
-      <label>
-        Min
-        <input inputmode="decimal" aria-label="Minimum" value={num.min ?? ''} readonly={!editable} class:invalid={bad(num.min) || minAboveMax} onchange={(e) => decimalField('min', e)} />
-      </label>
-      <label>
-        Max
-        <input inputmode="decimal" aria-label="Maximum" value={num.max ?? ''} readonly={!editable} class:invalid={bad(num.max) || minAboveMax} onchange={(e) => decimalField('max', e)} />
-      </label>
-      <label>
-        Unit
-        <input aria-label="Unit" value={num.unit ?? ''} readonly={!editable} maxlength="32" placeholder="Ω" onchange={(e) => set('unit', (e.currentTarget as HTMLInputElement).value.trim() || null)} />
-      </label>
-      <label>
-        Target
-        <input inputmode="decimal" aria-label="Target" value={num.target ?? ''} readonly={!editable} class:invalid={bad(num.target)} onchange={(e) => decimalField('target', e)} />
-      </label>
-      <label>
-        Decimals
-        <input aria-label="Decimal places"
-          type="number"
-          min="0"
-          max="12"
-          value={num.decimals ?? ''}
+    <fieldset class="vrow-number">
+      <legend class="small muted">Range and unit <span class="tag tag-muted">all optional</span></legend>
+      {#each ['min', 'target', 'max'] as const as b (b)}
+        <div class="bound" class:off={!isOn(b)}>
+          <label class="row bound-toggle">
+            <input type="checkbox" checked={isOn(b)} disabled={!editable} onchange={(e) => toggle(b, (e.currentTarget as HTMLInputElement).checked)} />
+            {boundLabel[b]}
+          </label>
+          <input
+            bind:this={inputs[b]}
+            inputmode="decimal"
+            aria-label={`${boundLabel[b]} for ${name}`}
+            value={num[b] ?? ''}
+            placeholder={isOn(b) ? '0' : 'none'}
+            readonly={!editable}
+            disabled={!isOn(b)}
+            class:invalid={bad(num[b]) || (b !== 'target' && minAboveMax)}
+            onchange={(e) => decimalField(b, e)}
+          />
+        </div>
+      {/each}
+      <div class="bound">
+        <label class="bound-toggle" for={`unit-${v.id}`}>Unit</label>
+        <input
+          id={`unit-${v.id}`}
+          class="unit-input"
+          value={num.unit ?? ''}
           readonly={!editable}
-          onchange={(e) => {
-            const raw = (e.currentTarget as HTMLInputElement).value;
-            set('decimals', raw === '' ? null : Math.max(0, Math.min(12, Math.round(Number(raw)))));
-          }}
+          maxlength="32"
+          placeholder="(units)"
+          onchange={(e) => set('unit', (e.currentTarget as HTMLInputElement).value.trim() || null)}
         />
-      </label>
-    </div>
+      </div>
+    </fieldset>
     {#if minAboveMax}<p class="field-error">Min is above max.</p>{/if}
     {#if bad(num.min) || bad(num.max) || bad(num.target)}<p class="field-error">Use plain numbers like 1.5 or -2.</p>{/if}
   {/if}

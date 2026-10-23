@@ -5,10 +5,11 @@
   import Menu, { type MenuItem } from '../components/Menu.svelte';
   import { uploadImage } from '../images/upload';
   import { imageUrl } from '../markdown';
-  import { feedback, toast } from '../ui/feedback.svelte';
+  import { feedback } from '../ui/feedback.svelte';
   import type { Peer } from './connection';
   import { verificationTypeLabel, type VerificationType } from './content';
-  import { addImage, addVerification, readVerification, verificationMaps, type OutlineNode } from './doc';
+  import { addImage, addVerification, moveVerificationTo, readVerification, verificationMaps, type OutlineNode } from './doc';
+  import StepPreview from './StepPreview.svelte';
   import VerificationRow from './VerificationRow.svelte';
   import { useUndoable } from './undo';
   import YTextField from './YTextField.svelte';
@@ -66,6 +67,10 @@
     void version;
     return instructions?.toString() ?? '';
   });
+  const titleText = $derived.by(() => {
+    void version;
+    return title?.toString() ?? '';
+  });
   const editingHere = $derived(peers.filter((p) => p.node === node.id));
 
   function focus() {
@@ -104,10 +109,51 @@
     }));
   }
 
+  // ---- Drag verifications to reorder them (same feel as steps) ------------------------------
+  let vdrag = $state<{ id: string; pointer: number } | null>(null);
+  let vdrop = $state<{ index: number } | null>(null);
+  let vlist: HTMLUListElement | undefined = $state();
+
+  function onVDown(e: PointerEvent) {
+    const handle = (e.target as HTMLElement).closest<HTMLElement>('[data-vdrag]');
+    if (!handle || !editable) return;
+    e.preventDefault();
+    e.stopPropagation();
+    handle.setPointerCapture(e.pointerId);
+    vdrag = { id: handle.dataset.vdrag!, pointer: e.pointerId };
+  }
+
+  function onVMove(e: PointerEvent) {
+    if (!vdrag || e.pointerId !== vdrag.pointer) return;
+    const rows = Array.from(vlist?.querySelectorAll<HTMLElement>(':scope > [data-vid]') ?? []);
+    let index = rows.length;
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i]!.getBoundingClientRect();
+      if (e.clientY < r.top + r.height / 2) {
+        index = i;
+        break;
+      }
+    }
+    vdrop = { index };
+    if (e.clientY < 80) scrollBy(0, -12);
+    else if (e.clientY > innerHeight - 80) scrollBy(0, 12);
+  }
+
+  function onVUp(e: PointerEvent) {
+    if (!vdrag || e.pointerId !== vdrag.pointer) return;
+    const d = vdrag;
+    const target = vdrop;
+    vdrag = null;
+    vdrop = null;
+    if (!target) return;
+    const from = verifications.findIndex((x) => x.id === d.id);
+    // Dropping below itself counts the gap it leaves.
+    moveVerificationTo(doc, node.id, d.id, target.index > from ? target.index - 1 : target.index);
+  }
+
   async function add(type: VerificationType) {
     const vid = addVerification(doc, node.id, type);
     addType = '';
-    toast(`${verificationTypeLabel[type]} verification added`);
     // Straight to naming it.
     await tick();
     if (vid) document.querySelector<HTMLInputElement>(`[data-vid="${vid}"] .vrow-label`)?.focus();
@@ -122,7 +168,7 @@
     {/if}
     <span class="num">{number}</span>
     {#if title}
-      <YTextField text={title} label={`Step ${number} title`} placeholder={depth === 0 ? 'Step title' : 'Substep title'} maxlength={200} readonly={!editable} class="node-title" onfocus={focus} onblur={() => onpresence(null)} />
+      <YTextField text={title} wrap label={`Step ${number} title`} placeholder={depth === 0 ? 'Step title' : 'Substep title'} maxlength={200} readonly={!editable} class="node-title" onfocus={focus} onblur={() => onpresence(null)} />
     {/if}
     {#each editingHere as p (p.key)}
       <span class="peer-dot" style={`--peer:${p.color}`} title={`${p.name} is editing this`} role="img" aria-label={`${p.name} is editing this`}>{p.name.slice(0, 1)}</span>
@@ -133,14 +179,16 @@
 
   {#if expanded}
     <div class="node-body stack">
-      <div class="field-head">
-        <span class="small muted">Instructions</span>
-        <div class="seg" role="group" aria-label="Instructions view">
-          <button class="seg-btn" aria-pressed={!preview} onclick={() => (preview = false)}>Write</button>
-          <button class="seg-btn" aria-pressed={preview} onclick={() => (preview = true)}>Preview</button>
-        </div>
+      <!-- Write shows the step's parts for editing; Preview shows the whole step as a runner sees it. -->
+      <div class="seg step-mode" role="group" aria-label={`Step ${number} view`}>
+        <button class="seg-btn" aria-pressed={!preview} onclick={() => (preview = false)}>{editable ? 'Write' : 'Details'}</button>
+        <button class="seg-btn" aria-pressed={preview} onclick={() => (preview = true)}>Preview</button>
       </div>
-      {#if preview || !editable}
+      {#if preview}
+        <StepPreview {number} title={titleText} instructions={instructionText} {images} {verifications} />
+      {:else}
+      <span class="small muted">Instructions</span>
+      {#if !editable}
         {#if instructionText.trim()}<Markdown source={instructionText} />{:else}<p class="muted small">No instructions.</p>{/if}
       {:else if instructions}
         <YTextField
@@ -175,10 +223,20 @@
       <div class="stack-tight">
         <span class="small muted">Verifications</span>
         {#if verifications.length}
-          <ul class="vrows">
+          <ul
+            class="vrows"
+            class:dragging={vdrag !== null}
+            bind:this={vlist}
+            onpointerdown={onVDown}
+            onpointermove={onVMove}
+            onpointerup={onVUp}
+            onpointercancel={onVUp}
+          >
             {#each verifications as v, i (v.id)}
+              {#if vdrop?.index === i && vdrag && vdrag.id !== v.id}<li class="vdrop" aria-hidden="true"></li>{/if}
               <VerificationRow {doc} nodeId={node.id} {v} {editable} first={i === 0} last={i === verifications.length - 1} {number} index={i} />
             {/each}
+            {#if vdrop?.index === verifications.length && vdrag}<li class="vdrop" aria-hidden="true"></li>{/if}
           </ul>
         {:else}
           <p class="muted small">None. This step is completed with a single Complete.</p>
@@ -193,6 +251,7 @@
           </label>
         {/if}
       </div>
+      {/if}
     </div>
   {/if}
 </article>

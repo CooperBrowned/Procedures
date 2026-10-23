@@ -9,6 +9,7 @@
     initial = '',
     submitLabel = 'Save',
     maxlength = 200,
+    allowEmpty = false,
     onsubmit,
   }: {
     open: boolean;
@@ -17,6 +18,8 @@
     initial?: string;
     submitLabel?: string;
     maxlength?: number;
+    /** For optional names: blank clears it. */
+    allowEmpty?: boolean;
     onsubmit: (value: string) => Promise<void>;
   } = $props();
 
@@ -34,11 +37,11 @@
   async function submit(e: SubmitEvent) {
     e.preventDefault();
     const name = value.trim();
-    if (!name) {
+    if (!name && !allowEmpty) {
       error = `${label} can’t be blank.`;
       return;
     }
-    if (initial && name === initial.trim()) {
+    if (name === initial.trim()) {
       open = false; // nothing changed: no request, no audit entry
       return;
     }
@@ -59,7 +62,7 @@
   <form class="stack" onsubmit={submit}>
     <label>
       {label}
-      <input bind:value {maxlength} required />
+      <input bind:value {maxlength} required={!allowEmpty} />
     </label>
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     <div class="row dialog-actions">

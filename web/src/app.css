@@ -1158,15 +1158,48 @@ textarea.invalid {
 
 .vrow-number {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  /* Min · Target · Max · Unit: four across when there's room, two on a phone. */
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
   gap: 8px;
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.vrow-number legend {
+  padding: 0;
+  margin-bottom: 4px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.bound {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.bound.off input:not([type='checkbox']) {
+  opacity: 0.55;
+}
+
+.bound-toggle {
+  font-size: 0.875rem;
+  min-height: 32px;
+  align-items: center;
+}
+
+/* The grey "(units)" hint goes as soon as you're in the box. */
+.unit-input:focus::placeholder {
+  color: transparent;
 }
 
 .vrow-number label {
   font-size: 0.875rem;
 }
 
-.vrow-number input {
+.vrow-number input:not([type='checkbox']) {
   width: 100%;
 }
 
@@ -1210,6 +1243,12 @@ textarea.invalid {
   border-radius: 999px;
   overflow: hidden;
   background: var(--border);
+}
+
+.progress.compact {
+  /* In a list row it sits under the text: never grow vertically. */
+  flex: 0 0 auto;
+  width: min(100%, 360px);
 }
 
 .progress.compact .progress-track {
@@ -1632,4 +1671,149 @@ kbd {
 
 .quota-bar > span.full {
   background: var(--danger);
+}
+
+.vrows.dragging,
+.vrows.dragging * {
+  user-select: none;
+  touch-action: none;
+}
+
+.vdrop {
+  height: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.vrow .drag-handle {
+  align-self: stretch;
+}
+
+/* Titles wrap rather than clip. */
+.wrap-line {
+  resize: none;
+  overflow: hidden;
+  font: inherit;
+  line-height: 1.35;
+}
+
+@media (max-width: 599px) {
+  /* Phones: controls on the first line, the step title gets the whole second line. */
+  .node-head {
+    flex-wrap: wrap;
+  }
+
+  .node-head .node-title {
+    order: 10;
+    flex: 1 1 100%;
+  }
+
+  .node-head .menu {
+    margin-left: auto;
+  }
+}
+
+.step-mode {
+  align-self: flex-start;
+}
+
+.step-preview {
+  border: 1px dashed var(--accent);
+  border-radius: var(--radius);
+  padding: 12px;
+  background: var(--accent-bg);
+}
+
+.preview-note {
+  margin: 0;
+  color: var(--muted);
+}
+
+.preview-title {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.preview-actions {
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+}
+
+.node-column {
+  min-width: 0;
+}
+
+.comments-head {
+  font-size: 1rem;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* One compact line: bar, issues, sync dot. */
+.run-bar {
+  flex-wrap: nowrap;
+  padding: 4px 8px 4px 12px;
+}
+
+.run-bar .progress {
+  flex: 1 1 0;
+}
+
+.run-bar .progress-track {
+  height: 8px;
+}
+
+@media (max-width: 479px) {
+  .run-bar .sync-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+/* A verification: one line on wide screens; on phones the controls on top, the label below. */
+.vrow-main {
+  display: grid;
+  grid-template-columns: auto auto 1fr auto auto;
+  grid-template-areas: 'handle type label optional remove';
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.vrow-main > .drag-handle {
+  grid-area: handle;
+}
+
+.vrow-main > .vrow-type {
+  grid-area: type;
+}
+
+.vrow-main > .vrow-labelwrap {
+  grid-area: label;
+  min-width: 0;
+}
+
+.vrow-main > .switch {
+  grid-area: optional;
+}
+
+.vrow-main > .vrow-remove {
+  grid-area: remove;
+}
+
+@media (max-width: 599px) {
+  .vrow-main {
+    grid-template-columns: auto auto 1fr auto auto;
+    grid-template-areas:
+      'handle type . optional remove'
+      'label label label label label';
+  }
+}
+
+.bound-toggle {
+  justify-content: flex-start;
 }

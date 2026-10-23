@@ -271,8 +271,11 @@ export async function keptNames(): Promise<{ kind: 'procedures' | 'runs'; id: st
     out.push({ kind: 'procedures', id, name: d?.title ?? 'Procedure' });
   }
   for (const id of keep.runs) {
-    const d = await readCached<{ summary?: { name: string; procedure_title: string } }>(`/api/runs/${id}`).catch(() => undefined);
-    out.push({ kind: 'runs', id, name: d?.summary ? `${d.summary.procedure_title} · ${d.summary.name}` : 'Run' });
+    const d = await readCached<{ summary?: { name: string; procedure_title: string; letter: string; number: number | null } }>(`/api/runs/${id}`).catch(
+      () => undefined,
+    );
+    const s = d?.summary;
+    out.push({ kind: 'runs', id, name: s ? `${s.procedure_title} Rev ${s.letter} Run ${s.number ?? '…'}${s.name ? ` — ${s.name}` : ''}` : 'Run' });
   }
   return out;
 }

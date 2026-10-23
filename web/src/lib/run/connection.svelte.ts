@@ -296,6 +296,7 @@ export async function startRunOffline(created: EventDraft & { type: 'run.created
       letter: summary.letter ?? '',
       procedure_title: summary.procedure_title ?? '',
       name: created.payload.name,
+      number: null,
       state: 'open',
       inactive: false,
       created_by: me.id,

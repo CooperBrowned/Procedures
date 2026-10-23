@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { RunSummary } from '../run/api';
+  import { runTitle } from '../run/title';
   import { navigate } from '../router.svelte';
   import { formatTime } from '../time';
   import ProgressBar from './ProgressBar.svelte';
@@ -16,7 +17,7 @@
         <a class="item run-item" href={`/r/${r.id}`} onclick={navigate}>
           <span class="grow stack-tight">
             <span>
-              <span class="item-name">{r.name}</span>
+              <span class="item-name">{runTitle(r, r.name)}</span>
               {#if r.state === 'completed'}<span class="tag tag-ok">Completed</span>{/if}
               {#if r.issue_count > 0}<span class="tag tag-warn">{r.issue_count} issue{r.issue_count === 1 ? '' : 's'}</span>{/if}
               {#if r.inactive}<span class="tag">Inactive</span>{/if}

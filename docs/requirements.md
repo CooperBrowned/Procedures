@@ -156,7 +156,8 @@ A collaborative, offline-capable web app for writing step-by-step **procedures**
 
 - **RUN-01** An editor SHALL be able to create a run from any active **locked** revision, online or offline. Creating a run from a draft SHALL be impossible (UI and server).
 - **RUN-02** A run SHALL record the revision ID and content hash it was created from and SHALL render that revision's content exactly. Since locked revisions are immutable, this is the frozen snapshot.
-- **RUN-03** A run SHALL have: a name (default `"{Procedure} Rev {X} — {date}"`, editable while open), creator, created time, optional **deadline** (date-time with timezone, display only, no notifications), and 0..N **assignees**.
+- **RUN-03** A run SHALL have: a serial number (RUN-03a), an optional name (editable while open), creator, created time, optional **deadline** (date-time with timezone, display only, no notifications), and 0..N **assignees**.
+- **RUN-03a** Runs SHALL be numbered 1, 2, 3… within their procedure, in the order the server creates them, across all revisions, and SHALL be shown as `"{Procedure} Rev {X} Run {n}"` followed by the run's name if it has one. The server assigns the number (a run started offline gets its number when it syncs), numbers are never reused or changed, and two runs created at the same moment never share one.
 - **RUN-04** Assignees SHALL be selectable by name or email from verified users in the run creator's org. **[ASSUMED]** Assignment is informational (assignees get a "Assigned to me" list) and doesn't restrict who may execute.
 - **RUN-05** A run's states are **Open** and **Completed**. A run SHALL be markable **inactive** independently of state. Runs SHALL NOT be deletable.
 - **RUN-06** The **Complete run** action SHALL be enabled only when every node is resolved and every required verification on every completed node is satisfied. When disabled, the UI SHALL list what remains, with links to each item.
@@ -420,6 +421,7 @@ Method: **A** = automated test (unit/integration/E2E in CI), **M** = manual test
 | RUN-01 | Create run from locked rev online and offline; draft run creation refused by server | A |
 | RUN-02 | Run renders the exact locked content; stored hash matches | A |
 | RUN-03 | Name/deadline/assignees saved; deadline shown with timezone; no notification sent | A |
+| RUN-03a | Runs numbered 1..n per procedure across revisions; concurrent creates get distinct numbers; retried create keeps its number; numbers immutable | A |
 | RUN-04 | Assignee picker shows only verified same-org users; "Assigned to me" lists it | A |
 | RUN-05 | No delete endpoint; inactive toggles | A+I |
 | RUN-06 | Complete-run disabled with an accurate remaining list until everything is resolved | A |
