@@ -133,13 +133,13 @@ describe('access rules', () => {
   it('ORG-04 org grants follow membership when an admin removes a domain', async () => {
     const tag = Date.now().toString(36);
     const admin = await Client.login(ROOT_ADMIN);
-    const org = (await admin.post('/api/admin/orgs', { name: `Club ${tag}`, domains: [`c${tag}.test`, `d${tag}.test`] })).body;
-    const owner = await Client.login(email(`c${tag}.test`));
-    const member = await Client.login(email(`d${tag}.test`));
+    const org = (await admin.post('/api/admin/orgs', { name: `Club ${tag}`, domains: ['club-c.test', 'club-d.test'] })).body;
+    const owner = await Client.login(email('club-c.test'));
+    const member = await Client.login(email('club-d.test'));
     const id = await newProcedure(owner, 'Club procedure');
     await owner.post(`/api/procedures/${id}/shares`, { kind: 'org', role: 'viewer' });
     expect(await roleOn(member, id)).toBe('viewer');
-    await admin.del(`/api/admin/orgs/${org.id}/domains/d${tag}.test`);
+    await admin.del(`/api/admin/orgs/${org.id}/domains/club-d.test`);
     expect(await roleOn(member, id)).toBe(403);
   });
 

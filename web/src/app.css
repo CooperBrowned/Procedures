@@ -2658,6 +2658,11 @@ details.card > summary {
   line-height: 1.4;
 }
 
+.landing-notice {
+  text-align: left;
+  line-height: 1.45;
+}
+
 .landing-cta {
   margin-top: 8px;
   min-width: 240px;

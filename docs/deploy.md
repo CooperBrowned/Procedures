@@ -97,6 +97,7 @@ Choose type **Secret** for each (plain-text variables would be replaced by the n
 | `CF_API_TOKEN` | optional: a token with only **Account Analytics → Read**, for the admin quota dashboard (PLAT-05) |
 | `SUPPORT_EMAIL` | the contact address shown on `/privacy` and `/terms` (Google's consent-screen review expects one) |
 | `OPERATOR_NAME` | optional: who runs the site, named as "we" on `/privacy` and `/terms` |
+| `ALLOWED_SIGNUPS` | optional: who may create an account (AUTH-09), comma-separated emails and `@domain`s, e.g. `@yourcompany.com, contractor@example.com`. Domains match exactly (no subdomains). Initial admins, anyone something has been shared with by email, and existing accounts always get in. **Unset means anyone with a Google account can sign up.** |
 
 Secrets take effect immediately; no redeploy needed. Sign-in fails with "GOOGLE_CLIENT_SECRET not
 configured" until the first one is set.

@@ -34,7 +34,8 @@
     </li>
     <li>
       <strong>An activity log.</strong> Sign-ins, sharing changes, locking revisions, starting and completing runs and similar actions are
-      recorded with who did them and when.
+      recorded with who did them and when. If this site is invite-only and you try to sign in without an invitation, we record the email
+      address you tried and when, so the people who run it can see who asked for access; no account is created.
     </li>
     <li>
       <strong>Technical data.</strong> A session cookie keeps you signed in (30 days). To limit abuse, sign-in attempts are counted per IP

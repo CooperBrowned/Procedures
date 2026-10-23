@@ -154,9 +154,43 @@ pub fn is_initial_admin(configured: &str, email: &str) -> bool {
     configured.split(',').map(str::trim).any(|e| !e.is_empty() && e.eq_ignore_ascii_case(email))
 }
 
+/// AUTH-09: is a new account's email on the sign-up allowlist? Entries are comma-separated exact
+/// emails or `@domain`s (exact domain match, like ORG-01). An empty list restricts nothing; the
+/// caller treats that as "anyone may sign up".
+pub fn signup_listed(configured: &str, email: &str) -> bool {
+    let Some(domain) = email_domain(email) else { return false };
+    configured.split(',').map(str::trim).filter(|e| !e.is_empty()).any(|entry| match entry.strip_prefix('@') {
+        Some(d) => d.eq_ignore_ascii_case(&domain),
+        None => entry.eq_ignore_ascii_case(email),
+    })
+}
+
+/// AUTH-09: an allowlist with no entries (unset, blank or only commas) means sign-up is open.
+pub fn signup_restricted(configured: &str) -> bool {
+    configured.split(',').any(|e| !e.trim().is_empty())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn auth_09_signup_allowlist_matching() {
+        let list = " alice@outside.test , @Example.TEST,,";
+        assert!(signup_restricted(list));
+        assert!(signup_listed(list, "alice@outside.test"));
+        assert!(signup_listed(list, "ALICE@Outside.test"));
+        assert!(signup_listed(list, "anyone@example.test"));
+        assert!(!signup_listed(list, "bob@outside.test"));
+        // Exact domains only: no subdomains, no suffix tricks.
+        assert!(!signup_listed(list, "a@sub.example.test"));
+        assert!(!signup_listed(list, "a@evilexample.test"));
+        assert!(!signup_listed(list, "a@example.test.evil.com"));
+        assert!(!signup_listed(list, "not-an-email"));
+        assert!(!signup_listed("@", "a@example.test"));
+        assert!(!signup_restricted(""));
+        assert!(!signup_restricted(" , ,"));
+    }
 
     const UMD: [(&str, &str); 2] = [("umd", "umd.edu"), ("umd", "terpmail.umd.edu")];
 

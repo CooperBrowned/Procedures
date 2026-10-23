@@ -1,9 +1,10 @@
-//! Google sign-in (AUTH-01, AUTH-04), sessions (AUTH-06) and the current user (AUTH-07).
+//! Google sign-in (AUTH-01, AUTH-04), the sign-up allowlist (AUTH-09), sessions (AUTH-06) and the
+//! current user (AUTH-07).
 
 use crate::db::{self, audit, d1, n, opt, s, stmt, User, USER_COLUMNS};
 use crate::http::{self, ApiError};
 use crate::util::{new_id, now_ms, random_token};
-use procedures_core::access::{email_domain, is_initial_admin};
+use procedures_core::access::{email_domain, is_initial_admin, signup_listed, signup_restricted};
 use procedures_core::auth::{
     ct_eq, decode_id_token, pkce_challenge, session_token_hash, validate_claims, GOOGLE_AUTH_URL, GOOGLE_TOKEN_URL,
     SESSION_TOUCH_INTERVAL_MS, SESSION_TTL_MS,
@@ -126,7 +127,10 @@ pub async fn callback(req: &Request, env: &Env) -> Result<Response, ApiError> {
     let email = identity.email.to_ascii_lowercase();
     let domain = email_domain(&email).ok_or_else(|| ApiError::new(403, "unsupported email address"))?;
 
-    let user_id = sign_in_user(&db, env, &identity.sub, &email, &domain, identity.name.as_deref(), now).await?;
+    let Some(user_id) = sign_in_user(&db, env, &identity.sub, &email, &domain, identity.name.as_deref(), now).await? else {
+        // AUTH-09: the sign-in page explains that this site is invite-only.
+        return http::redirect("/?signin=invite-only", &[http::clear_cookie(&oauth_name)]);
+    };
     let cookies = [create_session(&db, env, &user_id, now).await?, http::clear_cookie(&oauth_name)];
     http::redirect(&ret, &cookies)
 }
@@ -171,7 +175,9 @@ pub async fn test_login(req: Request, env: &Env) -> Result<Response, ApiError> {
     let domain = email_domain(&email).ok_or_else(|| ApiError::bad_request("invalid email"))?;
     let db = d1(env)?;
     let now = now_ms();
-    let user_id = sign_in_user(&db, env, &format!("test:{email}"), &email, &domain, body.name.as_deref(), now).await?;
+    let user_id = sign_in_user(&db, env, &format!("test:{email}"), &email, &domain, body.name.as_deref(), now)
+        .await?
+        .ok_or_else(|| ApiError::new(403, "invite only"))?;
     let cookie = create_session(&db, env, &user_id, now).await?;
     let mut resp = http::json(&serde_json::json!({ "user_id": user_id }))?;
     resp.headers_mut().append("Set-Cookie", &cookie)?;
@@ -184,8 +190,26 @@ fn base64_return(encoded: &str) -> String {
     safe_return_path(decoded.as_deref())
 }
 
+/// AUTH-09: may this email create a new account? Yes when no allowlist is set, or the email or its
+/// domain is listed, or it's an initial admin (ORG-05), or something has been shared with it (SHR-03).
+async fn signup_allowed(db: &worker::D1Database, env: &Env, email: &str) -> Result<bool, ApiError> {
+    let list = env.var("ALLOWED_SIGNUPS").map(|v| v.to_string()).unwrap_or_default();
+    if !signup_restricted(&list) || signup_listed(&list, email) {
+        return Ok(true);
+    }
+    if env.var("INITIAL_ADMIN_EMAILS").is_ok_and(|v| is_initial_admin(&v.to_string(), email)) {
+        return Ok(true);
+    }
+    let invite: Option<serde_json::Value> =
+        stmt(db, "SELECT 1 AS invited FROM grants WHERE subject_kind = 'email' AND subject_id = ?1 COLLATE NOCASE LIMIT 1", &[s(email)])?
+            .first(None)
+            .await?;
+    Ok(invite.is_some())
+}
+
 /// Create or refresh the user row, recompute org membership (ORG-04), apply the initial admin
-/// (ORG-05), activate pending email grants (SHR-03) and audit, all in one D1 batch.
+/// (ORG-05), activate pending email grants (SHR-03) and audit, all in one D1 batch. `None` when
+/// the sign-up allowlist refuses a new account (AUTH-09): nothing but the audit entry is written.
 async fn sign_in_user(
     db: &worker::D1Database,
     env: &Env,
@@ -194,7 +218,7 @@ async fn sign_in_user(
     domain: &str,
     name: Option<&str>,
     now: u64,
-) -> Result<String, ApiError> {
+) -> Result<Option<String>, ApiError> {
     #[derive(Deserialize)]
     struct Existing {
         id: String,
@@ -206,6 +230,10 @@ async fn sign_in_user(
         org_id: String,
     }
     let existing: Option<Existing> = stmt(db, "SELECT id, is_admin FROM users WHERE google_sub = ?1", &[s(sub)])?.first(None).await?;
+    if existing.is_none() && !signup_allowed(db, env, email).await? {
+        audit(db, now, None, "auth.signup_refused", "email", email, None, serde_json::json!({}))?.run().await?;
+        return Ok(None);
+    }
     let org: Option<OrgRow> = stmt(db, "SELECT org_id FROM org_domains WHERE domain = ?1", &[s(domain)])?.first(None).await?;
     let org_id = org.map(|o| o.org_id);
 
@@ -247,7 +275,7 @@ async fn sign_in_user(
     )?);
     batch.push(audit(db, now, Some(&user_id), "auth.sign_in", "user", &user_id, None, serde_json::json!({ "org_id": org_id }))?);
     db.batch(batch).await?;
-    Ok(user_id)
+    Ok(Some(user_id))
 }
 
 fn f64_bool<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {

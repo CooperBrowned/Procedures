@@ -46,8 +46,9 @@ describe('organizations', () => {
 
   it('ORG-04 adding a domain moves its existing users in; removing moves them out', async () => {
     const tag = Date.now().toString(36);
-    const domainA = `a${tag}.test`;
-    const domainB = `b${tag}.test`;
+    // Fixed domains (each test run has a fresh database): members sign up, so ALLOWED_SIGNUPS lists them.
+    const domainA = 'acme-a.test';
+    const domainB = 'acme-b.test';
     const member = await Client.login(email(domainB));
     expect((await member.get('/api/me')).body.org_id).toBeNull();
 

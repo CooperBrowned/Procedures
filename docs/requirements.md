@@ -59,6 +59,7 @@ A collaborative, offline-capable web app for writing step-by-step **procedures**
 - **AUTH-06** Sessions SHALL use HttpOnly, Secure, SameSite=Lax cookies. Session lifetime SHALL be long enough to support offline use (**[ASSUMED]** 30 days, sliding). Offline actions taken under a session that later expires SHALL still sync after the user re-authenticates as the same user.
 - **AUTH-07** Users SHALL have a display name (defaults to the Google name, editable) and an email, which is refreshed from Google on each sign-in and can't be edited in the app.
 - **AUTH-08** Signing out with unsynced changes SHALL show a blocking warning listing the count of unsynced changes.
+- **AUTH-09** A deployment MAY restrict who can create an account with a sign-up allowlist (`ALLOWED_SIGNUPS`: exact emails and `@domain` entries, configured outside the repo). When it is set, a Google account that has no account yet SHALL be allowed to sign in only if its email is listed, its domain is listed (exact match, as ORG-01), it is an initial admin (ORG-05), or a procedure or folder has been shared with its email (SHR-03). Everyone else SHALL be refused before any account or session is created, shown an invite-only message, and the refusal audited (AUD-01). Existing accounts are never locked out by the allowlist. When it is unset, anyone may sign up.
 
 ---
 
@@ -267,7 +268,7 @@ Late events are compared to the run's completion event using HLC.
 - **HIST-01** Every run event SHALL be viewable in a **run history** timeline (filterable by node, user, type) and in a per-node history drawer, showing old → new values, images, user, times (SYNC-04), and labels (late-synced, clock skew, superseded, post-completion, rejected).
 - **HIST-02** History SHALL be immutable from every interface. There SHALL be no API to edit or delete events.
 - **HIST-03** Each run's event log SHALL be hash-chained (each event includes the hash of the previous event in server order). The UI SHALL show a "history verified" indicator, and export SHALL include the chain head hash. *(Gives tamper evidence for records.)*
-- **AUD-01** A global audit log SHALL record: sign-ins, first sign-in (account creation), org and admin changes (ORG-05), sharing/permission changes, folder moves, procedure/revision create/lock/inactive/reactivate, run create/complete/inactive/assign, exports, imports, rejected sync events, and storage-cap state changes.
+- **AUD-01** A global audit log SHALL record: sign-ins, first sign-in (account creation), refused sign-ups (AUTH-09), org and admin changes (ORG-05), sharing/permission changes, folder moves, procedure/revision create/lock/inactive/reactivate, run create/complete/inactive/assign, exports, imports, rejected sync events, and storage-cap state changes.
 - **AUD-02** Each procedure SHALL have an **Activity** view showing audit entries scoped to it (all revisions and runs), visible to viewers.
 - **AUD-03** Audit entries SHALL be append-only and retained indefinitely.
 
@@ -377,6 +378,7 @@ Method: **A** = automated test (unit/integration/E2E in CI), **M** = manual test
 | AUTH-06 | Cookie flags present; offline actions taken under an expired session sync after re-login | A |
 | AUTH-07 | Rename display name; email updates from Google on next sign-in | A |
 | AUTH-08 | Sign out with 3 pending events shows a warning with "3" | A |
+| AUTH-09 | With an allowlist set: unlisted new account refused (no user or session row, audited); listed email, listed domain, initial admin and emailed invitee get in; existing account still gets in after being unlisted | A |
 | ORG-01 | Domains match exactly: `x.umd.edu` is NOT in UMD unless listed; a domain can't be added to two orgs | A |
 | ORG-02 | Fresh deploy contains only the UMD org with `umd.edu` + `terpmail.umd.edu`; users on both domains are in it | A |
 | ORG-03 | Two gmail.com users share no org; "share with org" and assignment unavailable to them; individual sharing works | A |
