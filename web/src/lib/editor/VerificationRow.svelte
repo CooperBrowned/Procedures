@@ -64,7 +64,7 @@
   }
 </script>
 
-<li class="vrow" data-vid={v.id} aria-label={`Verification ${index + 1} of step ${number}: ${v.label || 'untitled'}`}>
+<li class="vrow" data-vid={v.id} data-sort-group={`v:${nodeId}`} data-sort-id={v.id} data-sort-parent={v.id} aria-label={`Verification ${index + 1} of step ${number}: ${v.label || 'untitled'}`}>
   <div class="vrow-main">
     {#if editable}
       <button

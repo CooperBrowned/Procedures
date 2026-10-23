@@ -9,6 +9,7 @@
   import type { Peer } from './connection';
   import { verificationTypeLabel, type VerificationType } from './content';
   import { addImage, addVerification, moveVerificationTo, readVerification, verificationMaps, type OutlineNode } from './doc';
+  import { startSort } from './sortable';
   import StepPreview from './StepPreview.svelte';
   import VerificationRow from './VerificationRow.svelte';
   import { useUndoable } from './undo';
@@ -29,6 +30,8 @@
     onselect,
     ontoggle,
     onpresence,
+    draggable = true,
+    collapsible = true,
   }: {
     doc: Y.Doc;
     node: OutlineNode;
@@ -44,6 +47,10 @@
     onselect: (on: boolean) => void;
     ontoggle: () => void;
     onpresence: (nodeId: string | null) => void;
+    /** Show the drag handle (off where the step list beside it does the reordering). */
+    draggable?: boolean;
+    /** Show the expand/collapse toggle (off where the card is the one step on show). */
+    collapsible?: boolean;
   } = $props();
 
   const undoable = useUndoable();
@@ -110,45 +117,15 @@
   }
 
   // ---- Drag verifications to reorder them (same feel as steps) ------------------------------
-  let vdrag = $state<{ id: string; pointer: number } | null>(null);
-  let vdrop = $state<{ index: number } | null>(null);
   let vlist: HTMLUListElement | undefined = $state();
 
   function onVDown(e: PointerEvent) {
     const handle = (e.target as HTMLElement).closest<HTMLElement>('[data-vdrag]');
-    if (!handle || !editable) return;
+    if (!handle || !editable || !vlist || e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
-    handle.setPointerCapture(e.pointerId);
-    vdrag = { id: handle.dataset.vdrag!, pointer: e.pointerId };
-  }
-
-  function onVMove(e: PointerEvent) {
-    if (!vdrag || e.pointerId !== vdrag.pointer) return;
-    const rows = Array.from(vlist?.querySelectorAll<HTMLElement>(':scope > [data-vid]') ?? []);
-    let index = rows.length;
-    for (let i = 0; i < rows.length; i++) {
-      const r = rows[i]!.getBoundingClientRect();
-      if (e.clientY < r.top + r.height / 2) {
-        index = i;
-        break;
-      }
-    }
-    vdrop = { index };
-    if (e.clientY < 80) scrollBy(0, -12);
-    else if (e.clientY > innerHeight - 80) scrollBy(0, 12);
-  }
-
-  function onVUp(e: PointerEvent) {
-    if (!vdrag || e.pointerId !== vdrag.pointer) return;
-    const d = vdrag;
-    const target = vdrop;
-    vdrag = null;
-    vdrop = null;
-    if (!target) return;
-    const from = verifications.findIndex((x) => x.id === d.id);
-    // Dropping below itself counts the gap it leaves.
-    moveVerificationTo(doc, node.id, d.id, target.index > from ? target.index - 1 : target.index);
+    const id = handle.dataset.vdrag!;
+    startSort({ event: e, handle, container: vlist, group: `v:${node.id}`, id, ondrop: (t) => moveVerificationTo(doc, node.id, id, t.index) });
   }
 
   async function add(type: VerificationType) {
@@ -163,7 +140,7 @@
 <article class="node-card" class:substep={depth === 1} class:is-selected={selected} data-node-id={node.id} data-depth={depth}>
   <div class="node-head">
     {#if editable}
-      <button class="drag-handle" data-drag={node.id} aria-label={`Drag ${number} to reorder`} title="Drag to reorder">⠿</button>
+      {#if draggable}<button class="drag-handle" data-drag={node.id} aria-label={`Drag ${number} to reorder`} title="Drag to reorder">⠿</button>{/if}
       <input type="checkbox" class="node-select" checked={selected} onchange={(e) => onselect((e.currentTarget as HTMLInputElement).checked)} aria-label={`Select step ${number}`} />
     {/if}
     <span class="num">{number}</span>
@@ -173,7 +150,9 @@
     {#each editingHere as p (p.key)}
       <span class="peer-dot" style={`--peer:${p.color}`} title={`${p.name} is editing this`} role="img" aria-label={`${p.name} is editing this`}>{p.name.slice(0, 1)}</span>
     {/each}
-    <button class="button icon" aria-expanded={expanded} aria-label={expanded ? `Collapse ${number}` : `Expand ${number}`} onclick={ontoggle}>{expanded ? '▾' : '▸'}</button>
+    {#if collapsible}
+      <button class="button icon" aria-expanded={expanded} aria-label={expanded ? `Collapse ${number}` : `Expand ${number}`} onclick={ontoggle}>{expanded ? '▾' : '▸'}</button>
+    {/if}
     <Menu items={menu} label={`Actions for ${number}`} />
   </div>
 
@@ -223,20 +202,10 @@
       <div class="stack-tight">
         <span class="small muted">Verifications</span>
         {#if verifications.length}
-          <ul
-            class="vrows"
-            class:dragging={vdrag !== null}
-            bind:this={vlist}
-            onpointerdown={onVDown}
-            onpointermove={onVMove}
-            onpointerup={onVUp}
-            onpointercancel={onVUp}
-          >
+          <ul class="vrows" bind:this={vlist} onpointerdown={onVDown}>
             {#each verifications as v, i (v.id)}
-              {#if vdrop?.index === i && vdrag && vdrag.id !== v.id}<li class="vdrop" aria-hidden="true"></li>{/if}
               <VerificationRow {doc} nodeId={node.id} {v} {editable} first={i === 0} last={i === verifications.length - 1} {number} index={i} />
             {/each}
-            {#if vdrop?.index === verifications.length && vdrag}<li class="vdrop" aria-hidden="true"></li>{/if}
           </ul>
         {:else}
           <p class="muted small">None. This step is completed with a single Complete.</p>

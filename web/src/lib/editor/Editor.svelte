@@ -5,8 +5,10 @@
   import Dialog from '../components/Dialog.svelte';
   import type { MenuItem } from '../components/Menu.svelte';
   import RevisionView from '../components/RevisionView.svelte';
+  import { router } from '../router.svelte';
   import { formatTime } from '../time';
   import { confirmAction, feedback, toast } from '../ui/feedback.svelte';
+  import { media } from '../ui/media.svelte';
   import { copyNodes, nodesFromHtml, readClipboardNodes } from './clipboard';
   import type { DraftConnection, DraftState } from './connection';
   import type { NodeDef, RevisionContent } from './content';
@@ -27,6 +29,7 @@
   } from './doc';
   import NodeCard from './NodeCard.svelte';
   import { revisionApi, type Snapshot } from './revisions';
+  import { startSort } from './sortable';
   import { createUndoManager, provideUndo, useUndoable } from './undo';
 
   let { conn, procedureId, revisionId }: { conn: DraftConnection; procedureId: string; revisionId: string } = $props();
@@ -92,10 +95,36 @@
   export const collapseAll = () => setCollapsed(new Set(steps.flatMap((s) => [s.id, ...s.children.map((c) => c.id)])));
   export const expandAll = () => setCollapsed(new Set());
 
+  // ---- Wide screens: the step list on the left, the chosen step on the right (like a run) ----
+
+  const flat = $derived(
+    steps.flatMap((s, si) => [
+      { node: s, number: `${si + 1}`, parent: null as OutlineNode | null },
+      ...s.children.map((c, ci) => ({ node: c, number: `${si + 1}.${ci + 1}`, parent: s as OutlineNode | null })),
+    ]),
+  );
+  // The chosen step is in the address (?n=), so a reload or a shared link opens it.
+  const currentId = $derived.by(() => {
+    const n = router.param('n');
+    return n && flat.some((f) => f.node.id === n) ? n : (flat[0]?.node.id ?? null);
+  });
+  const currentIndex = $derived(flat.findIndex((f) => f.node.id === currentId));
+  const current = $derived(currentIndex >= 0 ? flat[currentIndex] : undefined);
+
+  function show(id: string | undefined) {
+    if (id) router.go(`${router.path}?n=${encodeURIComponent(id)}`, { replace: true });
+  }
+
+  const titleOf = (n: OutlineNode) => {
+    void version;
+    return (n.map.get('title') as Y.Text | undefined)?.toString().trim() ?? '';
+  };
+
   /** Add a step or substep and put the cursor in its title. */
   async function addAndFocus(parent: string | null, index?: number) {
     const id = addNode(conn.doc, parent, index);
     if (parent && collapsed.has(parent)) toggle(parent);
+    if (media.wide) show(id);
     await tick();
     const field = document.querySelector<HTMLElement>(`[data-node-id="${id}"] .node-head :is(input:not([type=checkbox]), textarea)`);
     field?.scrollIntoView({ block: 'center', behavior: 'smooth' });
@@ -223,64 +252,69 @@
 
   // ---- Drag and drop (EDIT-03): pointer events, so touch and mouse behave the same -----------
 
-  let drag = $state<{ id: string; isStep: boolean; pointer: number } | null>(null);
-  let drop = $state<{ id: string; after: boolean } | null>(null);
   let list: HTMLElement | undefined = $state();
+  let navEl: HTMLElement | undefined = $state();
+  let navList: HTMLElement | undefined = $state();
+
+  function drag(e: PointerEvent, handle: HTMLElement, container: HTMLElement, id: string, scroller: HTMLElement | null, at?: number) {
+    startSort({ event: e, handle, container, group: 'nodes', id, scroller, at, ondrop: (t) => report(moveNode(conn.doc, id, t.parent, t.index)) });
+  }
 
   function onPointerDown(e: PointerEvent) {
     const handle = (e.target as HTMLElement).closest<HTMLElement>('[data-drag]');
-    if (!handle || !editable) return;
-    const id = handle.dataset.drag!;
+    if (!handle || !editable || !list || e.button !== 0) return;
     e.preventDefault();
-    handle.setPointerCapture(e.pointerId);
-    drag = { id, isStep: steps.some((s) => s.id === id), pointer: e.pointerId };
+    drag(e, handle, list, handle.dataset.drag!, null);
   }
 
-  function onPointerMove(e: PointerEvent) {
-    if (!drag || e.pointerId !== drag.pointer) return;
-    const cards = Array.from(list?.querySelectorAll<HTMLElement>('[data-node-id]') ?? []).filter((c) => {
-      const depth = c.dataset.depth;
-      return c.dataset.nodeId !== drag!.id && (drag!.isStep ? depth === '0' : true);
-    });
-    let best: { id: string; after: boolean } | null = null;
-    for (const c of cards) {
-      const r = c.getBoundingClientRect();
-      if (e.clientY >= r.top && e.clientY <= r.bottom) {
-        best = { id: c.dataset.nodeId!, after: e.clientY > r.top + r.height / 2 };
-        break;
-      }
+  // In the step list a mouse can drag a row from anywhere on it, once it has moved a few pixels
+  // (so a click still just opens the step); touch uses the grip, so the list still scrolls.
+  let pending: { e: PointerEvent; row: HTMLElement } | null = null;
+  let draggedAt = 0;
+
+  function onNavDown(e: PointerEvent) {
+    if (!editable || !navList || e.button !== 0) return;
+    const target = e.target as HTMLElement;
+    if (target.closest('input')) return;
+    const row = target.closest<HTMLElement>('[data-row]');
+    if (!row) return;
+    if (target.closest('[data-drag]')) {
+      e.preventDefault();
+      draggedAt = Infinity;
+      drag(e, row, navList, row.dataset.row!, navEl ?? null);
+    } else if (e.pointerType === 'mouse') {
+      pending = { e, row };
     }
-    if (best) drop = best;
-    // Scroll while dragging near the edges.
-    if (e.clientY < 80) scrollBy(0, -12);
-    else if (e.clientY > innerHeight - 80) scrollBy(0, 12);
   }
 
-  function onPointerUp(e: PointerEvent) {
-    if (!drag || e.pointerId !== drag.pointer) return;
-    const d = drag;
-    const target = drop;
-    drag = null;
-    drop = null;
-    if (!target) return;
-    const stepIndex = steps.findIndex((s) => s.id === target.id);
-    if (d.isStep) {
-      if (stepIndex >= 0) report(moveNode(conn.doc, d.id, null, stepIndex + (target.after ? 1 : 0) - (steps.findIndex((s) => s.id === d.id) < stepIndex ? 1 : 0)));
-      return;
-    }
-    if (stepIndex >= 0) {
-      // A substep dropped on a step joins it as its first substep.
-      report(moveNode(conn.doc, d.id, target.id, 0));
-      return;
-    }
-    for (const s of steps) {
-      const ci = s.children.findIndex((c) => c.id === target.id);
-      if (ci < 0) continue;
-      const own = s.children.findIndex((c) => c.id === d.id);
-      const index = ci + (target.after ? 1 : 0) - (own >= 0 && own < ci ? 1 : 0);
-      report(moveNode(conn.doc, d.id, s.id, index));
-      return;
-    }
+  function onNavMove(e: PointerEvent) {
+    if (!pending || e.pointerId !== pending.e.pointerId || Math.abs(e.clientY - pending.e.clientY) < 5) return;
+    const { e: down, row } = pending;
+    pending = null;
+    draggedAt = Infinity;
+    drag(down, row, navList!, row.dataset.row!, navEl ?? null, e.clientY);
+  }
+
+  function onNavUp() {
+    pending = null;
+    if (draggedAt === Infinity) draggedAt = performance.now();
+  }
+
+  function openRow(id: string) {
+    // The click that ends a drag isn't a click on the row.
+    if (performance.now() - draggedAt < 400) return;
+    show(id);
+  }
+
+  async function onNavKey(e: KeyboardEvent) {
+    if (!(e.target as HTMLElement).closest('.edit-link')) return;
+    const step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
+    const next = flat[currentIndex + step];
+    if (!step || !next) return;
+    e.preventDefault();
+    show(next.node.id);
+    await tick();
+    navList?.querySelector<HTMLElement>(`[data-row="${next.node.id}"] .edit-link`)?.focus();
   }
 
   // ---- Paste (EDIT-19/20) -------------------------------------------------------------------
@@ -460,63 +494,179 @@
   </div>
 {/if}
 
-<div class="outline" class:selecting={selected.size > 0} class:dragging={drag !== null} bind:this={list} onpointerdown={onPointerDown} onpointermove={onPointerMove} onpointerup={onPointerUp} onpointercancel={onPointerUp} role="list">
-  {#if status.synced && steps.length === 0}
-    <p class="card empty muted">No steps yet. {editable ? 'Add the first step below.' : ''}</p>
+{#snippet tools()}
+  {#if editable}
+    <div class="row wrap editor-tools">
+      {#if !media.wide}<button class="button primary" onclick={() => addAndFocus(null)}>+ Add step</button>{/if}
+      <button class="button" onclick={() => paste((media.wide ? currentId : null) ?? steps.at(-1)?.id ?? null)}>Paste steps</button>
+      <span class="grow"></span>
+      <button class="button" disabled={!canUndo} onclick={() => undoManager?.undo()} title="Undo (Ctrl+Z)" aria-label="Undo">↶ <span class="hide-narrow">Undo</span></button>
+      <button class="button" disabled={!canRedo} onclick={() => undoManager?.redo()} title="Redo (Ctrl+Shift+Z)" aria-label="Redo">↷ <span class="hide-narrow">Redo</span></button>
+    </div>
   {/if}
-  {#each steps as step, si (step.id)}
-    <div role="listitem" class="step-group" class:drop-before={drop?.id === step.id && !drop.after} class:drop-after={drop?.id === step.id && drop.after}>
-      <NodeCard
-        doc={conn.doc}
-        node={step}
-        number={`${si + 1}`}
-        depth={0}
-        {editable}
-        {version}
-        peers={status.peers}
-        {procedureId}
-        selected={selected.has(step.id)}
-        expanded={!collapsed.has(step.id)}
-        ontoggle={() => toggle(step.id)}
-        menu={menuFor(step, null, si, steps.length)}
-        onselect={(on) => select(step.id, on)}
-        onpresence={(n) => conn.setPresence(n)}
-      />
-      {#each step.children as child, ci (child.id)}
-        <div class:drop-before={drop?.id === child.id && !drop.after} class:drop-after={drop?.id === child.id && drop.after}>
+{/snippet}
+
+{#snippet navRow(n: OutlineNode, number: string, parent: string, kind: 'step' | 'sub')}
+  {@const title = titleOf(n)}
+  <li
+    class="edit-row"
+    class:substep={kind === 'sub'}
+    class:current={n.id === currentId}
+    class:is-selected={selected.has(n.id)}
+    data-row={n.id}
+    data-sort-group="nodes"
+    data-sort-kind={kind}
+    data-sort-id={n.id}
+    data-sort-parent={parent}
+  >
+    {#if editable}<span class="row-grip" data-drag={n.id} title="Drag to reorder" aria-hidden="true">⠿</span>{/if}
+    {#if selected.size > 0}
+      <input type="checkbox" class="row-check" checked={selected.has(n.id)} onchange={(e) => select(n.id, (e.currentTarget as HTMLInputElement).checked)} aria-label={`Select ${number}`} />
+    {/if}
+    <button class="edit-link" onclick={() => openRow(n.id)} aria-current={n.id === currentId ? 'step' : undefined}>
+      <span class="num">{number}</span>
+      <span class="grow edit-link-title" class:muted={!title}>{title || 'Untitled'}</span>
+      {#each status.peers.filter((p) => p.node === n.id) as p (p.key)}
+        <span class="peer-dot" style={`--peer:${p.color}`} title={`${p.name} is editing this`} role="img" aria-label={`${p.name} is editing this`}>{p.name.slice(0, 1)}</span>
+      {/each}
+    </button>
+  </li>
+{/snippet}
+
+{#if media.wide}
+  {@render tools()}
+  <div class="run-layout edit-layout">
+    <nav class="step-nav card edit-nav" aria-label="Steps" bind:this={navEl}>
+      <!-- Delegated from the row buttons inside (drag, arrow keys); the rows are the controls. -->
+      <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+      <ol class="step-nav-list" bind:this={navList} onpointerdown={onNavDown} onpointermove={onNavMove} onpointerup={onNavUp} onpointercancel={onNavUp} onkeydown={onNavKey}>
+        {#each steps as step, si (step.id)}
+          {@render navRow(step, `${si + 1}`, step.id, 'step')}
+          {#each step.children as c, ci (c.id)}
+            {@render navRow(c, `${si + 1}.${ci + 1}`, step.id, 'sub')}
+          {/each}
+        {/each}
+      </ol>
+      {#if status.synced && steps.length === 0}<p class="muted small edit-nav-empty">No steps yet.</p>{/if}
+      {#if editable}<button class="button add-step-nav" onclick={() => addAndFocus(null)}>+ Add step</button>{/if}
+    </nav>
+
+    <div class="node-column stack">
+      {#if current}
+        {@const cur = current}
+        {#if cur.parent}
+          {@const parent = cur.parent}
+          <button class="link small edit-up" onclick={() => show(parent.id)}>← Step {cur.number.split('.')[0]} · {titleOf(parent) || 'Untitled'}</button>
+        {/if}
+        {#key cur.node.id}
           <NodeCard
             doc={conn.doc}
-            node={child}
-            number={`${si + 1}.${ci + 1}`}
-            depth={1}
+            node={cur.node}
+            number={cur.number}
+            depth={cur.parent ? 1 : 0}
             {editable}
             {version}
             peers={status.peers}
             {procedureId}
-            selected={selected.has(child.id)}
-            expanded={!collapsed.has(child.id)}
-            ontoggle={() => toggle(child.id)}
-            menu={menuFor(child, step, ci, step.children.length)}
-            onselect={(on) => select(child.id, on)}
+            selected={selected.has(cur.node.id)}
+            expanded
+            draggable={false}
+            collapsible={false}
+            ontoggle={() => {}}
+            menu={menuFor(
+              cur.node,
+              cur.parent,
+              cur.parent ? cur.parent.children.findIndex((c) => c.id === cur.node.id) : steps.findIndex((s) => s.id === cur.node.id),
+              cur.parent ? cur.parent.children.length : steps.length,
+            )}
+            onselect={(on) => select(cur.node.id, on)}
+            onpresence={(n) => conn.setPresence(n)}
+          />
+        {/key}
+        {#if !cur.parent && (cur.node.children.length || editable)}
+          <section class="card stack-tight edit-subs" aria-label={`Substeps of ${cur.number}`}>
+            <span class="small muted">Substeps</span>
+            {#each cur.node.children as c, ci (c.id)}
+              <button class="step-link" onclick={() => show(c.id)}>
+                <span class="num">{cur.number}.{ci + 1}</span>
+                <span class="grow" class:muted={!titleOf(c)}>{titleOf(c) || 'Untitled'}</span>
+                <span aria-hidden="true" class="muted">›</span>
+              </button>
+            {:else}
+              <p class="muted small">None. Add substeps to split this step into smaller parts.</p>
+            {/each}
+            {#if editable}<button class="button add-substep" onclick={() => addAndFocus(cur.node.id)}>+ Substep in {cur.number}</button>{/if}
+          </section>
+        {/if}
+        <div class="row edit-pager">
+          <button class="button" disabled={currentIndex <= 0} onclick={() => show(flat[currentIndex - 1]?.node.id)}>← Previous</button>
+          <span class="grow"></span>
+          <button class="button" disabled={currentIndex >= flat.length - 1} onclick={() => show(flat[currentIndex + 1]?.node.id)}>Next →</button>
+        </div>
+      {:else if status.synced}
+        <p class="card empty muted">No steps yet. {editable ? 'Use + Add step to write the first one.' : ''}</p>
+      {/if}
+    </div>
+  </div>
+{:else}
+  <div class="outline" class:selecting={selected.size > 0} bind:this={list} onpointerdown={onPointerDown} role="list">
+    {#if status.synced && steps.length === 0}
+      <p class="card empty muted">No steps yet. {editable ? 'Add the first step below.' : ''}</p>
+    {/if}
+    {#each steps as step, si (step.id)}
+      <div role="listitem" class="step-group">
+        <div data-sort-group="nodes" data-sort-kind="step" data-sort-id={step.id} data-sort-parent={step.id}>
+          <NodeCard
+            doc={conn.doc}
+            node={step}
+            number={`${si + 1}`}
+            depth={0}
+            {editable}
+            {version}
+            peers={status.peers}
+            {procedureId}
+            selected={selected.has(step.id)}
+            expanded={!collapsed.has(step.id)}
+            ontoggle={() => toggle(step.id)}
+            menu={menuFor(step, null, si, steps.length)}
+            onselect={(on) => select(step.id, on)}
             onpresence={(n) => conn.setPresence(n)}
           />
         </div>
-      {/each}
-      {#if editable}
-        <button class="button add-substep" onclick={() => addAndFocus(step.id)}>+ Substep in {si + 1}</button>
-      {/if}
-    </div>
-  {/each}
-</div>
-
-{#if editable}
-  <div class="row wrap editor-tools">
-    <button class="button primary" onclick={() => addAndFocus(null)}>+ Add step</button>
-    <button class="button" onclick={() => paste(steps.at(-1)?.id ?? null)}>Paste steps</button>
-    <span class="grow"></span>
-    <button class="button" disabled={!canUndo} onclick={() => undoManager?.undo()} title="Undo (Ctrl+Z)" aria-label="Undo">↶ <span class="hide-narrow">Undo</span></button>
-    <button class="button" disabled={!canRedo} onclick={() => undoManager?.redo()} title="Redo (Ctrl+Shift+Z)" aria-label="Redo">↷ <span class="hide-narrow">Redo</span></button>
+        {#each step.children as child, ci (child.id)}
+          <div data-sort-group="nodes" data-sort-kind="sub" data-sort-id={child.id} data-sort-parent={step.id}>
+            <NodeCard
+              doc={conn.doc}
+              node={child}
+              number={`${si + 1}.${ci + 1}`}
+              depth={1}
+              {editable}
+              {version}
+              peers={status.peers}
+              {procedureId}
+              selected={selected.has(child.id)}
+              expanded={!collapsed.has(child.id)}
+              ontoggle={() => toggle(child.id)}
+              menu={menuFor(child, step, ci, step.children.length)}
+              onselect={(on) => select(child.id, on)}
+              onpresence={(n) => conn.setPresence(n)}
+            />
+          </div>
+        {/each}
+        {#if editable}
+          <button
+            class="button add-substep"
+            data-sort-group="nodes"
+            data-sort-kind="tail"
+            data-sort-id={`${step.id}:tail`}
+            data-sort-parent={step.id}
+            onclick={() => addAndFocus(step.id)}>+ Substep in {si + 1}</button
+          >
+        {/if}
+      </div>
+    {/each}
   </div>
+  {@render tools()}
 {/if}
 
 <Dialog bind:open={pasteOpen} title="Paste steps">

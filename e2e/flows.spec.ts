@@ -41,7 +41,7 @@ test('ui_01 write, lock and run a procedure', async ({ page }) => {
 
   await page.getByRole('button', { name: '+ Add step' }).click();
   await page.keyboard.type('Record pressure');
-  await page.getByLabel('Add a verification').nth(1).selectOption({ label: 'Number' });
+  await page.getByLabel('Add a verification').last().selectOption({ label: 'Number' });
   await page.keyboard.type('Pressure');
   await expect(page.getByText('All changes saved')).toBeVisible();
 

@@ -15,6 +15,7 @@
   import { exportRevision } from '../lib/exchange';
   import { DraftConnection, draftSocketUrl, type DraftState } from '../lib/editor/connection';
   import Editor from '../lib/editor/Editor.svelte';
+  import { media } from '../lib/ui/media.svelte';
   import { revisionApi, type RevisionDetail } from '../lib/editor/revisions';
   import { runsApi, type RunSummary } from '../lib/run/api';
   import { navigate, router } from '../lib/router.svelte';
@@ -137,8 +138,9 @@
     if (!rev) return [];
     return [
       { label: 'Version history', hidden: !isDraft, onselect: () => editor?.openHistory() },
-      { label: 'Collapse all steps', hidden: !isDraft, onselect: () => editor?.collapseAll() },
-      { label: 'Expand all steps', hidden: !isDraft, onselect: () => editor?.expandAll() },
+      // Only the phone layout shows every step at once; wide screens show one at a time.
+      { label: 'Collapse all steps', hidden: !isDraft || media.wide, onselect: () => editor?.collapseAll() },
+      { label: 'Expand all steps', hidden: !isDraft || media.wide, onselect: () => editor?.expandAll() },
       { label: 'Import steps from another procedure', hidden: !isDraft || !canEdit, onselect: () => editor?.openImport() },
       { label: 'Paste steps', hidden: !isDraft || !canEdit, onselect: () => editor?.paste() },
       { label: 'Copy all steps', hidden: isDraft, onselect: () => feedback.attempt(() => copyNodes(rev!.content.steps)).then(() => toast('Copied all steps')) },
