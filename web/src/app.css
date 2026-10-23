@@ -2222,7 +2222,7 @@ details.card > summary {
   flex: none;
 }
 
-/* Wide screens: the step list and the step in one frame, the editor's toolbar on top. */
+/* Wide screens: the step list and the step in one frame, Undo/Redo in its bottom-right corner. */
 .workspace {
   display: flex;
   flex-direction: column;
@@ -2236,6 +2236,7 @@ details.card > summary {
 .workspace-bar {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 6px;
 }
 

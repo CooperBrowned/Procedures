@@ -743,18 +743,13 @@
 {/snippet}
 
 {#if media.wide}
-  <!-- One frame around the step list and the step, with the editor's toolbar on top, so Undo and
-       Redo plainly cover both (as in a document editor). -->
+  <!-- One frame around the step list and the step, with Undo and Redo in its bottom-right corner,
+       so they plainly cover both. -->
   <div class="workspace">
-  {#if editable}
-    <div class="workspace-bar" role="toolbar" aria-label="Editing">
-      {@render undoRedo()}
-    </div>
-  {/if}
   <div class="run-layout edit-layout">
-    <!-- Its height stops at the window's bottom (less the frame's and page's bottom margins), so
-         it scrolls on its own. -->
-    <nav class="step-nav card edit-nav" aria-label="Steps" bind:this={navEl} use:fitToViewport={() => 44}>
+    <!-- Its height stops at the window's bottom, less the frame's toolbar and the frame's and page's
+         bottom margins, so it scrolls on its own. -->
+    <nav class="step-nav card edit-nav" aria-label="Steps" bind:this={navEl} use:fitToViewport={() => (editable ? 90 : 44)}>
       <!-- Delegated from the row buttons inside (drag, arrow keys); the rows are the controls. -->
       <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
       <ol class="step-nav-list" bind:this={navList} onpointerdown={onNavDown} onpointermove={onNavMove} onpointerup={onNavUp} onpointercancel={onNavUp} onkeydown={onNavKey}>
@@ -803,6 +798,11 @@
       {/if}
     </div>
   </div>
+  {#if editable}
+    <div class="workspace-bar" role="toolbar" aria-label="Editing">
+      {@render undoRedo()}
+    </div>
+  {/if}
   </div>
 {:else}
   <div class="outline" class:selecting={selected.size > 0} bind:this={list} onpointerdown={onPointerDown} role="list">
