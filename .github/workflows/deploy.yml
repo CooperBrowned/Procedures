@@ -1,6 +1,6 @@
 # Deploy to Cloudflare Workers (PLAT-01/02). Run by hand from the Actions tab.
-# Nothing account-specific is in the repo: ids, hostnames and tokens come from the
-# `production` environment's secrets and variables (see docs/deploy.md).
+# Nothing account-specific is in the repo: ids, hostnames and tokens come from the repository's
+# Actions secrets and variables (see docs/deploy.md).
 name: Deploy
 
 on:
@@ -14,7 +14,6 @@ concurrency: deploy
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    environment: production
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -46,7 +45,9 @@ jobs:
           D1_DATABASE_ID: ${{ secrets.D1_DATABASE_ID }}
           APP_HOST: ${{ vars.APP_HOST }}
         run: |
-          test -n "$D1_DATABASE_ID" && test -n "$APP_HOST"
+          if [ -z "$D1_DATABASE_ID" ] || [ -z "$APP_HOST" ]; then
+            echo "Set the D1_DATABASE_ID secret and the APP_HOST variable first (docs/deploy.md)."; exit 1
+          fi
           sed -i "s/00000000-0000-0000-0000-000000000000/$D1_DATABASE_ID/" wrangler.toml
           printf '\n[[routes]]\npattern = "%s"\ncustom_domain = true\n' "$APP_HOST" >> wrangler.toml
 
