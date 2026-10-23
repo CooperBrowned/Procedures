@@ -561,10 +561,13 @@ impl DurableObject for RunRoom {
                 let role = self.current_role(&ws, &mut session).await?;
                 match self.submit(events, &session.user_id, role, session.connect_wall_ms, false).await {
                     Ok((results, changed)) => {
-                        ws.send_with_str(serde_json::json!({ "type": "ack", "results": results }).to_string())?;
+                        // New state first, then the ack: on the ack the client drops its
+                        // optimistic copy, so the state it falls back to must already include
+                        // these events (otherwise the step flickers back to "to do").
                         if changed {
                             self.broadcast(&self.payload_json()?);
                         }
+                        ws.send_with_str(serde_json::json!({ "type": "ack", "results": results }).to_string())?;
                     }
                     Err(e) => ws.send_with_str(serde_json::json!({ "type": "error", "message": e.to_string() }).to_string())?,
                 }

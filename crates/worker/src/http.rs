@@ -128,9 +128,12 @@ pub fn cookie_name(env: &Env, base: &str) -> Result<String, ApiError> {
     Ok(if app_origin(env)?.starts_with("https://") { format!("__Host-{base}") } else { base.to_string() })
 }
 
-/// AUTH-06: HttpOnly, Secure, SameSite=Lax.
+/// AUTH-06: HttpOnly, Secure, SameSite=Lax. Over HTTPS cookies are always `__Host-` and `Secure`.
+/// The plain-HTTP name is only for local development, where `Secure` is left off: Safari/WebKit
+/// drops Secure cookies set by `http://localhost` (Chrome and Firefox allow them).
 pub fn set_cookie(name: &str, value: &str, max_age_s: u64) -> String {
-    format!("{name}={value}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age={max_age_s}")
+    let secure = if name.starts_with("__Host-") { " Secure;" } else { "" };
+    format!("{name}={value}; Path=/; HttpOnly;{secure} SameSite=Lax; Max-Age={max_age_s}")
 }
 
 pub fn clear_cookie(name: &str) -> String {
@@ -139,4 +142,22 @@ pub fn clear_cookie(name: &str) -> String {
 
 pub fn client_ip(req: &Request) -> String {
     req.headers().get("CF-Connecting-IP").ok().flatten().unwrap_or_else(|| "unknown".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{clear_cookie, set_cookie};
+
+    #[test]
+    fn auth_06_https_cookies_are_host_prefixed_and_secure() {
+        let c = set_cookie("__Host-session", "abc", 60);
+        assert_eq!(c, "__Host-session=abc; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=60");
+        assert!(clear_cookie("__Host-session").contains("Secure;"));
+    }
+
+    #[test]
+    fn auth_06_local_http_cookies_skip_secure_for_safari() {
+        let c = set_cookie("session", "abc", 60);
+        assert_eq!(c, "session=abc; Path=/; HttpOnly; SameSite=Lax; Max-Age=60");
+    }
 }

@@ -2,15 +2,18 @@ import { describe, expect, it } from 'vitest';
 import { BASE, Client, email } from './client';
 
 describe('sessions and profile', () => {
-  it('AUTH-06 session cookie is HttpOnly, Secure, SameSite=Lax', async () => {
+  // Over HTTPS the cookie is `__Host-session` and Secure (unit-tested in crates/worker/src/http.rs).
+  // This suite runs on plain-HTTP localhost, where Secure is left off so Safari keeps the cookie.
+  it('AUTH-06 session cookie is HttpOnly, SameSite=Lax, 30 days', async () => {
     const res = await fetch(`${BASE}/auth/test-login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Origin: BASE },
       body: JSON.stringify({ email: email('example.test') }),
     });
     const cookie = res.headers.get('set-cookie') ?? '';
+    expect(cookie).toMatch(/^session=/);
     expect(cookie).toMatch(/HttpOnly/);
-    expect(cookie).toMatch(/Secure/);
+    expect(cookie).not.toMatch(/Secure/);
     expect(cookie).toMatch(/SameSite=Lax/);
     expect(cookie).toMatch(/Max-Age=2592000/); // 30 days
   });
