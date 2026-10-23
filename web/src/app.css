@@ -1779,6 +1779,11 @@ details.card > summary {
   margin: 0;
 }
 
+/* `hidden` wins over layout classes like .stack (the editor stays mounted under a preview). */
+[hidden] {
+  display: none !important;
+}
+
 /* ---- Draft editor -------------------------------------------------------------------------- */
 
 .outline {
@@ -2186,6 +2191,10 @@ details.card > summary {
 /* ---- Draft editor on wide screens: the step list beside the chosen step, as in a run ---- */
 
 @media (min-width: 900px) {
+  .edit-layout {
+    grid-template-columns: 300px 1fr;
+  }
+
   .step-nav.edit-nav {
     display: flex;
     flex-direction: column;
@@ -2331,23 +2340,81 @@ button.row-caret:hover {
   box-shadow: 0 -8px 12px -6px var(--surface);
 }
 
-.edit-up {
-  align-self: flex-start;
+/* The editor's own wrapper adds no box: its parts sit in the page's .stack directly. */
+.editor-root {
+  display: contents;
 }
 
-.edit-subs {
-  padding: 14px 16px;
+/* Phones: an opened step scrolls to just under the top bar. */
+.outline .node-card {
+  scroll-margin-top: calc(var(--topbar-h) + 12px);
 }
 
-.edit-subs > .small.muted:first-child {
-  font-size: var(--fs-xs);
+/* The step actions over the step list (wide screens). */
+.nav-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 2px 2px 8px;
+  border-bottom: 1px solid var(--separator, var(--border));
+  margin-bottom: 4px;
+}
+
+.nav-tools-row {
+  display: flex;
+  gap: 4px;
+}
+
+.tool {
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 34px;
+  padding: 0 6px;
+  border: none;
+  border-radius: 9px;
+  background: var(--surface-2);
+  color: var(--text);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.tool:hover:not(:disabled) {
+  background: var(--accent-bg);
+}
+
+.tool:disabled {
+  color: var(--faint);
+  cursor: default;
+}
+
+.tool-danger:not(:disabled) {
+  color: var(--danger);
+}
+
+.nav-tools .menu-trigger {
+  min-height: 34px;
+  width: 40px;
+  flex: none;
+}
+
+.nav-applies {
+  margin: 2px 4px 0;
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  min-width: 0;
+}
+
+.nav-applies-what {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-
-.edit-subs .add-substep {
-  margin-left: 0;
 }
 
 .selection-bar {
@@ -2587,6 +2654,145 @@ button.row-caret:hover {
 .node-panel h2 {
   font-size: 1.375rem;
   line-height: 1.25;
+}
+
+.history-btn {
+  color: var(--muted);
+  width: 36px;
+  min-height: 36px;
+}
+
+/* The run's step list: substeps tucked under a chevron, as in the editor. */
+.run-nav-row {
+  display: flex;
+  align-items: center;
+}
+
+.run-nav-row.substep {
+  padding-left: 40px;
+}
+
+.run-nav-row .step-link.substep,
+.run-nav-row.substep .step-link {
+  padding-left: 10px;
+}
+
+.step-link.holds-current {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+/* Additional comments: one tappable line until opened. */
+.comments-toggle {
+  font: inherit;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.comments-toggle svg {
+  color: var(--muted);
+  transition: transform 0.15s ease;
+}
+
+.comments-toggle[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+
+.count-badge {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--accent-bg);
+  color: var(--accent);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  display: inline-grid;
+  place-items: center;
+}
+
+/* Phones: the run's header is three short lines, so a whole step fits on screen. */
+@media (max-width: 599px) {
+  .run-page {
+    gap: 10px;
+  }
+
+  .run-page .page-head {
+    gap: 0;
+    margin-bottom: 0;
+  }
+
+  .run-page .crumbs {
+    flex-wrap: nowrap;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+
+  .run-page .crumbs a {
+    min-height: 26px;
+  }
+
+  .run-page .page-main {
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .run-page .page-heading {
+    flex: 1 1 auto;
+    gap: 0;
+  }
+
+  .run-page .page-title-row {
+    flex-wrap: nowrap;
+    gap: 8px;
+  }
+
+  .run-page .page-title {
+    font-size: 1.25rem;
+    line-height: 1.3;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .run-page .page-status .tag {
+    white-space: nowrap;
+  }
+
+  .run-page .page-meta {
+    font-size: var(--fs-sm);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .run-page .page-actions {
+    flex-wrap: nowrap;
+  }
+
+  .run-page .hide-phone {
+    display: none;
+  }
+
+  .run-bar {
+    padding: 4px 6px 4px 12px;
+  }
+
+  .node-panel {
+    gap: 12px;
+  }
+
+  .node-panel h2 {
+    font-size: 1.2rem;
+  }
 }
 
 /* UI-02: one-handed use; the step's actions sit at the bottom of the screen. */

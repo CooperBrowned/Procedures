@@ -52,11 +52,22 @@ export const verificationTypeLabel: Record<VerificationType, string> = {
 };
 
 /** One-line description of a number verification's range, e.g. "1.0 – 2.5 Ω". */
-export function rangeText(kind: VerificationKind): string {
+/**
+ * What a number verification asks for, in words: "Min: 1 g · Target: 3.8 g · Max: 5 g", any of
+ * those that are set, or just "Units: g" when only the unit is. Empty when there's nothing to say.
+ */
+export function specText(kind: VerificationKind): string {
   if (kind.type !== 'number') return '';
   const unit = kind.unit ? ` ${kind.unit}` : '';
-  if (kind.min && kind.max) return `${kind.min} – ${kind.max}${unit}`;
-  if (kind.min) return `≥ ${kind.min}${unit}`;
-  if (kind.max) return `≤ ${kind.max}${unit}`;
-  return unit.trim();
+  const parts = (
+    [
+      ['Min', kind.min],
+      ['Target', kind.target],
+      ['Max', kind.max],
+    ] as const
+  )
+    .filter(([, v]) => v)
+    .map(([label, v]) => `${label}: ${v}${unit}`);
+  if (parts.length) return parts.join(' · ');
+  return kind.unit ? `Units: ${kind.unit}` : '';
 }

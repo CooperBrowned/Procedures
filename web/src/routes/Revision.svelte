@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import * as Y from 'yjs';
   import { isNoAccess, library, type ProcedureDetail } from '../lib/api';
   import Breadcrumb from '../lib/components/Breadcrumb.svelte';
@@ -14,14 +14,17 @@
   import { copyNodes } from '../lib/editor/clipboard';
   import { exportRevision } from '../lib/exchange';
   import { DraftConnection, draftSocketUrl, type DraftState } from '../lib/editor/connection';
+  import type { RevisionContent } from '../lib/editor/content';
+  import { toContent } from '../lib/editor/doc';
   import Editor from '../lib/editor/Editor.svelte';
-  import { media } from '../lib/ui/media.svelte';
+  import { uuidv7 } from '../lib/ids';
   import { revisionApi, type RevisionDetail } from '../lib/editor/revisions';
   import { runsApi, type RunSummary } from '../lib/run/api';
   import { navigate, router } from '../lib/router.svelte';
   import { session } from '../lib/session.svelte';
   import { formatTime } from '../lib/time';
   import { confirmAction, feedback, toast } from '../lib/ui/feedback.svelte';
+  import Run from './Run.svelte';
 
   // SHR-04: /p/{id}/rev/{letter}.
   let { id, letter }: { id: string; letter: string } = $props();
@@ -134,13 +137,48 @@
     if (await feedback.attempt(() => revisionApi.setInactive(rev!.id, next))) await load();
   }
 
+  // ---- Preview: the revision exactly as a run of it will look (see Run's `preview`) ----------
+  // It's in the address (?preview=1), so the browser's Back button returns to editing. The editor
+  // stays mounted underneath, so its undo history survives a look at the preview.
+
+  const previewing = $derived(router.param('preview') === '1');
+  let preview = $state<{ content: RevisionContent; key: string } | null>(null);
+  let pushedPreview = false;
+
+  const previewContent = (): RevisionContent => (isDraft && conn ? toContent(conn.doc) : rev!.content);
+
+  function openPreview() {
+    if (!rev) return;
+    preview = { content: previewContent(), key: uuidv7() };
+    const q = new URLSearchParams(router.search);
+    q.set('preview', '1');
+    pushedPreview = true;
+    router.go(`${router.path}?${q}`);
+  }
+
+  function exitPreview() {
+    if (pushedPreview) {
+      history.back();
+      return;
+    }
+    const q = new URLSearchParams(router.search);
+    q.delete('preview');
+    router.go(`${router.path}${q.size ? `?${q}` : ''}`, { replace: true });
+  }
+
+  const restartPreview = () => (preview = { content: previewContent(), key: uuidv7() });
+
+  $effect(() => {
+    if (!previewing) pushedPreview = false;
+    // Opened straight on a preview address (a reload): there's no snapshot to show, so edit instead.
+    else if (!preview && rev) untrack(exitPreview);
+  });
+
   const menu = $derived.by((): MenuItem[] => {
     if (!rev) return [];
     return [
+      { label: 'Preview as a run', hidden: isDraft, onselect: openPreview },
       { label: 'Version history', hidden: !isDraft, onselect: () => editor?.openHistory() },
-      // Only the phone layout shows every step at once; wide screens show one at a time.
-      { label: 'Collapse all steps', hidden: !isDraft || media.wide, onselect: () => editor?.collapseAll() },
-      { label: 'Expand all steps', hidden: !isDraft || media.wide, onselect: () => editor?.expandAll() },
       { label: 'Import steps from another procedure', hidden: !isDraft || !canEdit, onselect: () => editor?.openImport() },
       { label: 'Paste steps', hidden: !isDraft || !canEdit, onselect: () => editor?.paste() },
       { label: 'Copy all steps', hidden: isDraft, onselect: () => feedback.attempt(() => copyNodes(rev!.content.steps)).then(() => toast('Copied all steps')) },
@@ -160,7 +198,15 @@
     <a class="button" href={`/p/${id}`} onclick={navigate}>Go to the procedure</a>
   </section>
 {:else if proc && rev}
-  <section class="stack">
+  {#if previewing && preview}
+    {#key preview.key}
+      <Run
+        id={preview.key}
+        preview={{ content: preview.content, procedureId: proc.id, procedureTitle: proc.title, letter: rev.letter, onexit: exitPreview, onrestart: restartPreview }}
+      />
+    {/key}
+  {/if}
+  <section class="stack" hidden={previewing && !!preview}>
     <PageHeader title={proc.title}>
       {#snippet crumbs()}
         <Breadcrumb crumbs={proc!.breadcrumb} ownedByMe={proc!.owner_id === session.me?.id} trail={[{ href: `/p/${proc!.id}`, label: proc!.title }]} />
@@ -187,6 +233,7 @@
         {#if isDraft && canEdit}
           {#if rev!.inactive}<span class="muted small">Reactivate this draft to lock it</span>
           {:else if !connection.online}<span class="muted small">Reconnect to lock</span>{/if}
+          <button class="button" onclick={openPreview} title="See and try this draft exactly as a run of it will look. Nothing is saved.">Preview run</button>
           <button class="button primary" disabled={rev!.inactive || !connection.online} onclick={lock}>Lock Rev {rev!.letter}</button>
         {:else if !isDraft && canEdit && !rev!.inactive}
           <button class="button primary" onclick={() => (startRun = true)}>Start run</button>

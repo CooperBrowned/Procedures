@@ -21,6 +21,9 @@
   let uploading = $state(0);
   const isPhone = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
   let viewing = $state<{ src: string; alt: string } | null>(null);
+  // Closed until asked for: comments are extra, and the step's work should fill the screen. The
+  // choice carries from step to step while the run is open.
+  let open = $state(false);
   const fullTime = (ms: number) => new Date(ms).toLocaleString();
 
   /** Ctrl/⌘+Enter sends, like most chat and comment boxes. */
@@ -68,7 +71,18 @@
 </script>
 
 <section class="stack-tight comments" aria-labelledby={`comments-${nodeId}`}>
-  <h3 class="comments-head" id={`comments-${nodeId}`}>Comments <span class="tag tag-muted">optional</span></h3>
+  <h3 class="comments-head" id={`comments-${nodeId}`}>
+    <button class="comments-toggle" aria-expanded={open} aria-controls={`comments-body-${nodeId}`} onclick={() => (open = !open)}>
+      <svg class="chevron" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"
+        ><path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg
+      >
+      Additional Comments
+      {#if comments.length}<span class="count-badge" aria-label={`${comments.length} so far`}>{comments.length}</span>{/if}
+      <span class="tag tag-muted">optional</span>
+    </button>
+  </h3>
+  {#if open}
+  <div class="stack-tight" id={`comments-body-${nodeId}`}>
   {#each comments as c (c.id)}
     <article class="comment">
       <div class="row wrap small">
@@ -134,6 +148,8 @@
         <button class="button primary" disabled={busy || uploading > 0 || !text.trim()}>Comment</button>
       </div>
     </form>
+  {/if}
+  </div>
   {/if}
 </section>
 

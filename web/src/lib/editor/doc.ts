@@ -180,6 +180,39 @@ export function moveNode(doc: Y.Doc, id: string, parent: string | null, index: n
   return null;
 }
 
+/** EDIT-03 without dragging: one place up or down among its siblings. */
+export function nudgeNode(doc: Y.Doc, id: string, delta: -1 | 1): string | null {
+  const steps = outline(doc);
+  const parent = steps.some((s) => s.id === id) ? null : (steps.find((s) => s.children.some((c) => c.id === id))?.id ?? null);
+  const sibs = siblings(doc, parent);
+  const i = sibs.findIndex((s) => s.id === id);
+  if (i < 0 || i + delta < 0 || i + delta >= sibs.length) return null;
+  return moveNode(doc, id, parent, i + delta);
+}
+
+/**
+ * The node a change was made in, from a Yjs transaction's changed types: for undo and redo to
+ * show where they happened.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function nodeTouched(doc: Y.Doc, changed: Map<Y.AbstractType<Y.YEvent<any>>, Y.YEvent<any>[]>): string | null {
+  const nodes: unknown = nodesOf(doc);
+  for (const [type, events] of changed) {
+    if (type === nodes) {
+      // Steps added or removed together with their substeps: the step is where to look.
+      const keys = [...((events[0] as Y.YMapEvent<unknown> | undefined)?.keysChanged ?? [])];
+      const step = keys.find((k) => nodesOf(doc).get(k)?.get('parent') == null);
+      if (step ?? keys[0]) return step ?? keys[0]!;
+      continue;
+    }
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    for (let t: Y.AbstractType<any> | null = type; t?._item; t = t._item.parent as Y.AbstractType<any> | null) {
+      if (t._item.parent === nodes) return t._item.parentSub;
+    }
+  }
+  return null;
+}
+
 /** EDIT-03: make a step a substep of the step above it. Returns an error message if blocked. */
 export function demote(doc: Y.Doc, id: string): string | null {
   const steps = outline(doc);
@@ -266,9 +299,10 @@ export interface InsertTarget {
 
 /**
  * Insert copies of `nodes` (fresh ids) at `target`. EDIT-20: substeps pasted at step level become
- * steps; a step that has substeps can't be pasted at substep level. Returns an error or null.
+ * steps; a step that has substeps can't be pasted at substep level. Returns an error or null; the
+ * copies' ids go in `created`, in order.
  */
-export function insertNodes(doc: Y.Doc, nodes: NodeDef[], target: InsertTarget): string | null {
+export function insertNodes(doc: Y.Doc, nodes: NodeDef[], target: InsertTarget, created: string[] = []): string | null {
   if (target.parent !== null && nodes.some((n) => n.children.length > 0)) {
     return 'Steps that have substeps can’t be pasted as substeps. Paste them at step level instead.';
   }
@@ -279,6 +313,7 @@ export function insertNodes(doc: Y.Doc, nodes: NodeDef[], target: InsertTarget):
     const keys = keysBetween(before, after, nodes.length);
     nodes.forEach((n, i) => {
       const id = uuidv7();
+      created.push(id);
       nodesOf(doc).set(id, nodeMap(target.parent, keys[i]!, n, true));
       const childKeys = keysBetween(null, null, n.children.length);
       n.children.forEach((c, j) => nodesOf(doc).set(uuidv7(), nodeMap(id, childKeys[j]!, c, true)));

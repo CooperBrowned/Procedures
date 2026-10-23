@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, tick } from 'svelte';
+  import { onDestroy, tick, untrack } from 'svelte';
   import { library, type ProcedureDetail } from '../lib/api';
   import Breadcrumb from '../lib/components/Breadcrumb.svelte';
   import Dialog from '../lib/components/Dialog.svelte';
@@ -16,7 +16,7 @@
   import { deviceTimezone } from '../lib/ids';
   import { flatNodes, runsApi, type Issue, type Remaining } from '../lib/run/api';
   import CommentThread from '../lib/run/CommentThread.svelte';
-  import { RunConnection } from '../lib/run/connection.svelte';
+  import { RunConnection, type PreviewSetup } from '../lib/run/connection.svelte';
   import { runExtraName, runSerial } from '../lib/run/title';
   import HistoryDialog from '../lib/run/HistoryDialog.svelte';
   import VerificationInput from '../lib/run/VerificationInput.svelte';
@@ -26,10 +26,20 @@
   import { formatTime } from '../lib/time';
   import { confirmAction, feedback, toast } from '../lib/ui/feedback.svelte';
 
-  let { id }: { id: string } = $props();
+  let {
+    id,
+    preview,
+  }: {
+    id: string;
+    /**
+     * Show a draft exactly as a run of it will look, from the draft editor. Everything works as in
+     * a real run (the same rules, in the browser), but nothing is saved or sent.
+     */
+    preview?: PreviewSetup & { onexit: () => void; onrestart: () => void };
+  } = $props();
 
   // svelte-ignore state_referenced_locally
-  const conn = new RunConnection(id);
+  const conn = new RunConnection(id, preview);
   onDestroy(() => conn.destroy());
 
   const run = $derived(conn.run);
@@ -70,9 +80,37 @@
 
   let announce = $state('');
 
+  // ---- The step list beside the work (wide screens) -----------------------------------------
+  // A step's substeps show only while that step or one of them is being worked on; others can be
+  // opened by hand until you move on.
+
+  const currentTop = $derived(current ? (current.parent?.id ?? current.node.id) : null);
+  let navOpen = $state(new Set<string>());
+  $effect(() => {
+    const top = currentTop;
+    untrack(() => (navOpen = new Set(top ? [top] : [])));
+  });
+  const navVisible = $derived(nodes.filter((n) => !n.parent || navOpen.has(n.parent.id)));
+
+  function toggleNav(stepId: string) {
+    const next = new Set(navOpen);
+    if (next.has(stepId)) next.delete(stepId);
+    else next.add(stepId);
+    navOpen = next;
+  }
+
+  const doneCount = (node: NodeDef) => node.children.filter((c) => resolved(c.id)).length;
+
   async function go(nodeId: string | null | undefined, focus = true) {
     if (!nodeId) return;
-    router.go(`/r/${id}?n=${encodeURIComponent(nodeId)}`, { replace: true });
+    if (preview) {
+      // The preview lives on the draft's page; keep its other parameters.
+      const q = new URLSearchParams(router.search);
+      q.set('n', nodeId);
+      router.go(`${router.path}?${q}`, { replace: true });
+    } else {
+      router.go(`/r/${id}?n=${encodeURIComponent(nodeId)}`, { replace: true });
+    }
     stepsOpen = false;
     skipping = false;
     const n = nodes.find((x) => x.node.id === nodeId);
@@ -266,23 +304,25 @@
   }
 
   const menu = $derived.by((): MenuItem[] => [
+    { label: 'Start the preview over', hidden: !preview, onselect: () => preview?.onrestart() },
     { label: 'Steps', onselect: () => (stepsOpen = true) },
     {
       label: 'History',
+      hidden: !!preview,
       onselect: () => {
         historyNode = '';
         historyOpen = true;
       },
     },
     { label: `Issues (${run?.issues.length ?? 0})`, onselect: () => (issuesOpen = true) },
-    { label: runExtraName(summary ?? { procedure_title: '', letter: '', number: null }, run?.state.name) ? 'Rename run' : 'Name this run', hidden: !canAct, onselect: () => (renameOpen = true) },
-    { label: run?.state.deadline ? 'Change deadline' : 'Set deadline', hidden: !canAct, onselect: openDeadline },
-    { label: 'Assign people', hidden: !canAct || !session.me?.org_id, onselect: () => (assignOpen = true) },
+    { label: runExtraName(summary ?? { procedure_title: '', letter: '', number: null }, run?.state.name) ? 'Rename run' : 'Name this run', hidden: !canAct || !!preview, onselect: () => (renameOpen = true) },
+    { label: run?.state.deadline ? 'Change deadline' : 'Set deadline', hidden: !canAct || !!preview, onselect: openDeadline },
+    { label: 'Assign people', hidden: !canAct || !session.me?.org_id || !!preview, onselect: () => (assignOpen = true) },
     { label: 'Complete run…', hidden: !canAct || (run?.remaining.length ?? 0) === 0, onselect: () => (remainingOpen = true) },
-    { label: 'Export…', hidden: !conn.detail, onselect: () => (exportOpen = true) },
-    keepOffline.item('runs', run ? id : undefined),
+    { label: 'Export…', hidden: !conn.detail || !!preview, onselect: () => (exportOpen = true) },
+    ...(preview ? [] : [keepOffline.item('runs', run ? id : undefined)]),
     { label: 'Keyboard shortcuts', onselect: () => (shortcutsOpen = true) },
-    { label: run?.state.inactive ? 'Reactivate run' : 'Mark run inactive', hidden: !conn.canEdit, danger: !run?.state.inactive, onselect: toggleInactive },
+    { label: run?.state.inactive ? 'Reactivate run' : 'Mark run inactive', hidden: !conn.canEdit || !!preview, danger: !run?.state.inactive, onselect: toggleInactive },
   ]);
 
   // Desktop shortcuts (UI-05), ignored while typing in a field or with a dialog open.
@@ -347,6 +387,24 @@
   </section>
 {:else if run && summary}
   <section class="stack run-page">
+    {#if preview}
+      <PageHeader title={summary.procedure_title}>
+        {#snippet crumbs()}
+          <Breadcrumb crumbs={proc?.breadcrumb ?? []} ownedByMe={proc ? proc.owner_id === session.me?.id : true} trail={[{ href: `/p/${summary.procedure_id}`, label: summary.procedure_title }]} />
+        {/snippet}
+        {#snippet status()}
+          <span class="tag tag-draft">Preview of Rev {summary!.letter}</span>
+          {#if completed}<span class="tag tag-ok">Completed</span>{/if}
+        {/snippet}
+        {#snippet meta()}
+          This is how a run of this revision will look and behave. Nothing you do here is saved.
+        {/snippet}
+        {#snippet actions()}
+          <button class="button primary" onclick={preview!.onexit}>Back to editing</button>
+          <Menu items={menu} />
+        {/snippet}
+      </PageHeader>
+    {:else}
     <PageHeader title={runSerial(summary)}>
       {#snippet crumbs()}
         <Breadcrumb crumbs={proc?.breadcrumb ?? []} ownedByMe={proc ? proc.owner_id === session.me?.id : true} trail={[{ href: `/p/${summary.procedure_id}`, label: summary.procedure_title }, { href: `/p/${summary.procedure_id}/rev/${summary.letter}`, label: `Rev ${summary.letter}` }]} />
@@ -361,10 +419,12 @@
         {#if run!.state.assignees.length}&nbsp;· Assigned to {run!.state.assignees.map((a) => conn.name(a)).join(', ')}{/if}
       {/snippet}
       {#snippet actions()}
-        {#if canAct && run!.remaining.length === 0}<button class="button primary" onclick={completeRun}>Complete run</button>{/if}
+        <!-- On phones the bottom bar has it; the header stays one line. -->
+        {#if canAct && run!.remaining.length === 0}<button class="button primary hide-phone" onclick={completeRun}>Complete run</button>{/if}
         <Menu items={menu} />
       {/snippet}
     </PageHeader>
+    {/if}
 
     <div class="run-bar" role="region" aria-label="Run progress">
       <ProgressBar completed={run.progress.completed} skipped={run.progress.skipped} total={run.progress.total} />
@@ -373,7 +433,7 @@
       </button>
       <span class="sync small">
         <span class="dot" class:offline={conn.status !== 'online'} aria-hidden="true"></span>
-        <span class="sync-text">{conn.pending ? 'Saving…' : conn.status === 'online' ? 'Live' : conn.status === 'connecting' ? 'Connecting…' : 'Offline'}</span>
+        <span class="sync-text">{preview ? 'Preview' : conn.pending ? 'Saving…' : conn.status === 'online' ? 'Live' : conn.status === 'connecting' ? 'Connecting…' : 'Offline'}</span>
       </span>
     </div>
 
@@ -387,12 +447,28 @@
     <div class="run-layout">
       <nav class="step-nav card" aria-label="Steps">
         <ol>
-          {#each nodes as n (n.node.id)}
-            <li>
+          {#each navVisible as n (n.node.id)}
+            {@const kids = n.node.children.length}
+            <li class="run-nav-row" class:substep={n.parent !== null}>
+              {#if !n.parent}
+                {#if kids}
+                  <button
+                    class="row-caret"
+                    aria-expanded={navOpen.has(n.node.id)}
+                    aria-label={`${navOpen.has(n.node.id) ? 'Hide' : 'Show'} the ${kids} substep${kids === 1 ? '' : 's'} of ${n.number}`}
+                    onclick={() => toggleNav(n.node.id)}
+                    ><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"
+                      ><path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg
+                    ></button
+                  >
+                {:else}
+                  <span class="row-caret" aria-hidden="true"></span>
+                {/if}
+              {/if}
               <button
                 class="step-link"
                 class:current={n.node.id === currentId}
-                class:substep={n.parent !== null}
+                class:holds-current={!n.parent && current?.parent?.id === n.node.id && !navOpen.has(n.node.id)}
                 onclick={() => go(n.node.id)}
                 aria-current={n.node.id === currentId ? 'step' : undefined}
                 aria-label={`${n.number} ${n.node.title || 'Untitled'}: ${statusText(statusOf(n.node.id))}${issuesFor(n.node.id).length ? ', has issues' : ''}`}
@@ -400,6 +476,7 @@
                 <span class={`st st-${statusOf(n.node.id)}`} aria-hidden="true">{icon(statusOf(n.node.id))}</span>
                 <span class="num">{n.number}</span>
                 <span class="grow">{n.node.title || 'Untitled'}</span>
+                {#if kids && !navOpen.has(n.node.id)}<span class="small muted" aria-hidden="true">{doneCount(n.node)}/{kids}</span>{/if}
                 {#if issuesFor(n.node.id).length}<span class="issue-dot" aria-label="Has issues">!</span>{/if}
               </button>
             </li>
@@ -415,6 +492,20 @@
           <div class="row wrap">
             <h2 id="node-title" class="grow" tabindex="-1"><span class="num">{current.number}</span> {current.node.title || 'Untitled'}</h2>
             {#if st?.status === 'completed'}<span class="tag tag-ok">Completed</span>{:else if st?.status === 'skipped'}<span class="tag tag-warn">Skipped</span>{:else}<span class="tag tag-muted">To do</span>{/if}
+            {#if !preview}
+              <button
+                class="button icon history-btn"
+                title="History of this step"
+                aria-label={`History of ${current.number}`}
+                onclick={() => {
+                  historyNode = current!.node.id;
+                  historyOpen = true;
+                }}
+                ><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"
+                  ><path d="M3.5 12a8.5 8.5 0 1 0 2.5-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /><path d="M3 4v4h4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /><path d="M12 7.5V12l3 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg
+                ></button
+              >
+            {/if}
           </div>
           {#if st && st.status !== 'unresolved'}
             <p class="muted small">
@@ -447,13 +538,6 @@
             </div>
           {/if}
 
-          <button
-            class="link small"
-            onclick={() => {
-              historyNode = current!.node.id;
-              historyOpen = true;
-            }}>History of this step</button
-          >
         </article>
         <!-- Comments are extra, never needed to finish a step: their own card, below the step. -->
         <section class="card comments-card">

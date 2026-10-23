@@ -32,6 +32,8 @@
     onpresence,
     draggable = true,
     collapsible = true,
+    selectable = true,
+    onnudge,
   }: {
     doc: Y.Doc;
     node: OutlineNode;
@@ -51,7 +53,19 @@
     draggable?: boolean;
     /** Show the expand/collapse toggle (off where the card is the one step on show). */
     collapsible?: boolean;
+    /** Show the select checkbox (off where the step list beside it does the selecting). */
+    selectable?: boolean;
+    /** Move one place up or down: the drag handle's arrow keys. */
+    onnudge?: (delta: -1 | 1) => void;
   } = $props();
+
+  async function onHandleKey(e: KeyboardEvent) {
+    if (!onnudge || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+    e.preventDefault();
+    onnudge(e.key === 'ArrowUp' ? -1 : 1);
+    await tick();
+    document.querySelector<HTMLElement>(`[data-node-id="${node.id}"] [data-drag]`)?.focus();
+  }
 
   const undoable = useUndoable();
   let preview = $state(false);
@@ -140,8 +154,12 @@
 <article class="node-card" class:substep={depth === 1} class:is-selected={selected} data-node-id={node.id} data-depth={depth}>
   <div class="node-head">
     {#if editable}
-      {#if draggable}<button class="drag-handle" data-drag={node.id} aria-label={`Drag ${number} to reorder`} title="Drag to reorder">⠿</button>{/if}
-      <input type="checkbox" class="node-select" checked={selected} onchange={(e) => onselect((e.currentTarget as HTMLInputElement).checked)} aria-label={`Select step ${number}`} />
+      {#if draggable}
+        <button class="drag-handle" data-drag={node.id} aria-label={`Reorder ${number}: drag, or use the up and down arrow keys`} title="Drag to reorder" onkeydown={onHandleKey}>⠿</button>
+      {/if}
+      {#if selectable}
+        <input type="checkbox" class="node-select" checked={selected} onchange={(e) => onselect((e.currentTarget as HTMLInputElement).checked)} aria-label={`Select step ${number}`} />
+      {/if}
     {/if}
     <span class="num">{number}</span>
     {#if title}

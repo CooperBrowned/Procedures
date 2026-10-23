@@ -134,7 +134,7 @@ test('edit_13 a step previewed by one person while another edits it', async ({ b
   const viewer = await user('previewer');
   await viewer.goto(new URL(editor.url()).pathname);
   await expect(viewer.getByText('All changes saved')).toBeVisible();
-  await viewer.getByRole('button', { name: 'Preview' }).first().click();
+  await viewer.getByRole('button', { name: 'Preview', exact: true }).first().click();
   const preview = viewer.locator('.step-preview');
   await preview.locator('input[inputmode=decimal]').fill('12');
 
@@ -152,7 +152,35 @@ test('edit_13 a step previewed by one person while another edits it', async ({ b
   await expect(editor.locator('.vrow-label').first()).toHaveValue('Length (mm)');
 
   // Back to Write and Preview again: a fresh start.
-  await viewer.getByRole('button', { name: 'Write' }).first().click();
-  await viewer.getByRole('button', { name: 'Preview' }).first().click();
+  await viewer.getByRole('button', { name: 'Write', exact: true }).first().click();
+  await viewer.getByRole('button', { name: 'Preview', exact: true }).first().click();
   await expect(preview.locator('input[inputmode=decimal]')).toHaveValue('');
+});
+
+test('edit_21 a draft previewed as a run behaves like a run and saves nothing', async ({ page }) => {
+  await signIn(page, 'previewer');
+  await page.getByRole('button', { name: 'New procedure' }).click();
+  await page.getByLabel('Title').fill('Preview me');
+  await page.getByRole('button', { name: 'Create' }).click();
+  await expect(page.getByText('All changes saved')).toBeVisible();
+  await page.getByRole('button', { name: '+ Add step' }).click();
+  await page.keyboard.type('Check the seal');
+  await page.getByLabel('Add a verification').first().selectOption({ label: 'Checkbox' });
+  await page.keyboard.type('Seal intact');
+  await expect(page.getByText('All changes saved')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Preview run' }).click();
+  await expect(page.getByText('Preview of Rev A')).toBeVisible();
+  const bar = page.getByRole('toolbar', { name: 'Step actions' });
+  // The run's rules apply: the required checkbox comes first.
+  await expect(bar.getByRole('button', { name: 'Complete', exact: true })).toBeDisabled();
+  await page.getByRole('checkbox', { name: /Seal intact/ }).click();
+  await bar.getByRole('button', { name: 'Complete', exact: true }).click();
+  await expect(page.getByText('1 / 1')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Back to editing' }).click();
+  await expect(page.getByRole('button', { name: 'Preview run' })).toBeVisible();
+  const pid = new URL(page.url()).pathname.split('/')[2]!;
+  const runs = await page.evaluate(async (id) => (await (await fetch(`/api/procedures/${id}/runs`)).json()) as unknown[], pid);
+  expect(runs).toEqual([]);
 });

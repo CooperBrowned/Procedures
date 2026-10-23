@@ -3,7 +3,7 @@
   import type * as Y from 'yjs';
   import { library, type ListItem, type RevisionSummary } from '../api';
   import Dialog from '../components/Dialog.svelte';
-  import type { MenuItem } from '../components/Menu.svelte';
+  import Menu, { type MenuItem } from '../components/Menu.svelte';
   import RevisionView from '../components/RevisionView.svelte';
   import { router } from '../router.svelte';
   import { formatTime } from '../time';
@@ -19,6 +19,8 @@
     insertNodes,
     moveNode,
     nodesOf,
+    nodeTouched,
+    nudgeNode,
     outline,
     promote,
     readNode,
@@ -40,62 +42,9 @@
   let selected = $state(new Set<string>());
   const editable = $derived(status.status === 'online' && status.synced && !status.inactive && (status.role === 'editor' || status.role === 'owner'));
 
-  // ---- Undo / redo of this person's own changes ---------------------------------------------
-
-  let undoManager = $state<Y.UndoManager | null>(null);
-  let canUndo = $state(false);
-  let canRedo = $state(false);
-  provideUndo(() => undoManager);
-  const undoable = useUndoable();
-
-  $effect(() => {
-    const m = createUndoManager(nodesOf(conn.doc));
-    const update = () => {
-      canUndo = m.undoStack.length > 0;
-      canRedo = m.redoStack.length > 0;
-    };
-    m.on('stack-item-added', update);
-    m.on('stack-item-popped', update);
-    m.on('stack-cleared', update);
-    undoManager = m;
-    return () => {
-      m.destroy();
-      undoManager = null;
-    };
-  });
-
-  // ---- Collapsed steps, remembered for this revision in this tab ----------------------------
-
-  const collapseKey = $derived(`procedures.collapsed.${revisionId}`);
-  let collapsed = $state(new Set<string>());
-  $effect(() => {
-    try {
-      collapsed = new Set(JSON.parse(sessionStorage.getItem(collapseKey) ?? '[]'));
-    } catch {
-      collapsed = new Set();
-    }
-  });
-
-  function setCollapsed(next: Set<string>) {
-    collapsed = next;
-    try {
-      sessionStorage.setItem(collapseKey, JSON.stringify([...next]));
-    } catch {
-      // ignore
-    }
-  }
-
-  function toggle(id: string) {
-    const next = new Set(collapsed);
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
-    setCollapsed(next);
-  }
-
-  export const collapseAll = () => setCollapsed(new Set(steps.flatMap((s) => [s.id, ...s.children.map((c) => c.id)])));
-  export const expandAll = () => setCollapsed(new Set());
-
-  // ---- Wide screens: the step list on the left, the chosen step on the right (like a run) ----
+  // ---- Which step is being edited ------------------------------------------------------------
+  // Wide screens show it beside the step list; phones show it as the one open card. It's in the
+  // address (?n=), so a reload or a shared link opens it.
 
   const flat = $derived(
     steps.flatMap((s, si) => [
@@ -103,7 +52,6 @@
       ...s.children.map((c, ci) => ({ node: c, number: `${si + 1}.${ci + 1}`, parent: s as OutlineNode | null })),
     ]),
   );
-  // The chosen step is in the address (?n=), so a reload or a shared link opens it.
   const currentId = $derived.by(() => {
     const n = router.param('n');
     return n && flat.some((f) => f.node.id === n) ? n : (flat[0]?.node.id ?? null);
@@ -119,6 +67,86 @@
     void version;
     return (n.map.get('title') as Y.Text | undefined)?.toString().trim() ?? '';
   };
+
+  const allNodes = () => steps.flatMap((s) => [s, ...s.children]);
+
+  // ---- Phones: one step open at a time, so the page never becomes one huge scroll ------------
+
+  let phoneClosed = $state(false);
+  const isOpen = (id: string) => id === currentId && !phoneClosed;
+
+  async function scrollToCard(id: string) {
+    await tick();
+    document.querySelector(`.outline [data-node-id="${id}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }
+
+  function toggle(id: string) {
+    if (isOpen(id)) {
+      phoneClosed = true;
+      return;
+    }
+    phoneClosed = false;
+    show(id);
+    scrollToCard(id);
+  }
+
+  // ---- Undo / redo of this person's own changes ---------------------------------------------
+
+  let undoManager = $state<Y.UndoManager | null>(null);
+  let canUndo = $state(false);
+  let canRedo = $state(false);
+  provideUndo(() => undoManager);
+  const undoable = useUndoable();
+
+  $effect(() => {
+    const doc = conn.doc;
+    const m = createUndoManager(nodesOf(doc));
+    const update = () => {
+      canUndo = m.undoStack.length > 0;
+      canRedo = m.redoStack.length > 0;
+    };
+    // Each undo step remembers which step it changed, so undoing or redoing it goes there.
+    const remember = (item: { meta: Map<unknown, unknown> }, changed: Parameters<typeof nodeTouched>[1]) => {
+      const id = touchedHint ?? nodeTouched(doc, changed);
+      touchedHint = null;
+      if (id) item.meta.set('node', id);
+      update();
+    };
+    m.on('stack-item-added', (e) => remember(e.stackItem, e.changedParentTypes));
+    m.on('stack-item-updated', (e) => remember(e.stackItem, e.changedParentTypes));
+    m.on('stack-item-popped', (e) => {
+      update();
+      const id = e.stackItem.meta.get('node');
+      if (typeof id === 'string') reveal(id);
+    });
+    m.on('stack-cleared', update);
+    undoManager = m;
+    return () => {
+      m.destroy();
+      undoManager = null;
+    };
+  });
+
+  /** Set just before a change whose step the document can't tell afterwards (a delete). */
+  let touchedHint: string | null = null;
+
+  /** Go to a step that just changed (after undo or redo): open it and bring it into view. */
+  async function reveal(id: string) {
+    if (!allNodes().some((n) => n.id === id)) return;
+    show(id);
+    phoneClosed = false;
+    await tick();
+    if (media.wide) navList?.querySelector(`[data-row="${id}"]`)?.scrollIntoView({ block: 'nearest' });
+    else scrollToCard(id);
+  }
+
+  /** A change to the steps themselves, as its own undo step (not merged with typing just before). */
+  function structural<T>(change: () => T): T {
+    undoManager?.stopCapturing();
+    const result = change();
+    undoManager?.stopCapturing();
+    return result;
+  }
 
   // Steps whose substeps show in the step list: collapsed until opened, remembered for this
   // revision in this tab. The step being edited opens by itself when you go to one of its substeps.
@@ -152,15 +180,29 @@
 
   const navVisible = $derived(flat.filter((f) => !f.parent || navOpen.has(f.parent.id)));
 
-  /** Add a step or substep and put the cursor in its title. */
+  /** Add a step or substep, open it and put the cursor in its title. */
   async function addAndFocus(parent: string | null, index?: number) {
-    const id = addNode(conn.doc, parent, index);
-    if (parent && collapsed.has(parent)) toggle(parent);
-    if (media.wide) show(id);
+    const id = structural(() => addNode(conn.doc, parent, index));
+    show(id);
+    phoneClosed = false;
     await tick();
     const field = document.querySelector<HTMLElement>(`[data-node-id="${id}"] .node-head :is(input:not([type=checkbox]), textarea)`);
     field?.scrollIntoView({ block: 'center', behavior: 'smooth' });
     field?.focus({ preventScroll: true });
+  }
+
+  /** A new step right after the one being edited (or its step, for a substep). */
+  function addStep() {
+    const top = current ? (current.parent ?? current.node) : null;
+    const i = top ? steps.findIndex((s) => s.id === top.id) : -1;
+    addAndFocus(null, i >= 0 ? i + 1 : undefined);
+  }
+
+  /** A new substep: at the end of the step being edited, or right after the substep being edited. */
+  function addSubstep() {
+    if (!current) return;
+    if (current.parent) addAndFocus(current.parent.id, current.parent.children.findIndex((c) => c.id === current!.node.id) + 1);
+    else addAndFocus(current.node.id);
   }
 
   $effect(() => {
@@ -180,7 +222,10 @@
     };
   });
 
-  // ---- Selection, copy, delete (EDIT-19) ----------------------------------------------------
+  // ---- Selection, and what the step actions apply to (EDIT-19) ------------------------------
+
+  /** Wide screens: show checkboxes in the step list even before anything is selected. */
+  let selectMode = $state(false);
 
   function select(id: string, on: boolean) {
     const next = new Set(selected);
@@ -189,17 +234,22 @@
     selected = next;
   }
 
-  /** Selected nodes as content; a selected step brings its substeps, so don't repeat them. */
-  function selectedNodes(): NodeDef[] {
-    const out: NodeDef[] = [];
-    for (const s of steps) {
-      if (selected.has(s.id)) out.push(readNode(s));
-      else for (const c of s.children) if (selected.has(c.id)) out.push(readNode(c));
-    }
-    return out;
+  function clearSelection() {
+    selected = new Set();
+    selectMode = false;
+  }
+
+  /** The step actions apply to the selected steps, or else to the step being edited. */
+  const targets = (): OutlineNode[] => (selected.size ? allNodes().filter((n) => selected.has(n.id)) : current ? [current.node] : []);
+
+  /** Nodes as content; a step brings its substeps, so a selected substep of a selected step isn't repeated. */
+  function defsOf(nodes: OutlineNode[]): NodeDef[] {
+    const ids = new Set(nodes.map((n) => n.id));
+    return nodes.filter((n) => !(n.parent && ids.has(n.parent))).map(readNode);
   }
 
   async function copy(nodes: NodeDef[]) {
+    if (!nodes.length) return;
     await feedback.attempt(async () => {
       await copyNodes(nodes);
       toast(`Copied ${nodes.length} step${nodes.length === 1 ? '' : 's'}`);
@@ -212,21 +262,52 @@
   };
 
   function remove(nodes: OutlineNode[]) {
-    const ids = nodes.map((n) => n.id);
+    if (!nodes.length) return;
+    const ids = new Set(nodes.map((n) => n.id));
+    const gone = (f: (typeof flat)[number]) => ids.has(f.node.id) || (f.parent !== null && ids.has(f.parent.id));
+    // Afterwards, edit the step just before the first one removed (or the one after).
+    const first = flat.findIndex(gone);
+    const next = [...flat.slice(0, first).reverse(), ...flat.slice(first)].find((f) => !gone(f));
+    const editingGone = current ? gone(current) : false;
     const label = nodes.length === 1 ? 'Step deleted' : `${nodes.length} steps deleted`;
-    if (nodes.some(hasContent)) undoable(label, () => deleteNodes(conn.doc, ids));
-    else deleteNodes(conn.doc, ids);
-    selected = new Set();
+    touchedHint = nodes.find((n) => !(n.parent && ids.has(n.parent)))?.id ?? null;
+    if (nodes.some(hasContent)) undoable(label, () => deleteNodes(conn.doc, [...ids]));
+    else structural(() => deleteNodes(conn.doc, [...ids]));
+    touchedHint = null;
+    clearSelection();
+    if (editingGone && next) show(next.node.id);
   }
 
-  const allNodes = () => steps.flatMap((s) => [s, ...s.children]);
+  /** Copies right after the last of `nodes`, then edit the first copy. */
+  function duplicate(nodes: OutlineNode[]) {
+    if (!nodes.length) return;
+    const defs = defsOf(nodes);
+    const last = nodes.at(-1)!;
+    // Steps with substeps can only go at step level (EDIT-20): after the last one's step.
+    const after = defs.some((d) => d.children.length) && last.parent ? last.parent : last.id;
+    const created: string[] = [];
+    const error = structural(() => insertNodes(conn.doc, defs, targetAfter(conn.doc, after), created));
+    if (error) {
+      toast(error, 'error');
+      return;
+    }
+    clearSelection();
+    show(created[0]);
+    toast(`Duplicated ${defs.length} step${defs.length === 1 ? '' : 's'}`);
+  }
 
-  // ---- Keyboard: undo/redo anywhere in the editor; copy/paste/delete for selected steps ------
+  function nudge(id: string, delta: -1 | 1) {
+    report(structural(() => nudgeNode(conn.doc, id, delta)));
+  }
+
+  // ---- Keyboard: undo/redo anywhere in the editor; step actions in the step list -------------
 
   function onKey(e: KeyboardEvent) {
+    // Not while a preview of this draft is on screen (the editor stays mounted underneath it).
+    if (!root?.isConnected || root.closest('[hidden]')) return;
     if (!editable && !(e.ctrlKey || e.metaKey)) return;
     const t = e.target as HTMLElement;
-    if (t.closest('dialog')) return;
+    if (t.closest?.('dialog')) return;
     const mod = e.ctrlKey || e.metaKey;
     const key = e.key.toLowerCase();
     if (mod && key === 'z' && editable) {
@@ -240,50 +321,77 @@
       undoManager?.redo();
       return;
     }
-    // The rest act on selected steps, not on text being edited.
-    if (selected.size === 0 || t.closest('input:not([type=checkbox]), textarea, select, [contenteditable]')) return;
+    // The rest act on steps (selected ones, or the one being edited from the step list), never on
+    // text being typed.
+    if (t.closest?.('input:not([type=checkbox]), textarea, select, [contenteditable]')) return;
+    if (selected.size === 0 && !t.closest?.('.edit-nav')) return;
+    const nodes = targets();
+    if (!nodes.length) return;
     if (mod && key === 'c') {
       e.preventDefault();
-      copy(selectedNodes());
+      copy(defsOf(nodes));
     } else if (mod && key === 'v' && editable) {
       e.preventDefault();
-      paste(allNodes().filter((n) => selected.has(n.id)).at(-1)?.id ?? null);
+      paste(nodes.at(-1)!.id);
+    } else if (mod && key === 'd' && editable) {
+      e.preventDefault();
+      duplicate(nodes);
     } else if ((e.key === 'Delete' || e.key === 'Backspace') && editable) {
       e.preventDefault();
-      remove(allNodes().filter((n) => selected.has(n.id)));
-    } else if (e.key === 'Escape') {
-      selected = new Set();
+      remove(nodes);
+    } else if (e.key === 'Escape' && selected.size) {
+      clearSelection();
     }
   }
 
-  // ---- Per-node menu ------------------------------------------------------------------------
+  // ---- Step actions: the toolbar over the step list (wide), each card's menu (phones) -------
 
   function report(error: string | null) {
     if (error) toast(error, 'error');
   }
 
-  function menuFor(n: OutlineNode, parent: OutlineNode | null, index: number, count: number): MenuItem[] {
-    const copyItem = { label: 'Copy', onselect: () => copy([readNode(n)]) };
+  /** Phones: the actions on one card's ⋯ menu. */
+  function menuFor(n: OutlineNode, parent: OutlineNode | null, index: number): MenuItem[] {
+    const copyItem = { label: 'Copy', onselect: () => copy(defsOf([n])) };
     const selectItem = { label: selected.has(n.id) ? 'Deselect' : 'Select', onselect: () => select(n.id, !selected.has(n.id)) };
     if (!editable) return [copyItem, selectItem];
     const isStep = parent === null;
     return [
       { label: 'Add substep', hidden: !isStep, onselect: () => addAndFocus(n.id) },
       { label: isStep ? 'Insert step below' : 'Insert substep below', onselect: () => addAndFocus(parent?.id ?? null, index + 1) },
+      { label: 'Duplicate', onselect: () => duplicate([n]) },
+      copyItem,
       { label: 'Paste below', onselect: () => paste(n.id) },
       { label: 'Import steps below…', onselect: () => openImport(n.id) },
-      { label: 'Move up', disabled: index === 0, onselect: () => report(moveNode(conn.doc, n.id, parent?.id ?? null, index - 1)) },
-      { label: 'Move down', disabled: index === count - 1, onselect: () => report(moveNode(conn.doc, n.id, parent?.id ?? null, index + 1)) },
-      { label: 'Make substep', hidden: !isStep, onselect: () => report(demote(conn.doc, n.id)) },
-      { label: 'Make step', hidden: isStep, onselect: () => report(promote(conn.doc, n.id)) },
-      copyItem,
+      { label: 'Make substep', hidden: !isStep, onselect: () => report(structural(() => demote(conn.doc, n.id))) },
+      { label: 'Make step', hidden: isStep, onselect: () => report(structural(() => promote(conn.doc, n.id))) },
       selectItem,
       { label: 'Delete', danger: true, onselect: () => remove([n]) },
     ];
   }
 
+  /** Wide screens: the less common step actions, behind ⋯ on the toolbar. */
+  const moreActions = $derived.by((): MenuItem[] => {
+    const one = selected.size === 0 && current ? current : null;
+    return [
+      { label: 'Make substep', hidden: !editable || !one || one.parent !== null, onselect: () => report(structural(() => demote(conn.doc, one!.node.id))) },
+      { label: 'Make step', hidden: !editable || !one || one.parent === null, onselect: () => report(structural(() => promote(conn.doc, one!.node.id))) },
+      { label: 'Import steps below…', hidden: !editable, onselect: () => openImport(targets().at(-1)?.id ?? null) },
+      { label: 'Select steps', hidden: selectMode || selected.size > 0, onselect: () => (selectMode = true) },
+      { label: 'Select all', onselect: () => (selected = new Set(allNodes().map((n) => n.id))) },
+      { label: 'Clear selection', hidden: !selectMode && selected.size === 0, onselect: clearSelection },
+    ];
+  });
+
+  const appliesTo = $derived.by(() => {
+    if (selected.size) return `${selected.size} selected`;
+    if (!current) return '';
+    return `${current.number} ${titleOf(current.node) || 'Untitled'}`;
+  });
+
   // ---- Drag and drop (EDIT-03): pointer events, so touch and mouse behave the same -----------
 
+  let root: HTMLElement | undefined = $state();
   let list: HTMLElement | undefined = $state();
   let navEl: HTMLElement | undefined = $state();
   let navList: HTMLElement | undefined = $state();
@@ -298,7 +406,7 @@
       scroller,
       at,
       ondrop: (t) => {
-        report(moveNode(conn.doc, id, t.parent, t.index));
+        report(structural(() => moveNode(conn.doc, id, t.parent, t.index)));
         // A substep dropped on a collapsed step shows where it went.
         if (t.parent) setNavOpen(t.parent, true);
       },
@@ -345,14 +453,39 @@
     if (draggedAt === Infinity) draggedAt = performance.now();
   }
 
-  function openRow(id: string) {
+  /** Click a row to edit it; Ctrl/⌘-click to add it to the selection, Shift-click for a range. */
+  function clickRow(e: MouseEvent, id: string) {
     // The click that ends a drag isn't a click on the row.
     if (performance.now() - draggedAt < 400) return;
+    if (e.ctrlKey || e.metaKey) {
+      if (selected.size === 0 && currentId && currentId !== id) select(currentId, true);
+      select(id, !selected.has(id));
+      return;
+    }
+    if (e.shiftKey && currentId) {
+      const a = navVisible.findIndex((f) => f.node.id === currentId);
+      const b = navVisible.findIndex((f) => f.node.id === id);
+      if (a >= 0 && b >= 0) selected = new Set(navVisible.slice(Math.min(a, b), Math.max(a, b) + 1).map((f) => f.node.id));
+      return;
+    }
+    if (selected.size && !selectMode) selected = new Set();
     show(id);
+  }
+
+  async function focusRow(id: string) {
+    await tick();
+    navList?.querySelector<HTMLElement>(`[data-row="${id}"] .edit-link`)?.focus();
   }
 
   async function onNavKey(e: KeyboardEvent) {
     if (!(e.target as HTMLElement).closest('.edit-link') || !current) return;
+    // Alt + up/down moves the step, for when dragging isn't an option.
+    if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && editable) {
+      e.preventDefault();
+      nudge(current.node.id, e.key === 'ArrowUp' ? -1 : 1);
+      focusRow(current.node.id);
+      return;
+    }
     // Right and left open and close a step's substeps, as in a file tree.
     if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && !current.parent && current.node.children.length) {
       e.preventDefault();
@@ -365,8 +498,7 @@
     if (!step || !next) return;
     e.preventDefault();
     show(next.node.id);
-    await tick();
-    navList?.querySelector<HTMLElement>(`[data-row="${next.node.id}"] .edit-link`)?.focus();
+    focusRow(next.node.id);
   }
 
   // ---- Paste (EDIT-19/20) -------------------------------------------------------------------
@@ -375,10 +507,12 @@
   let pasteTarget = $state<InsertTarget>({ parent: null, index: 0 });
 
   function insert(nodes: NodeDef[], target: InsertTarget) {
-    const error = insertNodes(conn.doc, nodes, target);
+    const created: string[] = [];
+    const error = structural(() => insertNodes(conn.doc, nodes, target, created));
     if (error) toast(error, 'error');
     else {
       toast(`Pasted ${nodes.length} step${nodes.length === 1 ? '' : 's'}`);
+      show(created[0]);
       // EDIT-18: images travel with the steps.
       const shas = new Set(nodes.flatMap((n) => [n, ...n.children]).flatMap((n) => n.images.map((i) => i.sha256)));
       for (const sha of shas) {
@@ -504,6 +638,7 @@
 
 <svelte:window onkeydown={onKey} />
 
+<div class="editor-root" bind:this={root}>
 {#if !editable}
   <div class="banner" role="status">
     {#if status.status === 'offline'}
@@ -528,34 +663,22 @@
   </div>
 {/if}
 
-{#if selected.size > 0}
+{#if selected.size > 0 && !media.wide}
   <div class="selection-bar" role="toolbar" aria-label="Selected steps">
     <span class="grow">{selected.size} selected</span>
     <button class="button" onclick={() => (selected = new Set(allNodes().map((n) => n.id)))}>Select all</button>
-    <button class="button" onclick={() => copy(selectedNodes())}>Copy</button>
+    <button class="button" onclick={() => copy(defsOf(targets()))}>Copy</button>
     {#if editable}
-      <button
-        class="button danger"
-        onclick={() =>
-          remove(
-            steps.flatMap((s) => [s, ...s.children]).filter((n) => selected.has(n.id)),
-          )}>Delete</button
-      >
+      <button class="button" onclick={() => duplicate(targets())}>Duplicate</button>
+      <button class="button danger" onclick={() => remove(targets())}>Delete</button>
     {/if}
-    <button class="button" onclick={() => (selected = new Set())}>Clear</button>
+    <button class="button" onclick={clearSelection}>Clear</button>
   </div>
 {/if}
 
-{#snippet tools()}
-  {#if editable}
-    <div class="row wrap editor-tools">
-      {#if !media.wide}<button class="button primary" onclick={() => addAndFocus(null)}>+ Add step</button>{/if}
-      <button class="button" onclick={() => paste((media.wide ? currentId : null) ?? steps.at(-1)?.id ?? null)}>Paste steps</button>
-      <span class="grow"></span>
-      <button class="button" disabled={!canUndo} onclick={() => undoManager?.undo()} title="Undo (Ctrl+Z)" aria-label="Undo">↶ <span class="hide-narrow">Undo</span></button>
-      <button class="button" disabled={!canRedo} onclick={() => undoManager?.redo()} title="Redo (Ctrl+Shift+Z)" aria-label="Redo">↷ <span class="hide-narrow">Redo</span></button>
-    </div>
-  {/if}
+{#snippet undoRedo()}
+  <button class="button" disabled={!canUndo} onclick={() => undoManager?.undo()} title="Undo (Ctrl+Z)" aria-label="Undo">↶ <span class="hide-narrow">Undo</span></button>
+  <button class="button" disabled={!canRedo} onclick={() => undoManager?.redo()} title="Redo (Ctrl+Shift+Z)" aria-label="Redo">↷ <span class="hide-narrow">Redo</span></button>
 {/snippet}
 
 {#snippet navRow(n: OutlineNode, number: string, parent: string, kind: 'step' | 'sub')}
@@ -572,7 +695,7 @@
     data-sort-id={n.id}
     data-sort-parent={parent}
   >
-    {#if editable}<span class="row-grip" data-drag={n.id} title="Drag to reorder" aria-hidden="true">⠿</span>{/if}
+    {#if editable}<span class="row-grip" data-drag={n.id} title="Drag to reorder (or Alt + ↑ ↓)" aria-hidden="true">⠿</span>{/if}
     {#if kind === 'step'}
       {#if n.children.length}
         {@const open = navOpen.has(n.id)}
@@ -589,10 +712,10 @@
         <span class="row-caret" aria-hidden="true"></span>
       {/if}
     {/if}
-    {#if selected.size > 0}
+    {#if selectMode || selected.size > 0}
       <input type="checkbox" class="row-check" checked={selected.has(n.id)} onchange={(e) => select(n.id, (e.currentTarget as HTMLInputElement).checked)} aria-label={`Select ${number}`} />
     {/if}
-    <button class="edit-link" onclick={() => openRow(n.id)} aria-current={n.id === currentId ? 'step' : undefined}>
+    <button class="edit-link" onclick={(e) => clickRow(e, n.id)} aria-current={n.id === currentId ? 'step' : undefined}>
       <span class="num">{number}</span>
       <span class="grow edit-link-title" class:muted={!title}>{title || 'Untitled'}</span>
       {#each status.peers.filter((p) => p.node === n.id) as p (p.key)}
@@ -603,9 +726,33 @@
 {/snippet}
 
 {#if media.wide}
-  {@render tools()}
   <div class="run-layout edit-layout">
     <nav class="step-nav card edit-nav" aria-label="Steps" bind:this={navEl}>
+      <!-- Everything you do to steps (not to what's in them) is here, applied to the selected steps
+           or else to the one being edited. -->
+      <div class="nav-tools" role="toolbar" aria-label="Manage steps">
+        {#if editable}
+          <div class="nav-tools-row">
+            <button class="tool" onclick={addStep} title="Add a step below this one">+ Step</button>
+            <button class="tool" onclick={addSubstep} disabled={!current} title="Add a substep to this step">+ Substep</button>
+            <button class="tool" onclick={() => duplicate(targets())} disabled={!appliesTo} title="Duplicate (Ctrl+D)">Duplicate</button>
+          </div>
+        {/if}
+        <div class="nav-tools-row">
+          <button class="tool" onclick={() => copy(defsOf(targets()))} disabled={!appliesTo} title="Copy, to paste here or into another procedure (Ctrl+C)">Copy</button>
+          {#if editable}
+            <button class="tool" onclick={() => paste(targets().at(-1)?.id ?? null)} title="Paste copied steps below (Ctrl+V)">Paste</button>
+            <button class="tool tool-danger" onclick={() => remove(targets())} disabled={!appliesTo} title="Delete (Delete key)">Delete</button>
+          {/if}
+          <Menu items={moreActions} label="More step actions" />
+        </div>
+        {#if appliesTo}
+          <p class="nav-applies small">
+            <span class="muted">Applies to</span> <span class="nav-applies-what">{appliesTo}</span>
+            {#if selected.size}<button class="link small" onclick={clearSelection}>Clear</button>{/if}
+          </p>
+        {/if}
+      </div>
       <!-- Delegated from the row buttons inside (drag, arrow keys); the rows are the controls. -->
       <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
       <ol class="step-nav-list" bind:this={navList} onpointerdown={onNavDown} onpointermove={onNavMove} onpointerup={onNavUp} onpointercancel={onNavUp} onkeydown={onNavKey}>
@@ -625,10 +772,14 @@
     <div class="node-column stack">
       {#if current}
         {@const cur = current}
-        {#if cur.parent}
-          {@const parent = cur.parent}
-          <button class="link small edit-up" onclick={() => show(parent.id)}>← Step {cur.number.split('.')[0]} · {titleOf(parent) || 'Untitled'}</button>
-        {/if}
+        <div class="row edit-pager">
+          {#if cur.parent}
+            {@const parent = cur.parent}
+            <button class="link small" onclick={() => show(parent.id)}>← Step {cur.number.split('.')[0]} · {titleOf(parent) || 'Untitled'}</button>
+          {/if}
+          <span class="grow"></span>
+          {#if editable}{@render undoRedo()}{/if}
+        </div>
         {#key cur.node.id}
           <NodeCard
             doc={conn.doc}
@@ -639,36 +790,17 @@
             {version}
             peers={status.peers}
             {procedureId}
-            selected={selected.has(cur.node.id)}
+            selected={false}
             expanded
             draggable={false}
             collapsible={false}
+            selectable={false}
             ontoggle={() => {}}
-            menu={menuFor(
-              cur.node,
-              cur.parent,
-              cur.parent ? cur.parent.children.findIndex((c) => c.id === cur.node.id) : steps.findIndex((s) => s.id === cur.node.id),
-              cur.parent ? cur.parent.children.length : steps.length,
-            )}
-            onselect={(on) => select(cur.node.id, on)}
+            menu={[]}
+            onselect={() => {}}
             onpresence={(n) => conn.setPresence(n)}
           />
         {/key}
-        {#if !cur.parent && (cur.node.children.length || editable)}
-          <section class="card stack-tight edit-subs" aria-label={`Substeps of ${cur.number}`}>
-            <span class="small muted">Substeps</span>
-            {#each cur.node.children as c, ci (c.id)}
-              <button class="step-link" onclick={() => show(c.id)}>
-                <span class="num">{cur.number}.{ci + 1}</span>
-                <span class="grow" class:muted={!titleOf(c)}>{titleOf(c) || 'Untitled'}</span>
-                <span aria-hidden="true" class="muted">›</span>
-              </button>
-            {:else}
-              <p class="muted small">None. Add substeps to split this step into smaller parts.</p>
-            {/each}
-            {#if editable}<button class="button add-substep" onclick={() => addAndFocus(cur.node.id)}>+ Substep in {cur.number}</button>{/if}
-          </section>
-        {/if}
         <div class="row edit-pager">
           <button class="button" disabled={currentIndex <= 0} onclick={() => show(flat[currentIndex - 1]?.node.id)}>← Previous</button>
           <span class="grow"></span>
@@ -697,9 +829,10 @@
             peers={status.peers}
             {procedureId}
             selected={selected.has(step.id)}
-            expanded={!collapsed.has(step.id)}
+            expanded={isOpen(step.id)}
             ontoggle={() => toggle(step.id)}
-            menu={menuFor(step, null, si, steps.length)}
+            onnudge={(d) => nudge(step.id, d)}
+            menu={menuFor(step, null, si)}
             onselect={(on) => select(step.id, on)}
             onpresence={(n) => conn.setPresence(n)}
           />
@@ -716,9 +849,10 @@
               peers={status.peers}
               {procedureId}
               selected={selected.has(child.id)}
-              expanded={!collapsed.has(child.id)}
+              expanded={isOpen(child.id)}
               ontoggle={() => toggle(child.id)}
-              menu={menuFor(child, step, ci, step.children.length)}
+              onnudge={(d) => nudge(child.id, d)}
+              menu={menuFor(child, step, ci)}
               onselect={(on) => select(child.id, on)}
               onpresence={(n) => conn.setPresence(n)}
             />
@@ -737,8 +871,16 @@
       </div>
     {/each}
   </div>
-  {@render tools()}
+  {#if editable}
+    <div class="row wrap editor-tools">
+      <button class="button primary" onclick={() => addAndFocus(null)}>+ Add step</button>
+      <button class="button" onclick={() => paste(steps.at(-1)?.id ?? null)}>Paste steps</button>
+      <span class="grow"></span>
+      {@render undoRedo()}
+    </div>
+  {/if}
 {/if}
+</div>
 
 <Dialog bind:open={pasteOpen} title="Paste steps">
   <p>Paste the steps you copied: press Ctrl+V (⌘V on Mac), or long-press the box and choose Paste.</p>

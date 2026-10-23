@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { rangeText, verificationTypeLabel, type VerificationDef } from '../editor/content';
+  import { specText, verificationTypeLabel, type VerificationDef } from '../editor/content';
 
   // How a verification reads in a locked revision or preview: what to record and its limits.
   let { v }: { v: VerificationDef } = $props();
@@ -11,7 +11,7 @@
   <span class="grow">
     <span>{v.label || 'Untitled'}</span>
     <span class="muted small">
-      · {verificationTypeLabel[v.kind.type]}{#if v.kind.type === 'number' && rangeText(v.kind)}&nbsp;· {rangeText(v.kind)}{/if}{#if v.kind.type === 'number' && v.kind.target}&nbsp;· target {v.kind.target}{/if}
+      · {verificationTypeLabel[v.kind.type]}{#if specText(v.kind)}&nbsp;· {specText(v.kind)}{/if}
     </span>
   </span>
   {#if v.optional}<span class="tag tag-muted">Optional</span>{/if}

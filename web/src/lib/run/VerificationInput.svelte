@@ -2,7 +2,7 @@
   import { onDestroy } from 'svelte';
   import ImageViewer from '../components/ImageViewer.svelte';
   import { DECIMAL, rangeState } from '../decimal';
-  import { rangeText, type VerificationDef } from '../editor/content';
+  import { specText, type VerificationDef } from '../editor/content';
   import { uploadImage } from '../images/upload';
   import { imageUrl } from '../markdown';
   import { confirmAction, feedback } from '../ui/feedback.svelte';
@@ -229,10 +229,10 @@
       </span>
       <span class="small" aria-live="polite">
         {#if numberInvalid}<span class="field-error">Numbers only, like 1.25</span>
-        {:else if range === 'out'}<span class="range-out">Out of range ({rangeText(def.kind)}){disabled ? '' : '. It will be flagged as an issue, but you can still complete the step.'}</span>
-        {:else if range === 'in'}<span class="range-in">In range ({rangeText(def.kind)})</span>
-        {:else if rangeText(def.kind)}<span class="muted">Expected {rangeText(def.kind)}</span>{/if}
-        {#if def.kind.target}<span class="muted">&nbsp;· target {def.kind.target}</span>{/if}
+        {:else if range === 'out'}<span class="range-out">Out of range{disabled ? '.' : '. It will be flagged as an issue, but you can still complete the step.'}</span>
+          <span class="muted">{specText(def.kind)}</span>
+        {:else if range === 'in'}<span class="range-in">In range.</span> <span class="muted">{specText(def.kind)}</span>
+        {:else if specText(def.kind)}<span class="muted">{specText(def.kind)}</span>{/if}
       </span>
     </label>
   {:else if def.kind.type === 'text'}

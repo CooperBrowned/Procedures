@@ -4,7 +4,7 @@
   import Markdown from '../components/Markdown.svelte';
   import { DECIMAL, rangeState } from '../decimal';
   import { imageUrl } from '../markdown';
-  import { rangeText, type VerificationDef } from './content';
+  import { specText, type VerificationDef } from './content';
 
   // Try a step the way someone running it will see it: instructions, images and working
   // verifications. Nothing is saved, and it starts fresh each time. The definitions are live: if
@@ -113,10 +113,9 @@
           </span>
           <span class="small" aria-live="polite">
             {#if invalid}<span class="field-error">Numbers only, like 1.25</span>
-            {:else if range === 'out'}<span class="range-out">Out of range ({rangeText(kind)}). It would be flagged as an issue.</span>
-            {:else if range === 'in'}<span class="range-in">In range ({rangeText(kind)})</span>
-            {:else if rangeText(kind)}<span class="muted">Expected {rangeText(kind)}</span>{/if}
-            {#if kind.target}<span class="muted">&nbsp;· target {kind.target}</span>{/if}
+            {:else if range === 'out'}<span class="range-out">Out of range. It would be flagged as an issue.</span> <span class="muted">{specText(kind)}</span>
+            {:else if range === 'in'}<span class="range-in">In range.</span> <span class="muted">{specText(kind)}</span>
+            {:else if specText(kind)}<span class="muted">{specText(kind)}</span>{/if}
           </span>
         </label>
       {:else if v.kind.type === 'text'}

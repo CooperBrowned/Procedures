@@ -148,6 +148,7 @@ A collaborative, offline-capable web app for writing step-by-step **procedures**
 - **EDIT-18** Users SHALL be able to **import steps** from any procedure revision they can view: pick steps/substeps in a picker and insert them at a position. Imported content is copied (including instructional images and verifications), not linked.
 - **EDIT-19** Users SHALL be able to **copy and paste** one or more steps, substeps, or mixed selections within and between drafts, including across browser tabs. The clipboard SHALL carry a structured format and a Markdown fallback (pasting into a plain text editor yields readable Markdown).
 - **EDIT-20** Pasting substeps at step level SHALL convert them to steps. Pasting a step that has substeps at substep level SHALL be rejected with an explanation.
+- **EDIT-21** A revision SHALL be previewable as a run: the run screen with the revision's current content (a draft's latest edits), behaving exactly as a run does (the same completion, skip and range rules), where nothing is saved or sent and no run is created.
 
 ---
 
@@ -420,6 +421,7 @@ Method: **A** = automated test (unit/integration/E2E in CI), **M** = manual test
 | EDIT-18 | Import 2 steps + 1 substep from another procedure, including images and verifications | A |
 | EDIT-19 | Copy steps across tabs and procedures; paste into a text editor yields Markdown | A+M |
 | EDIT-20 | Substep→step conversion on paste; invalid paste rejected | A |
+| EDIT-21 | Preview a draft as a run: a required checkbox blocks Complete until checked; after leaving, no run exists | A |
 | RUN-01 | Create run from locked rev online and offline; draft run creation refused by server | A |
 | RUN-02 | Run renders the exact locked content; stored hash matches | A |
 | RUN-03 | Name/deadline/assignees saved; deadline shown with timezone; no notification sent | A |

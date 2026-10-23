@@ -22,6 +22,14 @@ export interface Lease {
 
 type Detail = RunDetail & { people?: Record<string, string> };
 
+/** A draft shown as a run (see `RunConnection` with `preview`): nothing leaves this tab. */
+export interface PreviewSetup {
+  content: RunPayload['content'];
+  procedureId: string;
+  procedureTitle: string;
+  letter: string;
+}
+
 export class RunConnection {
   detail = $state<Detail | null>(null);
   /** What the page shows: server state, plus this device's pending changes when there are any. */
@@ -51,8 +59,21 @@ export class RunConnection {
   /** Sent over the socket, not acknowledged yet: shown at once, like the outbox. */
   private inflight: EventDraft[] = [];
   private flushers = new Set<() => Promise<void>>();
+  /**
+   * Preview mode: every change made so far, run through procedures-core in the browser exactly as
+   * the server would, but never sent or stored. Null for a real run.
+   */
+  private previewEvents: EventDraft[] | null = null;
 
-  constructor(readonly runId: string) {
+  constructor(
+    readonly runId: string,
+    preview?: PreviewSetup,
+  ) {
+    if (preview) {
+      this.unsubscribe = () => {};
+      this.startPreview(preview);
+      return;
+    }
     this.unsubscribe = outbox.onSynced((id) => {
       if (id === runId) this.load();
     });
@@ -62,6 +83,69 @@ export class RunConnection {
 
   get role() {
     return this.detail?.role ?? 'viewer';
+  }
+
+  get isPreview() {
+    return this.previewEvents !== null;
+  }
+
+  private async startPreview(p: PreviewSetup) {
+    const me = session.me;
+    const created = device.make(this.runId, {
+      type: 'run.created',
+      payload: { revision_id: 'preview', content_hash: 'preview', name: '', deadline: null, assignees: [] },
+    });
+    this.previewEvents = [created];
+    try {
+      const local = await localRunState(p.content, [], this.previewEvents, me?.id ?? '', 'editor');
+      this.server = { run_id: this.runId, procedure_id: p.procedureId, revision_id: 'preview', content_hash: 'preview', content: p.content, ...local };
+      this.run = this.server;
+      this.people = me ? { [me.id]: me.display_name } : {};
+      this.detail = {
+        run: this.server,
+        role: 'editor',
+        people: this.people,
+        summary: {
+          id: this.runId,
+          procedure_id: p.procedureId,
+          revision_id: 'preview',
+          letter: p.letter,
+          procedure_title: p.procedureTitle,
+          name: '',
+          number: null,
+          state: 'open',
+          inactive: false,
+          created_by: me?.id ?? '',
+          creator_name: me?.display_name ?? '',
+          created_ms: created.wall_ms,
+          deadline_ms: null,
+          deadline_tz: null,
+          completed_ms: null,
+          progress_total: local.progress.total,
+          progress_completed: 0,
+          progress_skipped: 0,
+          issue_count: 0,
+          updated_ms: created.wall_ms,
+        },
+      };
+      this.status = 'online';
+    } catch (e) {
+      this.error = e instanceof Error ? e.message : String(e);
+    }
+  }
+
+  /** Preview: apply changes locally with the same rules a real run uses. */
+  private async submitPreview(bodies: EventBody[]): Promise<EventResult[]> {
+    const drafts = bodies.map((b) => device.make(this.runId, b));
+    const all = [...this.previewEvents!, ...drafts];
+    const local = await localRunState(this.server!.content, [], all, session.me?.id ?? '', 'editor');
+    const results = drafts.map((d) => (local.pending.find((r) => r.id === d.id) as EventResult | undefined) ?? { id: d.id, status: 'accepted' as const });
+    // Keep only what was accepted, as the server's log would.
+    const accepted = new Set(results.filter((r) => r.status === 'accepted').map((r) => r.id));
+    this.previewEvents = [...this.previewEvents!, ...drafts.filter((d) => accepted.has(d.id))];
+    this.run = { ...this.server!, ...local };
+    for (const r of results) if (r.status === 'rejected' || r.status === 'invalid') feedback.toast(r.reason ?? 'That change was refused.', 'error');
+    return results;
   }
 
   get canEdit() {
@@ -105,7 +189,12 @@ export class RunConnection {
 
   /** When an event happened (wall clock of the device that made it), if it's in the log. */
   eventTime(eventId: string): number | null {
-    return this.events.find((e) => e.id === eventId)?.wall_ms ?? this.inflight.find((e) => e.id === eventId)?.wall_ms ?? null;
+    return (
+      this.events.find((e) => e.id === eventId)?.wall_ms ??
+      this.inflight.find((e) => e.id === eventId)?.wall_ms ??
+      this.previewEvents?.find((e) => e.id === eventId)?.wall_ms ??
+      null
+    );
   }
 
   /** Inputs register here so their unsent values go out before a step is completed. */
@@ -211,6 +300,7 @@ export class RunConnection {
 
   /** Submit changes. Online they're sent and acknowledged; otherwise they wait in the outbox. */
   async submit(...bodies: EventBody[]): Promise<EventResult[]> {
+    if (this.previewEvents) return this.submitPreview(bodies);
     const drafts: EventDraft[] = bodies.map((b) => device.make(this.runId, b));
     saveCached(`/api/runs/${this.runId}`, this.detail, {}).catch(() => {}); // OFF-02: changed = recently used
     if (this.ws?.readyState === WebSocket.OPEN && navigator.onLine) {
