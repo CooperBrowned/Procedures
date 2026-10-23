@@ -559,7 +559,7 @@ Added while building M4–M6 (editor, runs, photos):
 
 ## Appendix A — Markdown exchange format (v1)
 
-Exports are CommonMark with YAML front matter and fenced `verify` blocks. Importers SHALL accept exactly this format.
+Exports are CommonMark with YAML front matter and fenced `verify` blocks. Importers SHALL accept exactly this format. The complete import rules, with guidance for converting existing procedures, are in [import-format.md](import-format.md).
 
 ````markdown
 ---

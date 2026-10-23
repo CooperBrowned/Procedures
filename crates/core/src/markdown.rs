@@ -797,6 +797,30 @@ mod tests {
         assert!(e[0].message.contains("min is greater than max"));
     }
 
+    /// docs/import-format.md is handed to people and agents as the import spec; its example
+    /// must always import cleanly and mean what the document says it means.
+    #[test]
+    fn exp_04_import_guide_example_imports() {
+        let doc = include_str!("../../../docs/import-format.md").replace("\r\n", "\n");
+        let open = "<!-- example:start -->\n````markdown\n";
+        let close = "\n````\n<!-- example:end -->";
+        let start = doc.find(open).expect("example start marker") + open.len();
+        let end = doc[start..].find(close).expect("example end marker") + start;
+        let imported = parse(&doc[start..end], ids()).unwrap_or_else(|e| panic!("the guide's example doesn't import: {e:?}"));
+        assert_eq!(imported.title, "Rocket prep");
+        let steps = &imported.content.steps;
+        assert_eq!(steps.len(), 4);
+        assert_eq!(steps[1].children.len(), 1);
+        assert_eq!(steps[1].children[0].title, "Let the glue dry");
+        let len = &steps[0].verifications[0];
+        assert!(
+            matches!(&len.kind, VerificationKind::Number { min: Some(a), target: Some(t), max: Some(b), unit: Some(u), .. } if a == "298" && t == "300" && b == "302" && u == "mm")
+        );
+        assert_eq!(steps[1].verifications.len(), 2);
+        assert!(steps[3].verifications[0].optional);
+        assert!(steps[2].instructions.starts_with("**Caution:**"));
+    }
+
     #[test]
     fn exp_06_front_matter_and_title_are_required() {
         assert_eq!(parse("# Hello", ids()).unwrap_err()[0].line, 1);
