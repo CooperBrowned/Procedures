@@ -120,6 +120,38 @@
     return (n.map.get('title') as Y.Text | undefined)?.toString().trim() ?? '';
   };
 
+  // Steps whose substeps show in the step list: collapsed until opened, remembered for this
+  // revision in this tab. The step being edited opens by itself when you go to one of its substeps.
+  const navOpenKey = $derived(`procedures.navOpen.${revisionId}`);
+  let navOpen = $state(new Set<string>());
+  $effect(() => {
+    try {
+      navOpen = new Set(JSON.parse(sessionStorage.getItem(navOpenKey) ?? '[]'));
+    } catch {
+      navOpen = new Set();
+    }
+  });
+
+  function setNavOpen(id: string, open: boolean) {
+    if (navOpen.has(id) === open) return;
+    const next = new Set(navOpen);
+    if (open) next.add(id);
+    else next.delete(id);
+    navOpen = next;
+    try {
+      sessionStorage.setItem(navOpenKey, JSON.stringify([...next]));
+    } catch {
+      // ignore
+    }
+  }
+
+  $effect(() => {
+    const parent = current?.parent;
+    if (parent) untrack(() => setNavOpen(parent.id, true));
+  });
+
+  const navVisible = $derived(flat.filter((f) => !f.parent || navOpen.has(f.parent.id)));
+
   /** Add a step or substep and put the cursor in its title. */
   async function addAndFocus(parent: string | null, index?: number) {
     const id = addNode(conn.doc, parent, index);
@@ -257,7 +289,20 @@
   let navList: HTMLElement | undefined = $state();
 
   function drag(e: PointerEvent, handle: HTMLElement, container: HTMLElement, id: string, scroller: HTMLElement | null, at?: number) {
-    startSort({ event: e, handle, container, group: 'nodes', id, scroller, at, ondrop: (t) => report(moveNode(conn.doc, id, t.parent, t.index)) });
+    startSort({
+      event: e,
+      handle,
+      container,
+      group: 'nodes',
+      id,
+      scroller,
+      at,
+      ondrop: (t) => {
+        report(moveNode(conn.doc, id, t.parent, t.index));
+        // A substep dropped on a collapsed step shows where it went.
+        if (t.parent) setNavOpen(t.parent, true);
+      },
+    });
   }
 
   function onPointerDown(e: PointerEvent) {
@@ -275,7 +320,7 @@
   function onNavDown(e: PointerEvent) {
     if (!editable || !navList || e.button !== 0) return;
     const target = e.target as HTMLElement;
-    if (target.closest('input')) return;
+    if (target.closest('input, .row-caret')) return;
     const row = target.closest<HTMLElement>('[data-row]');
     if (!row) return;
     if (target.closest('[data-drag]')) {
@@ -307,9 +352,16 @@
   }
 
   async function onNavKey(e: KeyboardEvent) {
-    if (!(e.target as HTMLElement).closest('.edit-link')) return;
+    if (!(e.target as HTMLElement).closest('.edit-link') || !current) return;
+    // Right and left open and close a step's substeps, as in a file tree.
+    if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && !current.parent && current.node.children.length) {
+      e.preventDefault();
+      setNavOpen(current.node.id, e.key === 'ArrowRight');
+      return;
+    }
     const step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
-    const next = flat[currentIndex + step];
+    const at = navVisible.findIndex((f) => f.node.id === currentId);
+    const next = navVisible[at + step];
     if (!step || !next) return;
     e.preventDefault();
     show(next.node.id);
@@ -512,6 +564,7 @@
     class="edit-row"
     class:substep={kind === 'sub'}
     class:current={n.id === currentId}
+    class:holds-current={kind === 'step' && current?.parent?.id === n.id && !navOpen.has(n.id)}
     class:is-selected={selected.has(n.id)}
     data-row={n.id}
     data-sort-group="nodes"
@@ -520,6 +573,22 @@
     data-sort-parent={parent}
   >
     {#if editable}<span class="row-grip" data-drag={n.id} title="Drag to reorder" aria-hidden="true">⠿</span>{/if}
+    {#if kind === 'step'}
+      {#if n.children.length}
+        {@const open = navOpen.has(n.id)}
+        <button
+          class="row-caret"
+          aria-expanded={open}
+          aria-label={`${open ? 'Hide' : 'Show'} the ${n.children.length} substep${n.children.length === 1 ? '' : 's'} of ${number}`}
+          onclick={() => setNavOpen(n.id, !open)}
+          ><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"
+            ><path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg
+          ></button
+        >
+      {:else}
+        <span class="row-caret" aria-hidden="true"></span>
+      {/if}
+    {/if}
     {#if selected.size > 0}
       <input type="checkbox" class="row-check" checked={selected.has(n.id)} onchange={(e) => select(n.id, (e.currentTarget as HTMLInputElement).checked)} aria-label={`Select ${number}`} />
     {/if}
@@ -542,9 +611,11 @@
       <ol class="step-nav-list" bind:this={navList} onpointerdown={onNavDown} onpointermove={onNavMove} onpointerup={onNavUp} onpointercancel={onNavUp} onkeydown={onNavKey}>
         {#each steps as step, si (step.id)}
           {@render navRow(step, `${si + 1}`, step.id, 'step')}
-          {#each step.children as c, ci (c.id)}
-            {@render navRow(c, `${si + 1}.${ci + 1}`, step.id, 'sub')}
-          {/each}
+          {#if navOpen.has(step.id)}
+            {#each step.children as c, ci (c.id)}
+              {@render navRow(c, `${si + 1}.${ci + 1}`, step.id, 'sub')}
+            {/each}
+          {/if}
         {/each}
       </ol>
       {#if status.synced && steps.length === 0}<p class="muted small edit-nav-empty">No steps yet.</p>{/if}
