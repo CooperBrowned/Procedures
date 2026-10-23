@@ -12,10 +12,11 @@ use crate::hlc::{is_clock_skewed, Hlc};
 use crate::ids::parse_v7;
 use crate::revision::{Node, RevisionContent, VerificationKind};
 use crate::text::{clean, Field};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum NodeStatus {
     Unresolved,
@@ -29,7 +30,7 @@ impl NodeStatus {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Attachment {
     /// The `verify.image_added` event that created it.
     pub id: String,
@@ -38,7 +39,7 @@ pub struct Attachment {
 }
 
 /// Current value of one verification input plus the event that set it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct VerificationState {
     pub checked: bool,
     pub number: Option<String>,
@@ -47,7 +48,7 @@ pub struct VerificationState {
     pub last_event: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Comment {
     pub id: String,
     pub node_id: String,
@@ -84,7 +85,7 @@ pub enum Remaining {
     UnresolvedSubstep { node_id: String, substep_id: String },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Completion {
     pub event_id: String,
     pub by: String,
@@ -98,7 +99,7 @@ pub struct Progress {
     pub skipped: usize,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunState {
     pub created: bool,
     pub revision_id: Option<String>,
@@ -443,8 +444,178 @@ pub struct IngestContext<'a> {
     pub device_connect_wall_ms: Option<u64>,
 }
 
+/// An order key that can be kept between requests.
+pub type OwnedKey = (Hlc, String, String);
+
+fn owned(k: OrderKey<'_>) -> OwnedKey {
+    (k.0, k.1.to_string(), k.2.to_string())
+}
+
+/// What `ingest` needs to know about a run, kept up to date as events are appended, so checking
+/// an event costs about the same in a run of 10 events or 10,000 (PLAT-03: the free plan allows
+/// roughly 10 ms of CPU per request). The Run DO stores it next to the log.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunIndex {
+    /// Always equal to `derive(content, log)`.
+    pub state: RunState,
+    /// Greatest order key among accepted events.
+    pub max_key: Option<OwnedKey>,
+    /// Order key of the winning `run.completed` (SYNC-11).
+    pub completion_key: Option<OwnedKey>,
+    /// Accepted `verify.image_added` event IDs and their verification.
+    pub attachments: BTreeMap<String, String>,
+    /// Events stored, accepted or rejected.
+    pub count: u64,
+}
+
+impl RunIndex {
+    pub fn build(content: &RevisionContent, events: &[Event]) -> Self {
+        let state = derive(content, events);
+        let accepted = || events.iter().filter(|e| e.is_accepted());
+        let max_key = accepted().map(|e| e.order_key()).max().map(owned);
+        let completion_key =
+            state.completion.as_ref().and_then(|c| events.iter().find(|e| e.id == c.event_id)).map(|e| owned(e.order_key()));
+        let attachments = accepted()
+            .filter_map(|e| match &e.body {
+                EventBody::ImageAdded { verification_id, .. } => Some((e.id.clone(), verification_id.clone())),
+                _ => None,
+            })
+            .collect();
+        Self { state, max_key, completion_key, attachments, count: events.len() as u64 }
+    }
+
+    /// Account for an event just appended to the log. Returns `false` when it is ordered before an
+    /// event already applied (a change synced late from an offline device): then only a full
+    /// derive gets ordering and labels right, so the caller must `build` again from the log.
+    #[must_use]
+    pub fn push(&mut self, e: &Event) -> bool {
+        self.count += 1;
+        if !e.is_accepted() {
+            return true;
+        }
+        let key = owned(e.order_key());
+        if self.max_key.as_ref().is_some_and(|m| &key < m) {
+            return false;
+        }
+        if let EventBody::ImageAdded { verification_id, .. } = &e.body {
+            self.attachments.insert(e.id.clone(), verification_id.clone());
+        }
+        // The same steps `derive` takes for the event with the greatest order key: it can't be
+        // late-synced or superseded, and anything after the completion is kept, not applied.
+        let st = &mut self.state;
+        if !e.stored_labels.is_empty() {
+            st.labels.entry(e.id.clone()).or_default().extend(e.stored_labels.iter().copied());
+        }
+        if st.completion.is_some() && !e.body.allowed_after_completion() {
+            st.post_completion.push(e.id.clone());
+            st.labels.entry(e.id.clone()).or_default().insert(Label::PostCompletion);
+        } else {
+            let completes = matches!(e.body, EventBody::RunCompleted {});
+            apply(st, e);
+            if completes {
+                self.completion_key = Some(key.clone());
+            }
+        }
+        self.max_key = Some(key);
+        true
+    }
+}
+
+/// Read access to a run's log for `ingest`: either the log itself, or its `RunIndex`.
+trait LogView {
+    fn is_duplicate(&self, id: &str) -> bool;
+    fn created(&self) -> bool;
+    fn current(&self) -> Cow<'_, RunState>;
+    fn has_attachment(&self, id: &str, verification_id: &str) -> bool;
+    fn completion_key(&self) -> Option<OwnedKey>;
+    /// State as of just before `key` (accepted events ordered before it).
+    fn state_before(&self, key: &OwnedKey) -> Cow<'_, RunState>;
+}
+
+struct FullLog<'a> {
+    content: &'a RevisionContent,
+    events: &'a [Event],
+}
+
+impl LogView for FullLog<'_> {
+    fn is_duplicate(&self, id: &str) -> bool {
+        self.events.iter().any(|e| e.id == id)
+    }
+    fn created(&self) -> bool {
+        self.events.iter().any(|e| e.is_accepted() && matches!(e.body, EventBody::RunCreated { .. }))
+    }
+    fn current(&self) -> Cow<'_, RunState> {
+        Cow::Owned(derive(self.content, self.events))
+    }
+    fn has_attachment(&self, id: &str, verification_id: &str) -> bool {
+        self.events.iter().any(|e| {
+            e.is_accepted() && e.id == id && matches!(&e.body, EventBody::ImageAdded { verification_id: v, .. } if v == verification_id)
+        })
+    }
+    fn completion_key(&self) -> Option<OwnedKey> {
+        let st = derive(self.content, self.events);
+        let c = st.completion?;
+        self.events.iter().find(|e| e.id == c.event_id).map(|e| owned(e.order_key()))
+    }
+    fn state_before(&self, key: &OwnedKey) -> Cow<'_, RunState> {
+        let before: Vec<Event> = self.events.iter().filter(|e| &owned(e.order_key()) < key).cloned().collect();
+        Cow::Owned(derive(self.content, &before))
+    }
+}
+
+struct Indexed<'a> {
+    content: &'a RevisionContent,
+    index: &'a RunIndex,
+    duplicate: bool,
+    full_log: &'a dyn Fn() -> Vec<Event>,
+}
+
+impl LogView for Indexed<'_> {
+    fn is_duplicate(&self, _id: &str) -> bool {
+        self.duplicate
+    }
+    fn created(&self) -> bool {
+        self.index.state.created
+    }
+    fn current(&self) -> Cow<'_, RunState> {
+        Cow::Borrowed(&self.index.state)
+    }
+    fn has_attachment(&self, id: &str, verification_id: &str) -> bool {
+        self.index.attachments.get(id).is_some_and(|v| v == verification_id)
+    }
+    fn completion_key(&self) -> Option<OwnedKey> {
+        self.index.completion_key.clone()
+    }
+    fn state_before(&self, key: &OwnedKey) -> Cow<'_, RunState> {
+        // In order (the usual case): the state before it is the current state.
+        if self.index.max_key.as_ref().is_none_or(|m| key > m) {
+            return Cow::Borrowed(&self.index.state);
+        }
+        let log = (self.full_log)();
+        Cow::Owned(FullLog { content: self.content, events: &log }.state_before(key).into_owned())
+    }
+}
+
 /// Decide what to do with a submitted event. `existing` is the run's full log.
 pub fn ingest(content: &RevisionContent, existing: &[Event], draft: EventDraft, ctx: &IngestContext<'_>) -> Decision {
+    ingest_view(content, &FullLog { content, events: existing }, draft, ctx)
+}
+
+/// `ingest` against a run's `RunIndex` instead of its whole log. `duplicate` says whether an event
+/// with this ID is already stored; `full_log` is only called for an event ordered before ones
+/// already applied (a late offline sync). Gives exactly the same decisions as `ingest`.
+pub fn ingest_indexed(
+    content: &RevisionContent,
+    index: &RunIndex,
+    duplicate: bool,
+    full_log: &dyn Fn() -> Vec<Event>,
+    draft: EventDraft,
+    ctx: &IngestContext<'_>,
+) -> Decision {
+    ingest_view(content, &Indexed { content, index, duplicate, full_log }, draft, ctx)
+}
+
+fn ingest_view(content: &RevisionContent, log: &dyn LogView, draft: EventDraft, ctx: &IngestContext<'_>) -> Decision {
     if parse_v7(&draft.id).is_none() {
         return Decision::Invalid("event id must be a UUIDv7".into());
     }
@@ -457,7 +628,7 @@ pub fn ingest(content: &RevisionContent, existing: &[Event], draft: EventDraft, 
     if !is_plausible_tz(&draft.tz) {
         return Decision::Invalid("invalid timezone".into());
     }
-    if existing.iter().any(|e| e.id == draft.id) {
+    if log.is_duplicate(&draft.id) {
         return Decision::Duplicate;
     }
 
@@ -476,61 +647,49 @@ pub fn ingest(content: &RevisionContent, existing: &[Event], draft: EventDraft, 
         return Decision::Reject { draft, reason };
     }
 
-    let created = existing.iter().any(|e| e.is_accepted() && matches!(e.body, EventBody::RunCreated { .. }));
-    match (&draft.body, created) {
+    match (&draft.body, log.created()) {
         (EventBody::RunCreated { .. }, true) => return Decision::Reject { draft, reason: "run already created".into() },
         (EventBody::RunCreated { .. }, false) => return Decision::Accept { draft, labels },
         (_, false) => return Decision::Reject { draft, reason: "run does not exist yet".into() },
         _ => {}
     }
 
-    let current = derive(content, existing);
-    let key = (draft.hlc, draft.device_id.as_str(), draft.id.as_str());
+    let key: OwnedKey = (draft.hlc, draft.device_id.clone(), draft.id.clone());
 
     // References to things that exist anywhere in the log.
     match &draft.body {
         EventBody::ImageRemoved { verification_id, attachment_id, .. } => {
-            let found = existing.iter().any(|e| {
-                e.is_accepted()
-                    && e.id == *attachment_id
-                    && matches!(&e.body, EventBody::ImageAdded { verification_id: v, .. } if v == verification_id)
-            });
-            if !found {
+            if !log.has_attachment(attachment_id, verification_id) {
                 return Decision::Reject { draft, reason: "unknown image attachment".into() };
             }
         }
         EventBody::CommentEdited { comment_id, .. } | EventBody::CommentHidden { comment_id }
-            if !current.comments.contains_key(comment_id) =>
+            if !log.current().comments.contains_key(comment_id) =>
         {
             return Decision::Reject { draft, reason: "unknown comment".into() };
         }
-        EventBody::CommentAdded { comment_id, .. } if current.comments.contains_key(comment_id) => {
+        EventBody::CommentAdded { comment_id, .. } if log.current().comments.contains_key(comment_id) => {
             return Decision::Reject { draft, reason: "comment id already used".into() };
         }
         _ => {}
     }
 
     // SYNC-09: ordered after the run's completion → stored, not applied, not validated against state.
-    if let Some(c) = &current.completion {
-        let ce = existing.iter().find(|e| e.id == c.event_id).expect("completion event is in the log");
-        if !draft.body.allowed_after_completion() && key > ce.order_key() {
-            return Decision::Accept { draft, labels };
-        }
+    if !draft.body.allowed_after_completion() && log.completion_key().is_some_and(|c| key > c) {
+        return Decision::Accept { draft, labels };
     }
 
     // Preconditions are checked against the state as of this event's HLC.
-    let before: Vec<Event> = existing.iter().filter(|e| e.order_key() < key).cloned().collect();
-    let as_of = derive(content, &before);
     match &draft.body {
         EventBody::NodeCompleted { node_id } => {
             let node = content.find_node(node_id).expect("validated");
-            let blockers = as_of.node_blockers(node);
+            let blockers = log.state_before(&key).node_blockers(node);
             if !blockers.is_empty() {
                 return Decision::Reject { draft, reason: format!("node not completable: {} requirement(s) unmet", blockers.len()) };
             }
         }
         EventBody::RunCompleted {} => {
-            let rem = as_of.remaining(content);
+            let rem = log.state_before(&key).remaining(content);
             if !rem.is_empty() {
                 return Decision::Reject { draft, reason: format!("run not completable: {} item(s) remaining", rem.len()) };
             }

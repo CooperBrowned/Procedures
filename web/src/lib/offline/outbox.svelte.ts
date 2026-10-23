@@ -9,7 +9,8 @@ import { feedback } from '../ui/feedback.svelte';
 import { isNetworkError, saveCached } from './cache';
 import { openStore, type OutboxItem, type PendingBlob } from './db';
 
-const MAX_BATCH = 400;
+// PLAT-03: small batches keep each sync request well inside the free plan's CPU limit.
+const MAX_BATCH = 50;
 const MAX_BACKOFF_MS = 5 * 60 * 1000;
 
 class Outbox {

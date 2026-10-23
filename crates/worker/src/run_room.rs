@@ -3,6 +3,11 @@
 //! `procedures_core::run::ingest`, pushes derived state to everyone watching (RUN-09), and runs
 //! the text-verification leases (RT-04). The D1 `runs` row is a list index kept in step here.
 //!
+//! PLAT-03 (free plan: ~10 ms CPU per request): the DO keeps a small `RunIndex` (current state
+//! and ordering keys) next to the log and checks each event against it, so a request costs about
+//! the same whatever the run's length. The full log is read only for history, or to place an
+//! event that arrives ordered before ones already applied (a late offline sync).
+//!
 //! WebSocket messages are JSON text. Client → server: `submit`, `lease`, `release`, `typing`,
 //! `ping`. Server → client: `hello`, `state`, `ack`, `leases`, `typing`, `error`.
 
@@ -10,7 +15,7 @@ use crate::db::{audit, d1, first, n, opt, s, stmt, User, USER_COLUMNS};
 use procedures_core::access::Role;
 use procedures_core::event::{verify_chain, Event, EventBody, EventDraft, EventStatus};
 use procedures_core::revision::RevisionContent;
-use procedures_core::run::{derive, ingest, Decision, IngestContext, Issue, Progress, Remaining, RunState};
+use procedures_core::run::{ingest_indexed, Decision, IngestContext, Issue, Progress, Remaining, RunIndex, RunState};
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
 use worker::*;
@@ -19,8 +24,8 @@ use worker::*;
 const LEASE_MS: u64 = 30_000;
 /// SHR-08: re-check a connected user's access at least this often.
 const ROLE_RECHECK_MS: u64 = 60_000;
-/// SEC-02: events per submission.
-const MAX_BATCH: usize = 500;
+/// SEC-02, PLAT-03: events per submission (clients send at most 50).
+const MAX_BATCH: usize = 200;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Session {
@@ -61,7 +66,10 @@ struct Meta {
 struct Loaded {
     meta: Meta,
     content: RevisionContent,
-    events: Vec<Event>,
+    /// Always `RunIndex::build(content, log)`; stored in `meta` as `index`.
+    index: RunIndex,
+    /// The newest event, which the next one chains to (HIST-03).
+    last: Option<Event>,
 }
 
 #[derive(Serialize)]
@@ -133,20 +141,58 @@ impl RunRoom {
         let rows: Vec<Row> = self.sql().exec("SELECT key, value FROM meta", None)?.to_array()?;
         let get = |k: &str| rows.iter().find(|r| r.key == k).map(|r| r.value.clone());
         let (Some(meta), Some(content)) = (get("meta"), get("content")) else { return Ok(false) };
+        let content: RevisionContent = serde_json::from_str(&content)?;
         #[derive(Deserialize)]
         struct E {
             json: String,
         }
-        let events: Vec<E> = self.sql().exec("SELECT json FROM events ORDER BY seq", None)?.to_array()?;
-        let events = events.into_iter().map(|e| serde_json::from_str(&e.json)).collect::<serde_json::Result<Vec<Event>>>()?;
-        *self.loaded.borrow_mut() = Some(Loaded { meta: serde_json::from_str(&meta)?, content: serde_json::from_str(&content)?, events });
+        let last: Option<Event> = match self.sql().exec("SELECT json FROM events ORDER BY seq DESC LIMIT 1", None)?.to_array::<E>()?.pop() {
+            Some(e) => Some(serde_json::from_str(&e.json)?),
+            None => None,
+        };
+        // The stored index, unless it's missing (older runs) or behind the log: then rebuild once.
+        let stored: Option<RunIndex> = get("index").and_then(|j| serde_json::from_str(&j).ok());
+        let index = match stored {
+            Some(i) if i.count == last.as_ref().map_or(0, |e| e.seq) => i,
+            _ => {
+                let i = RunIndex::build(&content, &self.read_log()?);
+                self.save_index(&i)?;
+                i
+            }
+        };
+        *self.loaded.borrow_mut() = Some(Loaded { meta: serde_json::from_str(&meta)?, content, index, last });
         Ok(true)
+    }
+
+    /// The whole log, oldest first. Only for history and the rare out-of-order event.
+    fn read_log(&self) -> Result<Vec<Event>> {
+        #[derive(Deserialize)]
+        struct E {
+            json: String,
+        }
+        let rows: Vec<E> = self.sql().exec("SELECT json FROM events ORDER BY seq", None)?.to_array()?;
+        Ok(rows.into_iter().map(|e| serde_json::from_str(&e.json)).collect::<serde_json::Result<Vec<Event>>>()?)
+    }
+
+    fn save_index(&self, index: &RunIndex) -> Result<()> {
+        self.sql().exec("INSERT OR REPLACE INTO meta (key, value) VALUES ('index', ?)", vec![serde_json::to_string(index)?.into()])?;
+        Ok(())
+    }
+
+    /// SYNC-02: is an event with this ID already stored? (`events.id` is UNIQUE, so indexed.)
+    fn is_stored(&self, id: &str) -> Result<bool> {
+        #[derive(Deserialize)]
+        struct One {
+            #[allow(dead_code)]
+            n: i64,
+        }
+        Ok(!self.sql().exec("SELECT 1 AS n FROM events WHERE id = ?", vec![id.into()])?.to_array::<One>()?.is_empty())
     }
 
     fn payload_json(&self) -> Result<String> {
         let guard = self.loaded.borrow();
         let l = guard.as_ref().ok_or_else(|| Error::RustError("run not created".into()))?;
-        let state = derive(&l.content, &l.events);
+        let state = &l.index.state;
         let payload = StatePayload {
             run_id: &l.meta.run_id,
             procedure_id: &l.meta.procedure_id,
@@ -156,9 +202,9 @@ impl RunRoom {
             progress: state.progress(),
             issues: state.issues(&l.content),
             remaining: state.remaining(&l.content),
-            event_count: l.events.len(),
-            head_hash: l.events.last().map(|e| e.hash.clone()).unwrap_or_default(),
-            state: &state,
+            event_count: l.index.count as usize,
+            head_hash: l.last.as_ref().map(|e| e.hash.clone()).unwrap_or_default(),
+            state,
         };
         Ok(serde_json::to_string(&serde_json::json!({ "type": "state", "run": payload }))?)
     }
@@ -209,7 +255,8 @@ impl RunRoom {
         for draft in drafts {
             let draft_id = draft.id.clone();
             // SYNC-02: a retransmitted event is acknowledged, never stored twice.
-            if self.loaded.borrow().as_ref().is_some_and(|l| l.events.iter().any(|e| e.id == draft_id)) {
+            let duplicate = self.is_stored(&draft_id)?;
+            if duplicate {
                 results.push(EventResult { id: draft_id, status: "duplicate", reason: None });
                 continue;
             }
@@ -234,7 +281,8 @@ impl RunRoom {
                     server_ms: now,
                     device_connect_wall_ms: connect_wall_ms,
                 };
-                ingest(&l.content, &l.events, draft, &ctx)
+                let full_log = || self.read_log().unwrap_or_default();
+                ingest_indexed(&l.content, &l.index, duplicate, &full_log, draft, &ctx)
             };
             match decision {
                 Decision::Duplicate => results.push(EventResult { id: draft_id, status: "duplicate", reason: None }),
@@ -251,6 +299,10 @@ impl RunRoom {
         }
         let changed = !appended.is_empty();
         if changed {
+            // One index write per batch, not per event.
+            if let Some(l) = self.loaded.borrow().as_ref() {
+                self.save_index(&l.index)?;
+            }
             self.sync_index(&db, &appended, actor, now).await?;
         }
         Ok((results, changed))
@@ -266,12 +318,16 @@ impl RunRoom {
     ) -> Result<Event> {
         let mut guard = self.loaded.borrow_mut();
         let l = guard.as_mut().ok_or_else(|| Error::RustError("run not created".into()))?;
-        let event = Event::seal(draft, l.events.last(), actor.to_string(), now, status, labels);
+        let event = Event::seal(draft, l.last.as_ref(), actor.to_string(), now, status, labels);
         self.sql().exec(
             "INSERT INTO events (seq, id, json) VALUES (?, ?, ?)",
             vec![(event.seq as i64).into(), event.id.as_str().into(), serde_json::to_string(&event)?.into()],
         )?;
-        l.events.push(event.clone());
+        if !l.index.push(&event) {
+            // Ordered before events already applied (a late offline sync): place it properly.
+            l.index = RunIndex::build(&l.content, &self.read_log()?);
+        }
+        l.last = Some(event.clone());
         Ok(event)
     }
 
@@ -280,8 +336,11 @@ impl RunRoom {
         let (meta, state, issues, progress, completed_ms) = {
             let guard = self.loaded.borrow();
             let l = guard.as_ref().expect("loaded");
-            let st = derive(&l.content, &l.events);
-            let completed_ms = st.completion.as_ref().and_then(|c| l.events.iter().find(|e| e.id == c.event_id)).map(|e| e.received_ms);
+            let st = &l.index.state;
+            let completed_ms = match &st.completion {
+                Some(c) => self.stored_event(&c.event_id)?.map(|e| e.received_ms),
+                None => None,
+            };
             (l.meta.clone(), st.clone(), st.issues(&l.content).len(), st.progress(), completed_ms)
         };
         let mut batch = vec![stmt(
@@ -336,6 +395,17 @@ impl RunRoom {
         }
         db.batch(batch).await?;
         Ok(())
+    }
+
+    fn stored_event(&self, id: &str) -> Result<Option<Event>> {
+        #[derive(Deserialize)]
+        struct E {
+            json: String,
+        }
+        match self.sql().exec("SELECT json FROM events WHERE id = ?", vec![id.into()])?.to_array::<E>()?.pop() {
+            Some(e) => Ok(Some(serde_json::from_str(&e.json)?)),
+            None => Ok(None),
+        }
     }
 
     /// SHR-08: re-resolve a long-lived connection's role so revoked users are refused.
@@ -410,7 +480,8 @@ impl DurableObject for RunRoom {
                     let sql = self.sql();
                     sql.exec("INSERT INTO meta (key, value) VALUES ('meta', ?)", vec![serde_json::to_string(&body.meta)?.into()])?;
                     sql.exec("INSERT INTO meta (key, value) VALUES ('content', ?)", vec![serde_json::to_string(&body.content)?.into()])?;
-                    *self.loaded.borrow_mut() = Some(Loaded { meta: body.meta, content: body.content, events: Vec::new() });
+                    let index = RunIndex::build(&body.content, &[]);
+                    *self.loaded.borrow_mut() = Some(Loaded { meta: body.meta, content: body.content, index, last: None });
                 }
                 let (results, changed) = self.submit(vec![body.event], &actor, role, None, body.revision_inactive).await?;
                 if changed {
@@ -425,15 +496,15 @@ impl DurableObject for RunRoom {
                 Ok(Response::ok(self.payload_json()?)?.with_headers(headers))
             }
             (Method::Get, "/events") => {
+                let events = self.read_log()?;
                 let guard = self.loaded.borrow();
                 let l = guard.as_ref().expect("loaded");
-                let state = derive(&l.content, &l.events);
                 // HIST-03: verify the whole chain on every history read.
-                let verified = verify_chain(&l.events);
+                let verified = verify_chain(&events);
                 json_response(
                     &serde_json::json!({
-                        "events": l.events,
-                        "labels": state.labels,
+                        "events": events,
+                        "labels": l.index.state.labels,
                         "chain": match verified { Ok(head) => serde_json::json!({ "ok": true, "head": head }), Err(seq) => serde_json::json!({ "ok": false, "broken_at": seq }) },
                     }),
                     200,
@@ -470,9 +541,6 @@ impl DurableObject for RunRoom {
     }
 
     async fn websocket_message(&self, ws: WebSocket, message: WebSocketIncomingMessage) -> Result<()> {
-        if !self.load()? {
-            return Ok(());
-        }
         let Some(mut session) = ws.deserialize_attachment::<Session>()? else { return Ok(()) };
         let WebSocketIncomingMessage::String(text) = message else { return Ok(()) };
         // SEC-02: bounded message size before parsing.
@@ -486,6 +554,10 @@ impl DurableObject for RunRoom {
         let now = Date::now().as_millis();
         match msg {
             ClientMsg::Submit { events } => {
+                // Only submits need the run; typing, leases and pings never touch the log.
+                if !self.load()? {
+                    return Ok(());
+                }
                 let role = self.current_role(&ws, &mut session).await?;
                 match self.submit(events, &session.user_id, role, session.connect_wall_ms, false).await {
                     Ok((results, changed)) => {
