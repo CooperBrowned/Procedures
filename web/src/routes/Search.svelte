@@ -39,7 +39,7 @@
 <section class="stack">
   <PageHeader title="Search" />
   <SearchBox initial={q} live autofocus={!q} />
-  <label class="row small">
+  <label class="chip-toggle">
     <input type="checkbox" checked={showInactive} onchange={(e) => setInactive((e.currentTarget as HTMLInputElement).checked)} />
     Show inactive
   </label>

@@ -113,8 +113,10 @@
 {#if session.me && !router.path.startsWith('/r/')}
   <!-- Hidden on the run page to keep the work in view on phones. -->
   <nav class="tabs" aria-label="Library">
-    <a href="/" aria-current={tab('/')} onclick={navigate}>My Procedures</a>
-    <a href="/shared" aria-current={tab('/shared')} onclick={navigate}>Shared with me</a>
+    <div class="tabs-inner">
+      <a href="/" aria-current={tab('/')} onclick={navigate}>My Procedures</a>
+      <a href="/shared" aria-current={tab('/shared')} onclick={navigate}>Shared with me</a>
+    </div>
   </nav>
 {/if}
 

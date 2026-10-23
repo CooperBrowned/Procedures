@@ -81,7 +81,7 @@
 
     <div class="row wrap">
       <h2 class="grow">Procedures and folders</h2>
-      <label class="row small"><input type="checkbox" checked={showInactive} onchange={(e) => setFlag('inactive', (e.currentTarget as HTMLInputElement).checked)} /> Show inactive</label>
+      <label class="chip-toggle"><input type="checkbox" checked={showInactive} onchange={(e) => setFlag('inactive', (e.currentTarget as HTMLInputElement).checked)} /> Show inactive</label>
     </div>
     <ItemList folders={folder.folders} procedures={folder.procedures} empty="This folder is empty." />
   </section>

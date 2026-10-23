@@ -78,12 +78,16 @@ test('ui_01 write, lock and run a procedure', async ({ page }) => {
 test('ui_05 every page passes axe WCAG 2.1 AA checks', async ({ page }) => {
   test.skip(!procedurePath || !runPath, 'needs the flow above');
   await signIn(page, 'author');
-  for (const path of ['/', '/shared', '/search?q=Seal', procedurePath, `${procedurePath}/rev/A`, runPath, '/settings']) {
-    await page.goto(path);
-    await page.waitForLoadState('networkidle');
-    const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
-    const problems = results.violations.map((v) => `${path}: ${v.id} (${v.impact}) ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`);
-    expect(problems).toEqual([]);
+  // UI-04/05: both color schemes meet AA.
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme });
+    for (const path of ['/', '/shared', '/search?q=Seal', procedurePath, `${procedurePath}/rev/A`, runPath, '/settings']) {
+      await page.goto(path);
+      await page.waitForLoadState('networkidle');
+      const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+      const problems = results.violations.map((v) => `${colorScheme} ${path}: ${v.id} (${v.impact}) ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`);
+      expect(problems).toEqual([]);
+    }
   }
 });
 

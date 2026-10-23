@@ -2,6 +2,7 @@
   import { isNoAccess, library, type Activity, type ProcedureDetail } from '../lib/api';
   import Breadcrumb from '../lib/components/Breadcrumb.svelte';
   import Dialog from '../lib/components/Dialog.svelte';
+  import Icon from '../lib/components/Icon.svelte';
   import LoadState from '../lib/components/LoadState.svelte';
   import Menu, { type MenuItem } from '../lib/components/Menu.svelte';
   import MoveDialog from '../lib/components/MoveDialog.svelte';
@@ -171,19 +172,23 @@
       {#each [...proc.revisions].reverse() as r (r.id)}
         <li>
           <a class="item" href={`/p/${proc.id}/rev/${r.letter}`} onclick={navigate}>
-            <span class="rev-letter">Rev {r.letter}</span>
-            <span class="grow muted small">
-              {r.state === 'draft' ? `Draft, started ${formatTime(r.created_ms)}` : `Locked ${formatTime(r.locked_ms)}`}
+            <span class="item-icon rev-icon" class:is-draft={r.state === 'draft'}>{r.letter}</span>
+            <span class="item-text">
+              <span class="item-title-line">
+                <span class="item-name">Rev {r.letter}</span>
+                {#if r.state === 'draft'}<span class="tag tag-draft">Draft</span>{:else}<span class="tag tag-locked">Locked</span>{/if}
+                {#if r.inactive}<span class="tag">Inactive</span>{/if}
+              </span>
+              <span class="item-meta">{r.state === 'draft' ? `Draft started ${formatTime(r.created_ms)}` : `Locked ${formatTime(r.locked_ms)}`}</span>
             </span>
-            {#if r.state === 'draft'}<span class="tag tag-draft">Draft</span>{:else}<span class="tag tag-locked">Locked</span>{/if}
-            {#if r.inactive}<span class="tag">Inactive</span>{/if}
+            <span class="chevron"><Icon name="chevron" size={18} /></span>
           </a>
         </li>
       {/each}
     </ul>
 
-    <div class="row wrap">
-      <h2 class="grow">Runs</h2>
+    <h2>Runs</h2>
+    <div class="filters" role="group" aria-label="Filter runs">
       <label class="small">
         <span class="sr-only">Revision</span>
         <select value={filters.revision} onchange={(e) => setParam('rev', (e.currentTarget as HTMLSelectElement).value)}>
@@ -206,8 +211,8 @@
           <option value={session.me?.id}>Assigned to me</option>
         </select>
       </label>
-      <label class="row small"><input type="checkbox" checked={filters.issues} onchange={(e) => setParam('issues', (e.currentTarget as HTMLInputElement).checked ? '1' : null)} /> With issues</label>
-      <label class="row small"><input type="checkbox" checked={filters.showInactive} onchange={(e) => setParam('inactive', (e.currentTarget as HTMLInputElement).checked ? '1' : null)} /> Show inactive</label>
+      <label class="chip-toggle"><input type="checkbox" checked={filters.issues} onchange={(e) => setParam('issues', (e.currentTarget as HTMLInputElement).checked ? '1' : null)} /> With issues</label>
+      <label class="chip-toggle"><input type="checkbox" checked={filters.showInactive} onchange={(e) => setParam('inactive', (e.currentTarget as HTMLInputElement).checked ? '1' : null)} /> Show inactive</label>
     </div>
     {#if runs}
       <RunList {runs} empty={latestLocked ? 'No runs yet. Start one from a locked revision.' : 'Lock a revision to start running this procedure.'} />

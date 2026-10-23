@@ -34,14 +34,30 @@
     conn.drafts = v === null ? rest : { ...rest, [vid]: v };
   }
 
-  async function commitNumber() {
-    if (numberDraft === null) return;
-    const v = numberDraft.trim();
-    if (v !== '' && !DECIMAL.test(v)) return;
+  // Keep showing (and counting) the typed value until the server has it: clearing it first made
+  // the field flash empty while saving. One send at a time, so blur + Complete don't send twice.
+  let numberSending: Promise<void> | null = null;
+
+  function commitNumber(): Promise<void> {
+    if (numberSending) return numberSending.then(() => commitNumber());
+    if (numberDraft === null) return Promise.resolve();
+    const sent = numberDraft;
+    const v = sent.trim();
+    if (v !== '' && !DECIMAL.test(v)) return Promise.resolve();
     const value = v === '' ? null : v;
-    numberDraft = null;
-    setDraft(null);
-    if (value !== (vs?.number ?? null)) await conn.submit({ type: 'verify.number_set', payload: { node_id: nodeId, verification_id: vid, value } });
+    numberSending = (async () => {
+      try {
+        if (value !== (vs?.number ?? null)) await conn.submit({ type: 'verify.number_set', payload: { node_id: nodeId, verification_id: vid, value } });
+      } finally {
+        numberSending = null;
+        // Typed again meanwhile? Keep the newer text.
+        if (numberDraft === sent) {
+          numberDraft = null;
+          setDraft(null);
+        }
+      }
+    })();
+    return numberSending;
   }
 
   function onNumberInput(v: string) {
@@ -81,8 +97,8 @@
     idleTimer = maxTimer = null;
     if (textDraft === null) return;
     const text = textDraft;
-    setDraft(null);
     if (text !== (vs?.text ?? '')) await conn.submit({ type: 'verify.text_committed', payload: { node_id: nodeId, verification_id: vid, text } });
+    if (textDraft === text || textDraft === null) setDraft(null);
   }
 
   function onTextFocus() {

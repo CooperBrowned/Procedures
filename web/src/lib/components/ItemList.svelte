@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { ListItem } from '../api';
   import { navigate } from '../router.svelte';
+  import Icon from './Icon.svelte';
 
   let { folders = [], procedures = [], empty = 'Nothing here yet.' }: { folders?: ListItem[]; procedures?: ListItem[]; empty?: string } = $props();
 
@@ -14,14 +15,15 @@
     {#each [...folders, ...procedures] as item (item.kind + item.id)}
       <li>
         <a class="item" href={href(item)} onclick={navigate}>
-          <span class="item-icon" aria-hidden="true">{item.kind === 'folder' ? '📁' : '📄'}</span>
-          <span class="grow">
-            <span class="item-name">{item.name}</span>
-            {#if item.inactive}<span class="tag">Inactive</span>{/if}
-            <span class="muted small item-meta">
-              {item.kind === 'folder' ? 'Folder' : 'Procedure'} · {item.owner_name}
+          <span class="item-icon" class:is-folder={item.kind === 'folder'}><Icon name={item.kind === 'folder' ? 'folder' : 'doc'} /></span>
+          <span class="item-text">
+            <span class="item-title-line">
+              <span class="item-name">{item.name}</span>
+              {#if item.inactive}<span class="tag">Inactive</span>{/if}
             </span>
+            <span class="item-meta">{item.kind === 'folder' ? 'Folder' : 'Procedure'} · {item.owner_name}</span>
           </span>
+          <span class="chevron"><Icon name="chevron" size={18} /></span>
         </a>
       </li>
     {/each}

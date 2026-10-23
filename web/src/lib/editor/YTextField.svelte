@@ -105,6 +105,21 @@
     autosize();
   });
 
+  // Re-fit when the field's width changes (rotating a phone, the layout reflowing).
+  $effect(() => {
+    if (!(el instanceof HTMLTextAreaElement)) return;
+    let width = 0;
+    const ro = new ResizeObserver((entries) => {
+      const w = entries[0]?.contentRect.width ?? 0;
+      if (w !== width) {
+        width = w;
+        autosize();
+      }
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  });
+
 </script>
 
 {#if wrap}

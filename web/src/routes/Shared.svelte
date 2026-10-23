@@ -31,7 +31,7 @@
   <PageHeader title="Shared with me" />
   <div class="row wrap">
     <h2 class="grow">Procedures and folders</h2>
-    <label class="row small"><input type="checkbox" checked={showInactive} onchange={(e) => setFlag('inactive', (e.currentTarget as HTMLInputElement).checked)} /> Show inactive</label>
+    <label class="chip-toggle"><input type="checkbox" checked={showInactive} onchange={(e) => setFlag('inactive', (e.currentTarget as HTMLInputElement).checked)} /> Show inactive</label>
   </div>
   {#if listing}
     <ItemList folders={listing.folders} procedures={listing.procedures} empty="Nothing has been shared with you yet. When someone shares a procedure or folder with you, it appears here." />
