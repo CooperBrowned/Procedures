@@ -491,7 +491,7 @@
         <div class="node-column stack">
         <article class="node-panel card stack" aria-labelledby="node-title">
           {#if current.parent}<p class="muted small">Step {current.number.split('.')[0]} · {current.parent.title}</p>{/if}
-          <div class="row wrap">
+          <div class="row node-head-row">
             <h2 id="node-title" class="grow" tabindex="-1"><span class="num">{current.number}</span> {current.node.title || 'Untitled'}</h2>
             {#if st?.status === 'completed'}<span class="tag tag-ok">Completed</span>{:else if st?.status === 'skipped'}<span class="tag tag-warn">Skipped</span>{:else}<span class="tag tag-muted">To do</span>{/if}
             {#if !preview}
@@ -568,7 +568,7 @@
           {#if resolved(current.node.id)}
             <button class="button" disabled={busy} onclick={undo}>Undo</button>
           {:else}
-            <button class="button" disabled={busy} onclick={() => (skipping = true)}>Skip</button>
+            <button class="button skip-btn" disabled={busy} onclick={() => (skipping = true)}>Skip</button>
             <button class="button primary" disabled={busy || currentBlockers.length > 0} onclick={complete} aria-describedby={currentBlockers.length ? 'blockers-note' : undefined}>Complete</button>
           {/if}
         {/if}

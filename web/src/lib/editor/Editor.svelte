@@ -733,16 +733,28 @@
         <span class="peer-dot" style={`--peer:${p.color}`} title={`${p.name} is editing this`} role="img" aria-label={`${p.name} is editing this`}>{p.name.slice(0, 1)}</span>
       {/each}
     </button>
+    <!-- Every row keeps room for ⋯, so titles don't rewrap when a row is selected. -->
     {#if n.id === currentId}
       <Menu items={rowActions} label={selected.size > 1 ? `Actions for the ${selected.size} selected steps` : `Actions for ${number}`} />
+    {:else}
+      <span class="row-menu-space" aria-hidden="true"></span>
     {/if}
   </li>
 {/snippet}
 
 {#if media.wide}
+  <!-- One frame around the step list and the step, with the editor's toolbar on top, so Undo and
+       Redo plainly cover both (as in a document editor). -->
+  <div class="workspace">
+  {#if editable}
+    <div class="workspace-bar" role="toolbar" aria-label="Editing">
+      {@render undoRedo()}
+    </div>
+  {/if}
   <div class="run-layout edit-layout">
-    <!-- Its height stops at the window's bottom (less the page's bottom margin), so it scrolls on its own. -->
-    <nav class="step-nav card edit-nav" aria-label="Steps" bind:this={navEl} use:fitToViewport={() => 32}>
+    <!-- Its height stops at the window's bottom (less the frame's and page's bottom margins), so
+         it scrolls on its own. -->
+    <nav class="step-nav card edit-nav" aria-label="Steps" bind:this={navEl} use:fitToViewport={() => 44}>
       <!-- Delegated from the row buttons inside (drag, arrow keys); the rows are the controls. -->
       <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
       <ol class="step-nav-list" bind:this={navList} onpointerdown={onNavDown} onpointermove={onNavMove} onpointerup={onNavUp} onpointercancel={onNavUp} onkeydown={onNavKey}>
@@ -784,14 +796,13 @@
         <div class="row edit-pager">
           <button class="button" disabled={currentIndex <= 0} onclick={() => show(flat[currentIndex - 1]?.node.id)}>← Previous</button>
           <span class="grow"></span>
-          {#if editable}{@render undoRedo()}{/if}
-          <span class="grow"></span>
           <button class="button" disabled={currentIndex >= flat.length - 1} onclick={() => show(flat[currentIndex + 1]?.node.id)}>Next →</button>
         </div>
       {:else if status.synced}
         <p class="card empty muted">No steps yet. {editable ? 'Use + Add step to write the first one.' : ''}</p>
       {/if}
     </div>
+  </div>
   </div>
 {:else}
   <div class="outline" class:selecting={selected.size > 0} bind:this={list} onpointerdown={onPointerDown} role="list">
@@ -854,9 +865,10 @@
     {/each}
   </div>
   {#if editable}
-    <div class="row wrap editor-tools">
+    <!-- Docked at the bottom of the screen while the steps scroll, so Undo is always in reach. -->
+    <div class="row editor-tools">
       <button class="button primary" onclick={() => addAndFocus(null)}>+ Add step</button>
-      <button class="button" onclick={() => paste(steps.at(-1)?.id ?? null)}>Paste steps</button>
+      <button class="button" onclick={() => paste(steps.at(-1)?.id ?? null)} aria-label="Paste steps">Paste<span class="hide-narrow"> steps</span></button>
       <span class="grow"></span>
       {@render undoRedo()}
     </div>

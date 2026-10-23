@@ -28,6 +28,9 @@
   --danger: #c9001b;
   --ok: #136c2c;
   --warn: #974c00;
+  /* Skipped steps: a true yellow (--warn reads brown); the rim keeps it 3:1 on white. */
+  --skip: #f5b700;
+  --skip-rim: #a57a00;
   --folder: #b9770e;
 
   /* Type */
@@ -80,6 +83,8 @@
     --danger: #ff6b6b;
     --ok: #3fcf63;
     --warn: #ffb547;
+    --skip: #ffc928;
+    --skip-rim: #ffc928;
     --folder: #f2b84b;
     --shadow-1: 0 1px 2px rgb(0 0 0 / 0.4);
     --shadow-2: 0 16px 40px rgb(0 0 0 / 0.55), 0 2px 8px rgb(0 0 0 / 0.4);
@@ -105,6 +110,8 @@
   --danger: #ff6b6b;
   --ok: #3fcf63;
   --warn: #ffb547;
+  --skip: #ffc928;
+  --skip-rim: #ffc928;
   --folder: #f2b84b;
   --shadow-1: 0 1px 2px rgb(0 0 0 / 0.4);
   --shadow-2: 0 16px 40px rgb(0 0 0 / 0.55), 0 2px 8px rgb(0 0 0 / 0.4);
@@ -1272,7 +1279,7 @@ details.card > summary {
 }
 
 .seg-skipped {
-  background: var(--warn);
+  background: var(--skip);
 }
 
 .progress-label {
@@ -2196,8 +2203,51 @@ details.card > summary {
   background: var(--accent-bg);
 }
 
+/* Phones: + Add step, Paste and Undo/Redo docked at the bottom while the steps scroll. */
 .editor-tools {
-  margin-top: 4px;
+  position: sticky;
+  bottom: 0;
+  z-index: 15;
+  flex-wrap: nowrap;
+  gap: 8px;
+  margin: 4px calc(-1 * var(--gutter)) 0;
+  padding: 10px var(--gutter) calc(10px + env(safe-area-inset-bottom));
+  background: var(--bar-bg);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  backdrop-filter: saturate(180%) blur(20px);
+  border-top: 1px solid var(--separator);
+}
+
+.editor-tools > .button {
+  flex: none;
+}
+
+/* Wide screens: the step list and the step in one frame, the editor's toolbar on top. */
+.workspace {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px 12px;
+  border-radius: 22px;
+  background: color-mix(in srgb, var(--text) 4%, var(--bg));
+  box-shadow: inset 0 0 0 1px var(--separator);
+}
+
+.workspace-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.workspace-bar .button {
+  min-height: 36px;
+  background: var(--surface);
+}
+
+/* The space ⋯ takes on the selected row, kept on every row. */
+.row-menu-space {
+  flex: none;
+  width: 34px;
 }
 
 /* ---- Draft editor on wide screens: the step list beside the chosen step, as in a run ---- */
@@ -2205,6 +2255,13 @@ details.card > summary {
 @media (min-width: 900px) {
   .run-layout.edit-layout {
     grid-template-columns: 340px 1fr;
+  }
+}
+
+/* Room for most step titles on one line, now that every row keeps space for ⋯. */
+@media (min-width: 1100px) {
+  .run-layout.edit-layout {
+    grid-template-columns: 380px 1fr;
   }
 
   .step-nav.edit-nav {
@@ -2596,10 +2653,20 @@ button.row-caret:hover {
   color: #fff;
 }
 
+/* Skipped: a solid yellow dot, as easy to spot as a completed tick. */
 .st-skipped {
-  background: var(--warn-bg);
-  box-shadow: inset 0 0 0 2px var(--warn);
-  color: var(--warn);
+  background: var(--skip);
+  box-shadow: inset 0 0 0 1.5px var(--skip-rim);
+  color: transparent;
+}
+
+/* Skip: tinted just enough to say "this is the exception", not to compete with Complete. */
+.button.skip-btn {
+  background: color-mix(in srgb, var(--skip) 16%, var(--surface-2));
+}
+
+.button.skip-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--skip) 26%, var(--surface-2));
 }
 
 .issue-dot {
@@ -2630,6 +2697,23 @@ button.row-caret:hover {
 .node-panel h2 {
   font-size: 1.375rem;
   line-height: 1.25;
+}
+
+/* The step's title wraps on its own; its status and history button stay on its first line. */
+.node-head-row {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+
+.node-head-row h2 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.node-head-row > .tag,
+.node-head-row > .button {
+  flex: none;
+  margin-top: 2px;
 }
 
 .history-btn {
