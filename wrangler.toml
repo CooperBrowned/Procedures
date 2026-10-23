@@ -6,6 +6,12 @@ workers_dev = false
 [build]
 command = "worker-build --release crates/worker"
 
+# Workers Logs: request and console logs kept for 3 days and searchable in the dashboard
+# (Workers & Pages → procedures → Logs). Included in the free plan up to its daily limit.
+[observability]
+enabled = true
+head_sampling_rate = 1
+
 # PWA built by `npm --prefix web run build`. API and auth routes reach the Worker first.
 [assets]
 directory = "web/dist"
