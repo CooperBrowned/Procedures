@@ -283,7 +283,7 @@ Late events are compared to the run's completion event using HLC.
 - **EXP-04** Users SHALL be able to import a procedure exported by this app (`.md` or `.zip`) as a **new procedure** (Rev A draft) in a location they can edit. Import of run exports SHALL be rejected with a clear message.
 - **EXP-05** Export → import → export of a revision SHALL produce semantically identical Markdown (round-trip fidelity), except for IDs and dates.
 - **EXP-06** Import SHALL validate the format version and report line-numbered errors for malformed input without creating partial procedures.
-- **EXP-07** Any viewer SHALL be able to export a revision (a draft as it currently is) as a printable PDF checklist, through the browser's print: every step and substep with a Done box, checkbox verifications as boxes, number verifications as write-in boxes with their unit and limits, text verifications as lines to write on, and photo verifications as "Take a picture" with a box. It SHALL print black on white in either app theme, on A4 or US Letter.
+- **EXP-07** Any viewer SHALL be able to export a revision (a draft as it currently is) as a printable PDF checklist, through the browser's print: every step and substep with a Done box, checkbox verifications as boxes, number verifications as write-in boxes with their unit and limits, text verifications as lines to write on, and photo verifications as "Take a picture" with a box. It SHALL print black on white in either app theme, on A4 or US Letter. Each step and each substep SHALL be kept on one page: one that doesn't fit in the space left starts the next page, and only that one moves.
 
 ---
 

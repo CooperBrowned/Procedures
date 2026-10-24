@@ -3363,12 +3363,25 @@ main:has(> .run-page) {
   background: #fff;
 }
 
-/* A step: number, title, Done and initials on one line, then its instructions and checks. A long
-   step carries on over the page; its title never sits alone at the bottom, and rows, list items
-   and images aren't split. */
+/* A step: number, title, Done and initials on one line, then its instructions and checks.
+   Each step and each substep is kept whole: one that doesn't fit in what's left of a page starts
+   the next page (only that one; the steps before it stay put). One taller than a whole page has
+   to break, and then at least its rows, list items and images stay in one piece. */
 .ps-node {
+  display: block;
   padding: 3mm 0 3.5mm;
   border-bottom: 0.5pt solid #c8c8c8;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.ps-node-head,
+.ps-checks tr,
+.ps-box,
+.ps-value,
+.ps-lines {
+  break-inside: avoid;
+  page-break-inside: avoid;
 }
 
 .ps-instructions li,
