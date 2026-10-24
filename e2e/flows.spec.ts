@@ -184,3 +184,21 @@ test('edit_21 a draft previewed as a run behaves like a run and saves nothing', 
   const runs = await page.evaluate(async (id) => (await (await fetch(`/api/procedures/${id}/runs`)).json()) as unknown[], pid);
   expect(runs).toEqual([]);
 });
+
+test('exp_07 a revision exports as a printable checklist', async ({ page }) => {
+  test.skip(!procedurePath, 'needs the flow above');
+  await signIn(page, 'author');
+  await page.goto(`${procedurePath}/rev/A`);
+  await page.evaluate(() => (window.print = () => {}));
+  await page.locator('.page-actions .menu-trigger').click();
+  await page.getByRole('menuitem', { name: 'Export as PDF checklist' }).click();
+  const sheet = page.locator('.print-root .print-sheet');
+  await expect(sheet.locator('.ps-node')).toHaveCount(2);
+  await expect(sheet.getByText('Check the seal')).toBeAttached();
+  await expect(sheet.locator('.ps-node').first().locator('.ps-check-mark .ps-box')).toHaveCount(1);
+  await expect(sheet.locator('.ps-value')).toHaveCount(1);
+  // Printing shows the checklist and nothing else of the app.
+  await page.emulateMedia({ media: 'print' });
+  await expect(sheet).toBeVisible();
+  await expect(page.locator('#app')).toBeHidden();
+});

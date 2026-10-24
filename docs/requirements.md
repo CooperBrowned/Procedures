@@ -283,6 +283,7 @@ Late events are compared to the run's completion event using HLC.
 - **EXP-04** Users SHALL be able to import a procedure exported by this app (`.md` or `.zip`) as a **new procedure** (Rev A draft) in a location they can edit. Import of run exports SHALL be rejected with a clear message.
 - **EXP-05** Export → import → export of a revision SHALL produce semantically identical Markdown (round-trip fidelity), except for IDs and dates.
 - **EXP-06** Import SHALL validate the format version and report line-numbered errors for malformed input without creating partial procedures.
+- **EXP-07** Any viewer SHALL be able to export a revision (a draft as it currently is) as a printable PDF checklist, through the browser's print: every step and substep with a Done box, checkbox verifications as boxes, number verifications as write-in boxes with their unit and limits, text verifications as lines to write on, and photo verifications as "Take a picture" with a box. It SHALL print black on white in either app theme, on A4 or US Letter.
 
 ---
 
@@ -489,6 +490,7 @@ Method: **A** = automated test (unit/integration/E2E in CI), **M** = manual test
 | EXP-03 | .md and .zip both download; zip links resolve offline | A |
 | EXP-04 | Import .md and .zip as new Rev A draft; run export import refused | A |
 | EXP-05 | Round-trip test on a fixture covering every feature | A |
+| EXP-07 | Printable checklist shows every step with Done, each verification in its printed form, and nothing else of the app | A |
 | EXP-06 | Malformed file → line-numbered errors, nothing created | A |
 | UI-01..03 | Full E2E suite run at 360 px and 1440 px widths; sticky elements present | A+M |
 | UI-04 | Light/dark/system | M |

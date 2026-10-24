@@ -3219,3 +3219,343 @@ main:has(> .run-page) {
   flex-direction: column;
   gap: 8px;
 }
+
+/* ---- Printable checklist (lib/print.ts, PrintChecklist.svelte) -------------------------------- */
+/* Hidden on screen; when printing it's the only thing on the page. Black on white whatever the
+   app's theme, sized in points and millimetres for A4 and US Letter. */
+
+@media screen {
+  .print-root {
+    display: none;
+  }
+}
+
+@media print {
+  html.printing body > :not(.print-root) {
+    display: none !important;
+  }
+
+  html.printing,
+  html.printing body {
+    background: #fff !important;
+    color-scheme: light;
+  }
+}
+
+@page {
+  margin: 14mm 13mm 16mm;
+
+  @bottom-right {
+    content: 'Page ' counter(page) ' of ' counter(pages);
+    font: 8pt system-ui, sans-serif;
+    color: #666;
+  }
+}
+
+.print-root {
+  --text: #000;
+  --muted: #4a4a4a;
+  --faint: #6b6b6b;
+  --border: #9a9a9a;
+  --separator: #c8c8c8;
+  --bg: #fff;
+  --surface: #fff;
+  --surface-2: #f2f2f2;
+  --accent: #000;
+  color: #000;
+  background: #fff;
+  font: 10pt/1.4 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.print-sheet h1,
+.print-sheet h2 {
+  margin: 0;
+  color: #000;
+  letter-spacing: 0;
+}
+
+.ps-head {
+  border-bottom: 1.5pt solid #000;
+  padding-bottom: 4mm;
+  margin-bottom: 5mm;
+}
+
+.ps-title-row {
+  display: flex;
+  align-items: baseline;
+  gap: 4mm;
+}
+
+.ps-title-row h1 {
+  flex: 1;
+  font-size: 18pt;
+  line-height: 1.2;
+}
+
+.ps-rev {
+  font-size: 12pt;
+  font-weight: 700;
+  border: 1pt solid #000;
+  border-radius: 2pt;
+  padding: 0.5mm 2.5mm;
+  white-space: nowrap;
+}
+
+.ps-meta {
+  margin: 1.5mm 0 0;
+  font-size: 8.5pt;
+  color: #4a4a4a;
+}
+
+.ps-desc {
+  margin: 2.5mm 0 0;
+  white-space: pre-wrap;
+}
+
+/* Fill-in lines: a label over a line to write on. */
+.ps-fields {
+  display: grid;
+  grid-template-columns: 2fr 1fr 1.6fr;
+  gap: 5mm;
+  margin-top: 4mm;
+}
+
+.ps-field {
+  display: flex;
+  flex-direction: column;
+  gap: 1mm;
+}
+
+.ps-field-label {
+  font-size: 7.5pt;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #4a4a4a;
+}
+
+.ps-write {
+  display: block;
+  height: 6.5mm;
+  border-bottom: 0.75pt solid #000;
+}
+
+.ps-legend {
+  margin: 4mm 0 0;
+  font-size: 8.5pt;
+  color: #4a4a4a;
+  display: flex;
+  align-items: center;
+  gap: 2mm;
+}
+
+/* An empty box to tick by hand. */
+.ps-box {
+  display: inline-block;
+  flex: none;
+  width: 4.2mm;
+  height: 4.2mm;
+  border: 1pt solid #000;
+  border-radius: 0.8mm;
+  vertical-align: -0.8mm;
+  background: #fff;
+}
+
+/* A step: number, title, Done and initials on one line, then its instructions and checks. A long
+   step carries on over the page; its title never sits alone at the bottom, and rows, list items
+   and images aren't split. */
+.ps-node {
+  padding: 3mm 0 3.5mm;
+  border-bottom: 0.5pt solid #c8c8c8;
+}
+
+.ps-instructions li,
+.ps-instructions p {
+  break-inside: avoid;
+}
+
+.ps-node.ps-sub {
+  margin-left: 8mm;
+}
+
+.ps-node-head {
+  display: flex;
+  align-items: baseline;
+  gap: 3mm;
+  break-after: avoid;
+}
+
+.ps-num {
+  flex: none;
+  min-width: 7mm;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.ps-node-title {
+  flex: 1;
+  font-size: 11.5pt;
+  line-height: 1.3;
+}
+
+.ps-sub .ps-node-title {
+  font-size: 10.5pt;
+}
+
+.ps-done {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 1.5mm;
+  font-size: 9pt;
+  font-weight: 600;
+}
+
+.ps-done .ps-box {
+  width: 5mm;
+  height: 5mm;
+  border-width: 1.25pt;
+}
+
+.ps-initials {
+  flex: none;
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 1.5mm;
+  font-size: 7.5pt;
+  color: #4a4a4a;
+}
+
+.ps-initials .ps-write {
+  width: 14mm;
+  height: 4.5mm;
+}
+
+.ps-instructions {
+  margin: 1.5mm 0 0 10mm;
+  font-size: 9.5pt;
+}
+
+.ps-instructions > :first-child {
+  margin-top: 0;
+}
+
+.ps-instructions > :last-child {
+  margin-bottom: 0;
+}
+
+.ps-instructions img {
+  display: block;
+  max-width: 70mm;
+  max-height: 55mm;
+  object-fit: contain;
+  margin: 2mm 0;
+  break-inside: avoid;
+}
+
+.ps-instructions table {
+  border-collapse: collapse;
+}
+
+.ps-instructions th,
+.ps-instructions td {
+  border: 0.5pt solid #9a9a9a;
+  padding: 0.8mm 2mm;
+}
+
+.ps-note {
+  break-after: avoid;
+  margin: 1.5mm 0 0 10mm;
+  font-size: 8.5pt;
+  font-style: italic;
+  color: #4a4a4a;
+}
+
+/* Verifications: tick box, what to check, where to write. */
+.ps-checks {
+  width: calc(100% - 10mm);
+  margin: 2mm 0 0 10mm;
+  border-collapse: collapse;
+}
+
+.ps-checks tr {
+  break-inside: avoid;
+}
+
+.ps-checks td {
+  border-top: 0.5pt solid #d6d6d6;
+  padding: 1.6mm 2mm 1.6mm 0;
+  vertical-align: top;
+}
+
+.ps-checks tr:first-child td {
+  border-top: none;
+}
+
+.ps-check-mark {
+  width: 7mm;
+}
+
+.ps-check-what {
+  width: 55%;
+}
+
+.ps-check-entry {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.ps-optional {
+  margin-left: 1.5mm;
+  font-size: 7.5pt;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #6b6b6b;
+}
+
+.ps-limits {
+  font-size: 8.5pt;
+  color: #4a4a4a;
+}
+
+.ps-value {
+  display: inline-block;
+  width: 32mm;
+  height: 6.5mm;
+  border: 0.75pt solid #000;
+  border-radius: 0.8mm;
+  vertical-align: middle;
+}
+
+.ps-unit {
+  display: inline-block;
+  min-width: 8mm;
+  margin-left: 1.5mm;
+  text-align: left;
+  vertical-align: middle;
+}
+
+.ps-lines {
+  display: inline-flex;
+  flex-direction: column;
+  width: 60mm;
+}
+
+.ps-lines > span {
+  height: 6mm;
+  border-bottom: 0.75pt solid #000;
+}
+
+.ps-signoff {
+  margin-top: 5mm;
+  padding-top: 2.5mm;
+  border-top: 1.5pt solid #000;
+  break-inside: avoid;
+}
+
+.ps-signoff h2 {
+  font-size: 11pt;
+}

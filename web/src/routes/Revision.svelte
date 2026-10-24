@@ -18,6 +18,7 @@
   import { toContent } from '../lib/editor/doc';
   import Editor from '../lib/editor/Editor.svelte';
   import { uuidv7 } from '../lib/ids';
+  import { printChecklist } from '../lib/print';
   import { revisionApi, type RevisionDetail } from '../lib/editor/revisions';
   import { runsApi, type RunSummary } from '../lib/run/api';
   import { navigate, router } from '../lib/router.svelte';
@@ -166,6 +167,21 @@
     router.go(`${router.path}${q.size ? `?${q}` : ''}`, { replace: true });
   }
 
+  /** A paper checklist of this revision (a draft as it is now), through the browser's print/PDF. */
+  function exportPdf() {
+    if (!rev || !proc) return;
+    feedback.attempt(() =>
+      printChecklist({
+        title: proc!.title,
+        description: proc!.description ?? '',
+        letter: rev!.letter,
+        content: previewContent(),
+        lockedMs: rev!.state === 'locked' ? rev!.locked_ms : null,
+        hash: rev!.content_hash ?? null,
+      }),
+    );
+  }
+
   const restartPreview = () => (preview = { content: previewContent(), key: uuidv7() });
 
   $effect(() => {
@@ -183,6 +199,7 @@
       { label: 'Paste steps', hidden: !isDraft || !canEdit, onselect: () => editor?.paste() },
       { label: 'Copy all steps', hidden: isDraft, onselect: () => feedback.attempt(() => copyNodes(rev!.content.steps)).then(() => toast('Copied all steps')) },
       { label: 'Export…', onselect: () => (exporting = true) },
+      { label: 'Export as PDF checklist', onselect: exportPdf },
       { label: 'New revision', hidden: isDraft || !canEdit || hasActiveDraft || latest?.id !== rev.id, onselect: newRevision },
       { label: rev.inactive ? 'Reactivate revision' : 'Mark revision inactive', hidden: !canEdit, danger: !rev.inactive, onselect: toggleInactive },
     ];
