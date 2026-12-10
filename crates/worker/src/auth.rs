@@ -204,7 +204,13 @@ async fn signup_allowed(db: &worker::D1Database, env: &Env, email: &str) -> Resu
         stmt(db, "SELECT 1 AS invited FROM grants WHERE subject_kind = 'email' AND subject_id = ?1 COLLATE NOCASE LIMIT 1", &[s(email)])?
             .first(None)
             .await?;
-    Ok(invite.is_some())
+    if invite.is_some() {
+        return Ok(true);
+    }
+    // WS-05: an admin added this email to a workspace. (Invite links don't count: WS-06.)
+    let member: Option<serde_json::Value> =
+        stmt(db, "SELECT 1 AS invited FROM workspace_members WHERE email = ?1 COLLATE NOCASE LIMIT 1", &[s(email)])?.first(None).await?;
+    Ok(member.is_some())
 }
 
 /// Create or refresh the user row, recompute org membership (ORG-04), apply the initial admin
@@ -271,6 +277,26 @@ async fn sign_in_user(
     batch.push(stmt(
         db,
         "UPDATE OR IGNORE grants SET subject_kind = 'user', subject_id = ?1 WHERE subject_kind = 'email' AND subject_id = ?2 COLLATE NOCASE",
+        &[s(&user_id), s(email)],
+    )?);
+    // WS-03: everyone has a personal workspace (idempotent; also covers accounts made before v0.3).
+    let (ws_id, member_id) = (new_id()?, new_id()?);
+    batch.push(stmt(
+        db,
+        "INSERT INTO workspaces (id, name, personal_owner_id, created_by, created_ms, updated_ms)
+         SELECT ?1, 'Personal', ?2, ?2, ?3, ?3 WHERE NOT EXISTS (SELECT 1 FROM workspaces WHERE personal_owner_id = ?2)",
+        &[s(&ws_id), s(&user_id), n(now)],
+    )?);
+    batch.push(stmt(
+        db,
+        "INSERT OR IGNORE INTO workspace_members (id, workspace_id, user_id, role, added_by, created_ms)
+         SELECT ?1, w.id, ?2, 'admin', ?2, ?3 FROM workspaces w WHERE w.personal_owner_id = ?2",
+        &[s(&member_id), s(&user_id), n(now)],
+    )?);
+    // WS-05: pending memberships for this email become real ones.
+    batch.push(stmt(
+        db,
+        "UPDATE OR IGNORE workspace_members SET user_id = ?1, email = NULL WHERE email = ?2 COLLATE NOCASE AND user_id IS NULL",
         &[s(&user_id), s(email)],
     )?);
     batch.push(audit(db, now, Some(&user_id), "auth.sign_in", "user", &user_id, None, serde_json::json!({ "org_id": org_id }))?);

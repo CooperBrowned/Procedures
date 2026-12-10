@@ -106,12 +106,6 @@ export interface History {
   chain: { ok: true; head: string } | { ok: false; broken_at: number };
 }
 
-export interface OrgUser {
-  id: string;
-  display_name: string;
-  email: string;
-}
-
 export interface EventResult {
   id: string;
   status: 'accepted' | 'rejected' | 'duplicate' | 'invalid';
@@ -144,7 +138,6 @@ export const runsApi = {
     return api<RunSummary[]>(`/api/procedures/${seg(procedureId)}/runs?${q}`);
   },
   assigned: () => api<RunSummary[]>('/api/assigned'),
-  orgUsers: (q = '') => api<OrgUser[]>(`/api/org-users?q=${seg(q)}`),
 };
 
 /** Every node in display order with its number (EDIT-04). */

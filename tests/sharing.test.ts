@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Client, email, ROOT_ADMIN } from './client';
+import { Client, email, ROOT_ADMIN, sql } from './client';
 
 async function newProcedure(c: Client, title: string, folder_id?: string): Promise<string> {
   const res = await c.post('/api/procedures', { title, folder_id });
@@ -35,22 +35,13 @@ describe('share modes (SHR-02)', () => {
     expect((await owner.get(`/api/procedures/${id}/shares`)).body.grants).toHaveLength(1);
   });
 
-  it('share with the owner’s org at a chosen role; outsiders get nothing', async () => {
+  it('WS-11 share-with-org is retired: new org grants are refused', async () => {
     const owner = await Client.login(email('umd.edu'));
-    const colleague = await Client.login(email('terpmail.umd.edu'));
-    const outsider = await Client.login(email('gmail.com'));
     const id = await newProcedure(owner, 'Team checklist');
-    const res = await owner.post(`/api/procedures/${id}/shares`, { kind: 'org', role: 'editor' });
-    expect(res.body.grants[0]).toMatchObject({ kind: 'org', label: 'University of Maryland', role: 'editor' });
-    expect(await roleOn(colleague, id)).toBe('editor');
-    expect(await roleOn(outsider, id)).toBe(403);
-  });
-
-  it('ORG-03 share-with-org is unavailable when the owner is in no org', async () => {
-    const owner = await Client.login(email('gmail.com'));
-    const id = await newProcedure(owner, 'No org');
-    expect((await owner.get(`/api/procedures/${id}/shares`)).body.owner_org).toBeNull();
-    expect((await owner.post(`/api/procedures/${id}/shares`, { kind: 'org', role: 'viewer' })).status).toBe(400);
+    expect((await owner.post(`/api/procedures/${id}/shares`, { kind: 'org', role: 'editor' })).status).toBe(400);
+    const noOrg = await Client.login(email('gmail.com'));
+    const id2 = await newProcedure(noOrg, 'No org');
+    expect((await noOrg.post(`/api/procedures/${id2}/shares`, { kind: 'org', role: 'viewer' })).status).toBe(400);
   });
 
   it('share with everyone is view-only for any signed-in stranger, and stays out of their lists', async () => {
@@ -130,14 +121,16 @@ describe('access rules', () => {
     expect(await roleOn(friend, id)).toBe(403);
   });
 
-  it('ORG-04 org grants follow membership when an admin removes a domain', async () => {
+  it('ORG-04 org grants made before v0.3 keep working and follow membership', async () => {
     const tag = Date.now().toString(36);
     const admin = await Client.login(ROOT_ADMIN);
     const org = (await admin.post('/api/admin/orgs', { name: `Club ${tag}`, domains: ['club-c.test', 'club-d.test'] })).body;
     const owner = await Client.login(email('club-c.test'));
     const member = await Client.login(email('club-d.test'));
     const id = await newProcedure(owner, 'Club procedure');
-    await owner.post(`/api/procedures/${id}/shares`, { kind: 'org', role: 'viewer' });
+    // New org grants are refused since v0.3 (WS-11); one made before still counts.
+    sql(`INSERT INTO grants (id, resource_type, resource_id, subject_kind, subject_id, role, created_by, created_ms)
+         SELECT lower(hex(randomblob(16))), 'procedure', '${id}', 'org', '${org.id}', 'viewer', owner_id, 0 FROM procedures WHERE id = '${id}'`);
     expect(await roleOn(member, id)).toBe('viewer');
     await admin.del(`/api/admin/orgs/${org.id}/domains/club-d.test`);
     expect(await roleOn(member, id)).toBe(403);

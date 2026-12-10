@@ -97,6 +97,39 @@ pub async fn list_orgs(req: &Request, env: &Env) -> Result<Response, ApiError> {
     http::json(&load_orgs(&d1(env)?).await?)
 }
 
+#[derive(Serialize, Deserialize)]
+struct WorkspaceRow {
+    id: String,
+    name: String,
+    #[serde(deserialize_with = "crate::db::int_bool")]
+    personal: bool,
+    #[serde(deserialize_with = "crate::db::int_bool")]
+    archived: bool,
+    members: f64,
+    procedures: f64,
+    image_bytes: f64,
+    created_ms: f64,
+}
+
+/// GET /api/admin/workspaces — WS-12: names, member counts and storage, never contents (ORG-06).
+pub async fn list_workspaces(req: &Request, env: &Env) -> Result<Response, ApiError> {
+    require_admin(req, env).await?;
+    let db = d1(env)?;
+    let rows: Vec<WorkspaceRow> = crate::db::all(
+        &db,
+        "SELECT w.id, w.name, (w.personal_owner_id IS NOT NULL) AS personal, w.archived, w.created_ms,
+                (SELECT COUNT(*) FROM workspace_members m WHERE m.workspace_id = w.id) AS members,
+                (SELECT COUNT(*) FROM procedures p WHERE p.workspace_id = w.id) AS procedures,
+                COALESCE((SELECT SUM(i.bytes) FROM images i WHERE i.sha256 IN (
+                   SELECT r.sha256 FROM image_refs r JOIN procedures p ON p.id = r.procedure_id WHERE p.workspace_id = w.id)), 0) AS image_bytes
+         FROM workspaces w
+         ORDER BY personal, w.archived, w.name COLLATE NOCASE",
+        &[],
+    )
+    .await?;
+    http::json(&rows)
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct CreateOrg {

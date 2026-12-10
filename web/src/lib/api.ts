@@ -50,6 +50,18 @@ export interface Org {
   member_count: number;
 }
 
+/** WS-12: what a system admin sees of a workspace — never its contents. */
+export interface AdminWorkspace {
+  id: string;
+  name: string;
+  personal: boolean;
+  archived: boolean;
+  members: number;
+  procedures: number;
+  image_bytes: number;
+  created_ms: number;
+}
+
 export interface AdminUser extends Me {
   /** Admin via deploy config; can't be revoked in the app. */
   config_admin: boolean;
@@ -77,6 +89,7 @@ export const admin = {
   addDomain: (id: string, domain: string) => api<Org>(`/api/admin/orgs/${seg(id)}/domains`, json('POST', { domain })),
   removeDomain: (id: string, domain: string) => api<Org>(`/api/admin/orgs/${seg(id)}/domains/${seg(domain)}`, { method: 'DELETE' }),
   users: (q: string) => api<AdminUser[]>(`/api/admin/users?q=${encodeURIComponent(q)}`),
+  workspaces: () => api<AdminWorkspace[]>('/api/admin/workspaces'),
   setAdmin: (id: string, is_admin: boolean) => api<AdminUser>(`/api/admin/users/${seg(id)}/admin`, json('PUT', { is_admin })),
 };
 
@@ -113,6 +126,7 @@ export interface FolderDetail extends Listing {
   owner_name: string;
   inactive: boolean;
   role: Role;
+  workspace: WsInfo | null;
   breadcrumb: Crumb[];
 }
 
@@ -137,6 +151,7 @@ export interface ProcedureDetail {
   updated_ms: number;
   role: Role;
   folder_id: string | null;
+  workspace: WsInfo | null;
   breadcrumb: Crumb[];
   revisions: RevisionSummary[];
 }
@@ -158,7 +173,6 @@ export interface Shares {
 
 export type NewShare =
   | { kind: 'email'; email: string; role: 'viewer' | 'editor' }
-  | { kind: 'org'; role: 'viewer' | 'editor' }
   | { kind: 'everyone' };
 
 export interface Notice {
@@ -192,12 +206,16 @@ export const library = {
   folder: (id: string, showInactive = false) => api<FolderDetail>(`/api/folders/${seg(id)}${inactiveQuery(showInactive)}`),
   procedure: (id: string) => api<ProcedureDetail>(`/api/procedures/${seg(id)}`),
   activity: (id: string) => api<Activity[]>(`/api/procedures/${seg(id)}/activity`),
-  createProcedure: (title: string, folder_id: string | null, description = '') =>
-    api<{ id: string }>('/api/procedures', json('POST', { title, description, folder_id })),
-  createFolder: (name: string, parent_id: string | null) => api<{ id: string }>('/api/folders', json('POST', { name, parent_id })),
+  /** With no folder, it goes to the root of `workspace_id` (default: the personal workspace). */
+  createProcedure: (title: string, folder_id: string | null, description = '', workspace_id: string | null = null) =>
+    api<{ id: string }>('/api/procedures', json('POST', { title, description, folder_id, ...(workspace_id ? { workspace_id } : {}) })),
+  createFolder: (name: string, parent_id: string | null, workspace_id: string | null = null) =>
+    api<{ id: string }>('/api/folders', json('POST', { name, parent_id, ...(workspace_id ? { workspace_id } : {}) })),
   update: (kind: Kind, id: string, changes: { name?: string; description?: string; inactive?: boolean }) =>
     api<{ ok: true }>(`/api/${plural(kind)}/${seg(id)}`, json('PATCH', changes)),
-  move: (kind: Kind, id: string, folder_id: string | null) => api<{ ok: true }>(`/api/${plural(kind)}/${seg(id)}/move`, json('POST', { folder_id })),
+  /** `folder_id: null` = a workspace root (default: the item's own workspace). */
+  move: (kind: Kind, id: string, folder_id: string | null, workspace_id: string | null = null) =>
+    api<{ ok: true }>(`/api/${plural(kind)}/${seg(id)}/move`, json('POST', { folder_id, ...(workspace_id && !folder_id ? { workspace_id } : {}) })),
 };
 
 export const sharing = {
@@ -219,3 +237,86 @@ export const isNoAccess = (e: unknown) => e instanceof ApiError && e.status === 
 export function signInUrl(returnPath: string): string {
   return `/auth/google/start?return=${encodeURIComponent(returnPath)}`;
 }
+
+// Workspaces (§20)
+
+export type WsRole = 'admin' | 'editor' | 'viewer';
+
+/** A workspace as the signed-in user sees it; `role` is null when they aren't a member. */
+export interface WsInfo {
+  id: string;
+  name: string;
+  personal: boolean;
+  archived: boolean;
+  role: WsRole | null;
+}
+
+export interface WorkspaceSummary extends WsInfo {
+  role: WsRole;
+  members: number;
+}
+
+export interface WorkspaceDetail extends WsInfo, Listing {}
+
+export interface Member {
+  id: string;
+  user_id: string | null;
+  email: string;
+  name: string | null;
+  role: WsRole;
+  created_ms: number;
+}
+
+export interface InviteLink {
+  id: string;
+  role: 'editor' | 'viewer';
+  expires_ms: number | null;
+  max_uses: number | null;
+  uses: number;
+  domain: string | null;
+  created_ms: number;
+  revoked_ms: number | null;
+  created_by_name: string | null;
+}
+
+export interface InvitePreview {
+  workspace_id: string;
+  workspace_name: string;
+  role: 'editor' | 'viewer';
+  current_role: WsRole | null;
+  problem: string | null;
+}
+
+export interface Person {
+  id: string;
+  display_name: string;
+  email: string;
+}
+
+const ws = (id: string) => `/api/workspaces/${seg(id)}`;
+
+export const workspaces = {
+  list: () => api<WorkspaceSummary[]>('/api/workspaces'),
+  get: (id: string, showInactive = false) => api<WorkspaceDetail>(`${ws(id)}${inactiveQuery(showInactive)}`),
+  create: (name: string) => api<{ id: string }>('/api/workspaces', json('POST', { name })),
+  update: (id: string, changes: { name?: string; archived?: boolean }) => api<{ ok: true }>(ws(id), json('PATCH', changes)),
+  members: (id: string) => api<Member[]>(`${ws(id)}/members`),
+  addMember: (id: string, email: string, role: 'editor' | 'viewer') => api<Member[]>(`${ws(id)}/members`, json('POST', { email, role })),
+  setRole: (id: string, memberId: string, role: WsRole) => api<Member[]>(`${ws(id)}/members/${seg(memberId)}`, json('PATCH', { role })),
+  removeMember: (id: string, memberId: string) => api<{ ok: true }>(`${ws(id)}/members/${seg(memberId)}`, { method: 'DELETE' }),
+  people: (id: string, q = '') => api<Person[]>(`${ws(id)}/people?q=${seg(q)}`),
+  invites: (id: string) => api<InviteLink[]>(`${ws(id)}/invites`),
+  createInvite: (id: string, link: { role: 'editor' | 'viewer'; expires_ms?: number; max_uses?: number; domain?: string }) =>
+    api<{ id: string; token: string; path: string }>(`${ws(id)}/invites`, json('POST', link)),
+  revokeInvite: (id: string, linkId: string) => api<{ ok: true }>(`${ws(id)}/invites/${seg(linkId)}/revoke`, json('POST', {})),
+  previewInvite: (token: string) => request<InvitePreview>(`/api/invites/${seg(token)}`),
+  acceptInvite: (token: string) =>
+    api<{ workspace_id: string; role: WsRole; joined: boolean }>(`/api/invites/${seg(token)}/accept`, json('POST', {})),
+};
+
+export const ROLE_LABEL: Record<WsRole, string> = { admin: 'Admin', editor: 'Editor', viewer: 'Viewer' };
+export const ROLE_HELP: Record<WsRole, string> = {
+  viewer: 'Can see everything in the workspace and export it, but can’t change anything.',
+  editor: 'Can create and edit procedures, run them, and (soon) manage parts and stock.',
+  admin: 'Everything an editor can, plus members, invite links, the part numbering scheme and archiving.',
+};

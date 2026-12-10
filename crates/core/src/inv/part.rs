@@ -1,0 +1,724 @@
+//! Parts (§21) and how their IPNs are given (§22): creation, revisions, which fields a lock
+//! freezes, obsolete/void, re-filing. Pure rules; the Workspace DO stores the records and
+//! appends ledger entries for every change (PART-23).
+
+use super::bom::{lock_blockers, BomLine, Catalog, LockBlocker, PartInfo, RevInfo};
+use super::ipn::{format_ipn, IpnError, Kind, Scheme, YearTree};
+use super::qty::Qty;
+use super::stock::Tracking;
+use super::units::{Factors, Form};
+use crate::revletter::{index_for_letter, letter_for_index};
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+pub const MAX_NAME_CHARS: usize = 200;
+pub const MAX_DESCRIPTION_CHARS: usize = 50_000;
+pub const MAX_NOTES_CHARS: usize = 10_000;
+pub const MAX_PARAMETERS: usize = 50;
+pub const MAX_VOID_REASON_CHARS: usize = 1_000;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Source {
+    Make,
+    Buy,
+}
+
+/// PART-06. `value` is text or a canonical decimal string.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Parameter {
+    pub name: String,
+    pub value: String,
+    #[serde(default)]
+    pub unit: Option<String>,
+}
+
+/// A catalogue part's place in a year's tree (IPN-09). The first is its original filing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Filing {
+    pub year: u8,
+    pub category_id: String,
+    pub ipn: String,
+}
+
+/// PART-13..18: one revision of a designed part.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Revision {
+    pub id: String,
+    pub letter: String,
+    pub year: u8,
+    pub category_id: String,
+    pub ipn: String,
+    pub locked: bool,
+    pub inactive: bool,
+    /// Set when a later revision is locked (PART-17).
+    pub superseded_by: Option<String>,
+    // Frozen by a lock (PART-15):
+    pub description: String,
+    pub form: Form,
+    pub factors: Factors,
+    pub design_mass: Option<Qty>,
+    pub parameters: Vec<Parameter>,
+    pub bom: Vec<BomLine>,
+    pub photos: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Void {
+    pub by: String,
+    pub at_ms: u64,
+    pub reason: String,
+}
+
+/// A part as the Workspace DO stores it. Revision-scoped fields of designed parts live on
+/// [`Revision`]; catalogue parts keep them here (they have no revisions).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Part {
+    pub id: String,
+    pub number: u32,
+    pub kind: Kind,
+    pub name: String,
+    pub is_mix: bool,
+    pub tracking: Tracking,
+    pub source: Option<Source>,
+    pub notes: String,
+    pub est_price: Option<Qty>,
+    pub min_qty: Option<Qty>,
+    pub build_hours: Option<Qty>,
+    pub lead_days: Option<Qty>,
+    pub manufacturer: String,
+    pub mpn: String,
+    pub obsolete: bool,
+    pub void: Option<Void>,
+    pub copied_from: Option<String>,
+    /// Catalogue only.
+    pub filings: Vec<Filing>,
+    /// Designed only, oldest first.
+    pub revisions: Vec<Revision>,
+    /// Catalogue parts' own copies of the revision-scoped fields.
+    pub description: String,
+    pub form: Form,
+    pub factors: Factors,
+    pub parameters: Vec<Parameter>,
+    pub photos: Vec<String>,
+}
+
+#[derive(Debug, Error, Clone, PartialEq, Eq)]
+pub enum PartError {
+    #[error(transparent)]
+    Ipn(#[from] IpnError),
+    #[error("names are 1–{MAX_NAME_CHARS} characters")]
+    BadName,
+    #[error("{0} is too long")]
+    TooLong(&'static str),
+    #[error("a part can have at most {MAX_PARAMETERS} parameters")]
+    TooManyParameters,
+    #[error("only designed parts can be a mix")]
+    MixMustBeDesigned,
+    #[error("a mix never holds stock, so it can't be serial- or lot-tracked")]
+    MixTracking,
+    #[error("this part is void, so it can't be changed")]
+    Void,
+    #[error("Rev {0} is locked; start a new revision to change it")]
+    Locked(String),
+    #[error("Rev {0} is still a draft; lock or abandon it before starting another")]
+    DraftExists(String),
+    #[error("catalogue parts don't have revisions")]
+    NoRevisions,
+    #[error("no such revision")]
+    UnknownRevision,
+    #[error("an inactive draft can't be locked")]
+    InactiveDraft,
+    #[error("only drafts can be marked inactive or active again")]
+    NotADraft,
+    #[error("tracking can't change once the part has stock")]
+    TrackingHasStock,
+    #[error("that isn't one of this part's numbers")]
+    WrongIpn,
+    #[error("give a reason")]
+    NoReason,
+    #[error("it's already filed in the current year")]
+    AlreadyCurrent,
+    #[error("unknown field {0}")]
+    UnknownField(String),
+    #[error("{0} doesn't apply to {1} parts")]
+    NotForKind(&'static str, &'static str),
+    #[error("this revision can't be locked: {}", .0.iter().map(|b| format!("{b:?}")).collect::<Vec<_>>().join(", "))]
+    Blocked(Vec<LockBlocker>),
+}
+
+/// PART-05: the suggested tracking mode for a new part.
+pub fn suggest_tracking(kind: Kind, is_mix: bool, expected_qty: Option<u32>, expires_or_critical: bool) -> Tracking {
+    if is_mix {
+        return Tracking::None;
+    }
+    match kind {
+        Kind::Designed => match expected_qty {
+            Some(n) if n < 10 => Tracking::Serial,
+            Some(_) => Tracking::Lot,
+            None => Tracking::Serial,
+        },
+        Kind::Catalogue if expires_or_critical => Tracking::Lot,
+        Kind::Catalogue => Tracking::None,
+    }
+}
+
+fn check_name(name: &str) -> Result<String, PartError> {
+    let n = name.trim();
+    if n.is_empty() || n.chars().count() > MAX_NAME_CHARS {
+        return Err(PartError::BadName);
+    }
+    Ok(n.to_string())
+}
+
+fn check_len(what: &'static str, s: &str, max: usize) -> Result<(), PartError> {
+    if s.chars().count() > max {
+        return Err(PartError::TooLong(what));
+    }
+    Ok(())
+}
+
+/// What the create form sends (IPN-10: category from the cascading dropdowns).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NewPart {
+    pub kind: Kind,
+    pub name: String,
+    pub category_id: String,
+    pub form: Form,
+    #[serde(default)]
+    pub factors: Factors,
+    pub tracking: Tracking,
+    #[serde(default)]
+    pub is_mix: bool,
+    #[serde(default)]
+    pub source: Option<Source>,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub manufacturer: String,
+    #[serde(default)]
+    pub mpn: String,
+    #[serde(default)]
+    pub copied_from: Option<String>,
+}
+
+/// IPN-01/02/10, PART-02..05, PART-13: make a part with the next number. A designed part
+/// starts with draft Rev A. Returns the part and the counter's next value.
+pub fn create(scheme: &Scheme, tree: &YearTree, next_number: u32, new: NewPart, part_id: String, rev_id: String) -> Result<(Part, u32), PartError> {
+    let name = check_name(&new.name)?;
+    check_len("the description", &new.description, MAX_DESCRIPTION_CHARS)?;
+    let number = scheme.check_number(next_number)?;
+    if new.is_mix && new.kind != Kind::Designed {
+        return Err(PartError::MixMustBeDesigned);
+    }
+    if new.is_mix && new.tracking != Tracking::None {
+        return Err(PartError::MixTracking);
+    }
+    let (filings, revisions) = match new.kind {
+        Kind::Catalogue => {
+            let ipn = format_ipn(scheme, Kind::Catalogue, tree, &new.category_id, number, None)?;
+            (vec![Filing { year: tree.year, category_id: new.category_id.clone(), ipn }], vec![])
+        }
+        Kind::Designed => {
+            let ipn = format_ipn(scheme, Kind::Designed, tree, &new.category_id, number, Some("A"))?;
+            let rev = Revision {
+                id: rev_id,
+                letter: "A".into(),
+                year: tree.year,
+                category_id: new.category_id.clone(),
+                ipn,
+                locked: false,
+                inactive: false,
+                superseded_by: None,
+                description: new.description.clone(),
+                form: new.form,
+                factors: new.factors.clone(),
+                design_mass: None,
+                parameters: vec![],
+                bom: vec![],
+                photos: vec![],
+            };
+            (vec![], vec![rev])
+        }
+    };
+    let part = Part {
+        id: part_id,
+        number,
+        kind: new.kind,
+        name,
+        is_mix: new.is_mix,
+        tracking: new.tracking,
+        source: if new.kind == Kind::Designed { new.source.or(Some(Source::Make)) } else { Some(Source::Buy) },
+        notes: String::new(),
+        est_price: None,
+        min_qty: None,
+        build_hours: None,
+        lead_days: None,
+        manufacturer: new.manufacturer.trim().to_string(),
+        mpn: new.mpn.trim().to_string(),
+        obsolete: false,
+        void: None,
+        copied_from: new.copied_from,
+        filings,
+        revisions,
+        description: if new.kind == Kind::Catalogue { new.description } else { String::new() },
+        form: new.form,
+        factors: new.factors,
+        parameters: vec![],
+        photos: vec![],
+    };
+    Ok((part, number + 1))
+}
+
+impl Part {
+    pub fn kind_name(&self) -> &'static str {
+        match self.kind {
+            Kind::Designed => "designed",
+            Kind::Catalogue => "catalogue",
+        }
+    }
+
+    /// IPN-03: every IPN this part has had, oldest first (for search and the part page).
+    pub fn all_ipns(&self) -> Vec<&str> {
+        match self.kind {
+            Kind::Catalogue => self.filings.iter().map(|f| f.ipn.as_str()).collect(),
+            Kind::Designed => self.revisions.iter().map(|r| r.ipn.as_str()).collect(),
+        }
+    }
+
+    /// The IPN shown by default: the current filing, or the latest locked revision (else the draft).
+    pub fn current_ipn(&self) -> &str {
+        match self.kind {
+            Kind::Catalogue => self.filings.last().map_or("", |f| f.ipn.as_str()),
+            Kind::Designed => self.latest_locked().or_else(|| self.revisions.last()).map_or("", |r| r.ipn.as_str()),
+        }
+    }
+
+    pub fn latest_locked(&self) -> Option<&Revision> {
+        self.revisions.iter().rev().find(|r| r.locked)
+    }
+
+    pub fn draft(&self) -> Option<&Revision> {
+        self.revisions.iter().find(|r| !r.locked && !r.inactive)
+    }
+
+    pub fn revision(&self, id: &str) -> Option<&Revision> {
+        self.revisions.iter().find(|r| r.id == id)
+    }
+
+    fn revision_mut(&mut self, id: &str) -> Result<&mut Revision, PartError> {
+        self.revisions.iter_mut().find(|r| r.id == id).ok_or(PartError::UnknownRevision)
+    }
+
+    fn not_void(&self) -> Result<(), PartError> {
+        if self.void.is_some() {
+            return Err(PartError::Void);
+        }
+        Ok(())
+    }
+
+    /// The form used for stock and BOMs: the latest locked revision's, else the draft's.
+    pub fn effective_form(&self) -> (Form, &Factors) {
+        match self.kind {
+            Kind::Catalogue => (self.form, &self.factors),
+            Kind::Designed => self.latest_locked().or_else(|| self.revisions.last()).map_or((self.form, &self.factors), |r| (r.form, &r.factors)),
+        }
+    }
+
+    /// What BOM logic needs (bom::Catalog).
+    pub fn info(&self) -> PartInfo {
+        let (form, factors) = self.effective_form();
+        PartInfo {
+            kind: self.kind,
+            form,
+            factors: factors.clone(),
+            tracking: self.tracking,
+            is_mix: self.is_mix,
+            design_mass: self.latest_locked().and_then(|r| r.design_mass),
+            est_price: self.est_price,
+            obsolete: self.obsolete,
+            void: self.void.is_some(),
+        }
+    }
+
+    pub fn rev_info(&self, rev: &Revision) -> RevInfo {
+        RevInfo { letter: rev.letter.clone(), locked: rev.locked, inactive: rev.inactive, superseded_by: rev.superseded_by.clone(), bom: rev.bom.clone() }
+    }
+
+    /// PART-13/14, IPN-08: start the next revision as a copy of the latest locked one. Under a
+    /// later year stamp it takes that year and a category in the current tree.
+    pub fn start_revision(&mut self, scheme: &Scheme, tree: &YearTree, category_id: Option<&str>, rev_id: String) -> Result<&Revision, PartError> {
+        self.not_void()?;
+        if self.kind != Kind::Designed {
+            return Err(PartError::NoRevisions);
+        }
+        if let Some(d) = self.draft() {
+            return Err(PartError::DraftExists(d.letter.clone()));
+        }
+        let base = self.latest_locked().ok_or(PartError::UnknownRevision)?.clone();
+        let last_index = self.revisions.iter().filter_map(|r| index_for_letter(&r.letter)).max().unwrap_or(0);
+        let letter = letter_for_index(last_index + 1);
+        let category = match category_id {
+            Some(c) => c.to_string(),
+            None if base.year == tree.year => base.category_id.clone(),
+            None => return Err(PartError::Ipn(IpnError::UnknownCategory)),
+        };
+        let ipn = format_ipn(scheme, Kind::Designed, tree, &category, self.number, Some(&letter))?;
+        self.revisions.push(Revision {
+            id: rev_id,
+            letter,
+            year: tree.year,
+            category_id: category,
+            ipn,
+            locked: false,
+            inactive: false,
+            superseded_by: None,
+            ..base
+        });
+        Ok(self.revisions.last().expect("just pushed"))
+    }
+
+    /// PART-15/17/18: lock a draft; the previous locked revision becomes superseded. The
+    /// caller passes the workspace catalogue (with this part in it) for the BOM checks.
+    pub fn lock(&mut self, cat: &dyn Catalog, tree: &YearTree, rev_id: &str) -> Result<(), PartError> {
+        self.not_void()?;
+        let rev = self.revision(rev_id).ok_or(PartError::UnknownRevision)?;
+        if rev.locked {
+            return Err(PartError::Locked(rev.letter.clone()));
+        }
+        if rev.inactive {
+            return Err(PartError::InactiveDraft);
+        }
+        let leaf = tree.year == rev.year && tree.get(&rev.category_id).is_some() && tree.is_leaf(&rev.category_id);
+        let blockers = lock_blockers(cat, &self.id, &self.name, leaf, &rev.bom);
+        if !blockers.is_empty() {
+            return Err(PartError::Blocked(blockers));
+        }
+        let previous = self.latest_locked().map(|r| r.id.clone());
+        let new_id = rev_id.to_string();
+        if let Some(p) = previous {
+            self.revision_mut(&p)?.superseded_by = Some(new_id.clone());
+        }
+        self.revision_mut(&new_id)?.locked = true;
+        Ok(())
+    }
+
+    /// PART-14: abandon or restore a draft.
+    pub fn set_draft_inactive(&mut self, rev_id: &str, inactive: bool) -> Result<(), PartError> {
+        self.not_void()?;
+        let other_draft = self.revisions.iter().any(|r| r.id != rev_id && !r.locked && !r.inactive);
+        let rev = self.revision_mut(rev_id)?;
+        if rev.locked {
+            return Err(PartError::NotADraft);
+        }
+        if !inactive && other_draft {
+            return Err(PartError::DraftExists(rev.letter.clone()));
+        }
+        rev.inactive = inactive;
+        Ok(())
+    }
+
+    /// PART-20: void needs one of the part's IPNs typed exactly (case-insensitive) and a reason.
+    pub fn void(&mut self, typed_ipn: &str, reason: &str, by: &str, at_ms: u64) -> Result<(), PartError> {
+        self.not_void()?;
+        let typed = typed_ipn.trim();
+        if !self.all_ipns().iter().any(|i| i.eq_ignore_ascii_case(typed)) {
+            return Err(PartError::WrongIpn);
+        }
+        let reason = reason.trim();
+        if reason.is_empty() {
+            return Err(PartError::NoReason);
+        }
+        check_len("the reason", reason, MAX_VOID_REASON_CHARS)?;
+        self.void = Some(Void { by: by.to_string(), at_ms, reason: reason.to_string() });
+        Ok(())
+    }
+
+    /// IPN-09: file a catalogue part into the current year's tree; the old IPN stays an alias.
+    pub fn refile(&mut self, scheme: &Scheme, tree: &YearTree, category_id: &str) -> Result<&Filing, PartError> {
+        self.not_void()?;
+        if self.kind != Kind::Catalogue {
+            return Err(PartError::NotForKind("re-filing", "designed"));
+        }
+        if self.filings.last().is_some_and(|f| f.year == tree.year) {
+            return Err(PartError::AlreadyCurrent);
+        }
+        let ipn = format_ipn(scheme, Kind::Catalogue, tree, category_id, self.number, None)?;
+        self.filings.push(Filing { year: tree.year, category_id: category_id.to_string(), ipn });
+        Ok(self.filings.last().expect("just pushed"))
+    }
+
+    /// PART-15/16/22: may `field` be changed (on `revision_id`, for revision-scoped fields)?
+    pub fn check_field(&self, field: &str, revision_id: Option<&str>, has_stock: bool) -> Result<FieldScope, PartError> {
+        self.not_void()?;
+        let scope = field_scope(field).ok_or_else(|| PartError::UnknownField(field.to_string()))?;
+        match scope {
+            FieldScope::Part => {
+                if field == "tracking" && has_stock {
+                    return Err(PartError::TrackingHasStock);
+                }
+                if matches!(field, "manufacturer" | "mpn") && self.kind == Kind::Designed {
+                    return Err(PartError::NotForKind("a manufacturer part number", "designed"));
+                }
+                if matches!(field, "build_hours") && self.kind == Kind::Catalogue {
+                    return Err(PartError::NotForKind("build time", "catalogue"));
+                }
+            }
+            FieldScope::Revision => {
+                if self.kind == Kind::Designed {
+                    let id = revision_id.ok_or(PartError::UnknownRevision)?;
+                    let rev = self.revision(id).ok_or(PartError::UnknownRevision)?;
+                    if rev.locked {
+                        return Err(PartError::Locked(rev.letter.clone()));
+                    }
+                } else if matches!(field, "bom" | "design_mass") {
+                    return Err(PartError::NotForKind(if field == "bom" { "a BOM" } else { "design mass" }, "catalogue"));
+                }
+            }
+        }
+        Ok(scope)
+    }
+}
+
+/// Whether a field lives on the part (always editable, PART-16) or on a revision (frozen by
+/// its lock, PART-15; catalogue parts keep these on the part and they stay editable).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FieldScope {
+    Part,
+    Revision,
+}
+
+pub fn field_scope(field: &str) -> Option<FieldScope> {
+    Some(match field {
+        "name" | "notes" | "est_price" | "min_qty" | "source" | "build_hours" | "lead_days" | "manufacturer" | "mpn" | "tracking" | "suppliers"
+        | "alternates" => FieldScope::Part,
+        "description" | "form" | "factors" | "design_mass" | "parameters" | "bom" | "photos" => FieldScope::Revision,
+        _ => return None,
+    })
+}
+
+/// PART-06: parameter list limits.
+pub fn check_parameters(params: &[Parameter]) -> Result<(), PartError> {
+    if params.len() > MAX_PARAMETERS {
+        return Err(PartError::TooManyParameters);
+    }
+    for p in params {
+        if p.name.trim().is_empty() || p.name.chars().count() > 100 {
+            return Err(PartError::BadName);
+        }
+        check_len("a parameter value", &p.value, 1_000)?;
+    }
+    Ok(())
+}
+
+pub fn check_notes(notes: &str) -> Result<(), PartError> {
+    check_len("the notes", notes, MAX_NOTES_CHARS)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::inv::bom::MemCatalog;
+    use crate::inv::ipn::Category;
+
+    fn scheme() -> Scheme {
+        Scheme { designed_letter: 'S', catalogue_letter: 'C', number_width: 5 }
+    }
+
+    fn tree(year: u8) -> YearTree {
+        let mut t = YearTree::empty(year, vec![1, 2]);
+        t.categories = vec![
+            Category { id: "L".into(), parent_id: None, code: "L".into(), name: "Launch vehicle".into() },
+            Category { id: "AV".into(), parent_id: Some("L".into()), code: "AV".into(), name: "Avionics".into() },
+            Category { id: "ST".into(), parent_id: Some("L".into()), code: "ST".into(), name: "Structures".into() },
+        ];
+        t
+    }
+
+    fn new(kind: Kind) -> NewPart {
+        NewPart {
+            kind,
+            name: "Flight computer".into(),
+            category_id: "AV".into(),
+            form: Form::Count,
+            factors: Factors::default(),
+            tracking: Tracking::Serial,
+            is_mix: false,
+            source: None,
+            description: String::new(),
+            manufacturer: String::new(),
+            mpn: String::new(),
+            copied_from: None,
+        }
+    }
+
+    fn catalog_of(parts: &[&Part]) -> MemCatalog {
+        let mut c = MemCatalog::default();
+        for p in parts {
+            c.parts.insert(p.id.clone(), p.info());
+            for r in &p.revisions {
+                c.revisions.insert((p.id.clone(), r.id.clone()), p.rev_info(r));
+            }
+        }
+        c
+    }
+
+    #[test]
+    fn ipn_01_designed_part_starts_with_draft_rev_a() {
+        let (p, next) = create(&scheme(), &tree(27), 12, new(Kind::Designed), "p1".into(), "r1".into()).unwrap();
+        assert_eq!(next, 13);
+        assert_eq!(p.revisions[0].ipn, "S27LAV_00012_A");
+        assert!(!p.revisions[0].locked);
+        assert_eq!(p.current_ipn(), "S27LAV_00012_A");
+        assert_eq!(p.source, Some(Source::Make));
+    }
+
+    #[test]
+    fn ipn_02_catalogue_part_and_counter_exhaustion() {
+        let mut n = new(Kind::Catalogue);
+        n.tracking = Tracking::None;
+        let (p, _) = create(&scheme(), &tree(27), 7, n.clone(), "p".into(), "r".into()).unwrap();
+        assert_eq!(p.filings[0].ipn, "C27LAV_00007");
+        assert!(p.revisions.is_empty());
+        assert_eq!(create(&scheme(), &tree(27), 100_000, n, "p".into(), "r".into()).unwrap_err(), PartError::Ipn(IpnError::CounterExhausted(5)));
+    }
+
+    #[test]
+    fn ipn_05_parts_only_on_leaves() {
+        let mut n = new(Kind::Designed);
+        n.category_id = "L".into();
+        assert_eq!(create(&scheme(), &tree(27), 1, n, "p".into(), "r".into()).unwrap_err(), PartError::Ipn(IpnError::NotALeaf));
+    }
+
+    #[test]
+    fn part_03_mixes_are_designed_and_untracked() {
+        let mut n = new(Kind::Catalogue);
+        n.is_mix = true;
+        assert_eq!(create(&scheme(), &tree(27), 1, n, "p".into(), "r".into()).unwrap_err(), PartError::MixMustBeDesigned);
+        let mut n = new(Kind::Designed);
+        n.is_mix = true;
+        assert_eq!(create(&scheme(), &tree(27), 1, n, "p".into(), "r".into()).unwrap_err(), PartError::MixTracking);
+    }
+
+    #[test]
+    fn part_05_tracking_suggestion() {
+        assert_eq!(suggest_tracking(Kind::Designed, false, Some(3), false), Tracking::Serial);
+        assert_eq!(suggest_tracking(Kind::Designed, false, Some(10), false), Tracking::Lot);
+        assert_eq!(suggest_tracking(Kind::Catalogue, false, None, true), Tracking::Lot);
+        assert_eq!(suggest_tracking(Kind::Catalogue, false, None, false), Tracking::None);
+        assert_eq!(suggest_tracking(Kind::Designed, true, Some(3), false), Tracking::None);
+    }
+
+    #[test]
+    fn part_13_to_17_revision_lifecycle() {
+        let (mut p, _) = create(&scheme(), &tree(27), 12, new(Kind::Designed), "p1".into(), "r1".into()).unwrap();
+        // Only one draft; a new revision needs a locked one first.
+        assert_eq!(p.start_revision(&scheme(), &tree(27), None, "r2".into()).unwrap_err(), PartError::DraftExists("A".into()));
+        let cat = catalog_of(&[&p]);
+        p.lock(&cat, &tree(27), "r1").unwrap();
+        assert_eq!(p.lock(&cat, &tree(27), "r1").unwrap_err(), PartError::Locked("A".into()));
+        assert_eq!(p.check_field("description", Some("r1"), false).unwrap_err(), PartError::Locked("A".into()));
+        assert_eq!(p.check_field("notes", None, false), Ok(FieldScope::Part));
+
+        let b = p.start_revision(&scheme(), &tree(27), None, "r2".into()).unwrap();
+        assert_eq!((b.letter.as_str(), b.ipn.as_str(), b.locked), ("B", "S27LAV_00012_B", false));
+        // B is a draft: A is still current, nothing superseded yet.
+        assert_eq!(p.current_ipn(), "S27LAV_00012_A");
+        assert_eq!(p.check_field("description", Some("r2"), false), Ok(FieldScope::Revision));
+        let cat = catalog_of(&[&p]);
+        p.lock(&cat, &tree(27), "r2").unwrap();
+        assert_eq!(p.revision("r1").unwrap().superseded_by.as_deref(), Some("r2"));
+        assert_eq!(p.current_ipn(), "S27LAV_00012_B");
+        assert_eq!(p.all_ipns(), ["S27LAV_00012_A", "S27LAV_00012_B"]);
+    }
+
+    #[test]
+    fn ipn_08_new_year_revision_takes_the_new_year() {
+        let (mut p, _) = create(&scheme(), &tree(27), 12, new(Kind::Designed), "p1".into(), "r1".into()).unwrap();
+        p.lock(&catalog_of(&[&p]), &tree(27), "r1").unwrap();
+        let (t28, ids) = tree(27).copy_for_year(28, {
+            let mut i = 0;
+            move || {
+                i += 1;
+                format!("n{i}")
+            }
+        });
+        // A category from the new tree must be chosen.
+        assert!(p.start_revision(&scheme(), &t28, None, "r2".into()).is_err());
+        let b = p.start_revision(&scheme(), &t28, Some(&ids["ST"]), "r2".into()).unwrap();
+        assert_eq!(b.ipn, "S28LST_00012_B");
+    }
+
+    #[test]
+    fn part_18_lock_needs_locked_children() {
+        let (mut child, _) = create(&scheme(), &tree(27), 1, new(Kind::Designed), "c".into(), "cr".into()).unwrap();
+        let (mut parent, _) = create(&scheme(), &tree(27), 2, new(Kind::Designed), "p".into(), "pr".into()).unwrap();
+        parent.revisions[0].bom.push(BomLine {
+            id: "l1".into(),
+            child_part_id: "c".into(),
+            child_revision_id: Some("cr".into()),
+            qty: Qty::whole(2),
+            ref_des: String::new(),
+            notes: String::new(),
+            substitutes: vec![],
+        });
+        let cat = catalog_of(&[&child, &parent]);
+        assert!(matches!(parent.lock(&cat, &tree(27), "pr"), Err(PartError::Blocked(b)) if b == vec![LockBlocker::ChildNotLocked("c".into())]));
+        child.lock(&catalog_of(&[&child]), &tree(27), "cr").unwrap();
+        parent.lock(&catalog_of(&[&child, &parent]), &tree(27), "pr").unwrap();
+    }
+
+    #[test]
+    fn part_14_abandoned_drafts() {
+        let (mut p, _) = create(&scheme(), &tree(27), 12, new(Kind::Designed), "p1".into(), "r1".into()).unwrap();
+        p.set_draft_inactive("r1", true).unwrap();
+        assert_eq!(p.lock(&catalog_of(&[&p]), &tree(27), "r1").unwrap_err(), PartError::InactiveDraft);
+        p.set_draft_inactive("r1", false).unwrap();
+        p.lock(&catalog_of(&[&p]), &tree(27), "r1").unwrap();
+        assert_eq!(p.set_draft_inactive("r1", true).unwrap_err(), PartError::NotADraft);
+    }
+
+    #[test]
+    fn part_20_void_needs_the_ipn_and_a_reason() {
+        let (mut p, _) = create(&scheme(), &tree(27), 12, new(Kind::Designed), "p1".into(), "r1".into()).unwrap();
+        assert_eq!(p.void("S27LAV_00013_A", "dup", "u", 1).unwrap_err(), PartError::WrongIpn);
+        assert_eq!(p.void("s27lav_00012_a", "  ", "u", 1).unwrap_err(), PartError::NoReason);
+        p.void("s27lav_00012_a", "made by mistake", "u", 1).unwrap();
+        assert_eq!(p.check_field("notes", None, false).unwrap_err(), PartError::Void);
+        assert_eq!(p.void("S27LAV_00012_A", "again", "u", 2).unwrap_err(), PartError::Void);
+    }
+
+    #[test]
+    fn ipn_09_refile_keeps_the_old_ipn() {
+        let mut n = new(Kind::Catalogue);
+        n.tracking = Tracking::None;
+        let (mut p, _) = create(&scheme(), &tree(27), 7, n, "p".into(), "r".into()).unwrap();
+        assert_eq!(p.refile(&scheme(), &tree(27), "ST").unwrap_err(), PartError::AlreadyCurrent);
+        let (t28, ids) = tree(27).copy_for_year(28, {
+            let mut i = 0;
+            move || {
+                i += 1;
+                format!("n{i}")
+            }
+        });
+        p.refile(&scheme(), &t28, &ids["ST"]).unwrap();
+        assert_eq!(p.all_ipns(), ["C27LAV_00007", "C28LST_00007"]);
+        assert_eq!(p.current_ipn(), "C28LST_00007");
+    }
+
+    #[test]
+    fn part_15_16_field_rules() {
+        let mut n = new(Kind::Catalogue);
+        n.tracking = Tracking::None;
+        let (cat_part, _) = create(&scheme(), &tree(27), 7, n, "p".into(), "r".into()).unwrap();
+        assert_eq!(cat_part.check_field("description", None, false), Ok(FieldScope::Revision));
+        assert!(matches!(cat_part.check_field("bom", None, false), Err(PartError::NotForKind(..))));
+        assert_eq!(cat_part.check_field("tracking", None, true).unwrap_err(), PartError::TrackingHasStock);
+        assert_eq!(cat_part.check_field("mpn", None, false), Ok(FieldScope::Part));
+        assert!(matches!(cat_part.check_field("colour", None, false), Err(PartError::UnknownField(_))));
+        let (designed, _) = create(&scheme(), &tree(27), 8, new(Kind::Designed), "d".into(), "dr".into()).unwrap();
+        assert!(matches!(designed.check_field("mpn", None, false), Err(PartError::NotForKind(..))));
+        assert_eq!(designed.check_field("description", None, false).unwrap_err(), PartError::UnknownRevision);
+    }
+}

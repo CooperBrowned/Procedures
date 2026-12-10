@@ -28,7 +28,7 @@ test('off_01 the app reopens offline after the tab was closed', async ({ context
 
   const again = await context.newPage();
   await again.goto('/');
-  await expect(again.getByRole('heading', { name: 'My Procedures' })).toBeVisible();
+  await expect(again.getByRole('heading', { name: 'Personal' })).toBeVisible();
   await expect(again.getByText('Offline', { exact: true })).toBeVisible();
   await expect(again.getByText('Offline check')).toBeVisible();
   await again.goto(`/p/${id}`);

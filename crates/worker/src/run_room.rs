@@ -260,10 +260,11 @@ impl RunRoom {
                 results.push(EventResult { id: draft_id, status: "duplicate", reason: None });
                 continue;
             }
-            // RUN-04: assignees must be verified users in the assigner's org.
+            // RUN-04 (amended v0.3): assignees must be members of the procedure's workspace.
             if let EventBody::RunAssigned { user_id } = &draft.body {
-                if !same_org(&db, actor, user_id).await? {
-                    let reason = "assignee must be in your organization".to_string();
+                let procedure_id = self.loaded.borrow().as_ref().map(|l| l.meta.procedure_id.clone()).unwrap_or_default();
+                if !crate::acl::in_workspace_of(&db, &procedure_id, user_id).await.map_err(api_err)? {
+                    let reason = "assignee must be a member of this procedure's workspace".to_string();
                     results.push(EventResult { id: draft_id, status: "rejected", reason: Some(reason.clone()) });
                     appended.push(self.append(draft, actor, now, EventStatus::Rejected(reason), vec![])?);
                     continue;
@@ -431,21 +432,6 @@ impl RunRoom {
         ws.serialize_attachment(&*session)?;
         Ok(session.role)
     }
-}
-
-async fn same_org(db: &D1Database, a: &str, b: &str) -> Result<bool> {
-    #[derive(Deserialize)]
-    struct C {
-        c: f64,
-    }
-    let row: Option<C> = first(
-        db,
-        "SELECT COUNT(*) AS c FROM users x JOIN users y ON x.org_id = y.org_id WHERE x.id = ?1 AND y.id = ?2 AND x.org_id IS NOT NULL",
-        &[s(a), s(b)],
-    )
-    .await
-    .map_err(api_err)?;
-    Ok(row.is_some_and(|r| r.c > 0.0))
 }
 
 #[derive(Deserialize)]

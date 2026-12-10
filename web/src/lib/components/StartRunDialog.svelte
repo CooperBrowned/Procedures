@@ -3,7 +3,8 @@
   import { deviceTimezone, uuidv7 } from '../ids';
   import { revisionApi } from '../editor/revisions';
   import { isNetworkError } from '../offline/cache';
-  import { runsApi, type OrgUser } from '../run/api';
+  import { runsApi } from '../run/api';
+  import type { Person } from '../api';
   import { startRunOffline } from '../run/connection.svelte';
   import { events } from '../run/device';
   import { router } from '../router.svelte';
@@ -23,7 +24,7 @@
   let revisionId = $state('');
   let name = $state('');
   let deadline = $state('');
-  let assignees = $state<OrgUser[]>([]);
+  let assignees = $state<Person[]>([]);
   let busy = $state(false);
   const tz = deviceTimezone();
 
@@ -118,10 +119,15 @@
 
       <fieldset class="stack-tight">
         <legend>Assign to (optional)</legend>
-        {#if !session.me?.org_id}
-          <p class="muted small">You're not in an organization, so runs can't be assigned.</p>
+        {#if !procedure.workspace?.role}
+          <p class="muted small">Runs can be assigned to members of this procedure's workspace, and you're not one of them.</p>
         {:else}
-          <PeoplePicker chosen={assignees} onadd={(u) => (assignees = [...assignees, u])} onremove={(id) => (assignees = assignees.filter((x) => x.id !== id))} />
+          <PeoplePicker
+            workspaceId={procedure.workspace.id}
+            chosen={assignees}
+            onadd={(u) => (assignees = [...assignees, u])}
+            onremove={(id) => (assignees = assignees.filter((x) => x.id !== id))}
+          />
         {/if}
       </fieldset>
 

@@ -5,7 +5,11 @@
   import Dialog from './Dialog.svelte';
 
   // EXP-04..06: import an exported procedure as a new procedure with a Rev A draft.
-  let { open = $bindable(false), folderId = null }: { open: boolean; folderId?: string | null } = $props();
+  let {
+    open = $bindable(false),
+    folderId = null,
+    workspaceId = null,
+  }: { open: boolean; folderId?: string | null; workspaceId?: string | null } = $props();
 
   let file = $state<File | null>(null);
   let busy = $state(false);
@@ -27,7 +31,7 @@
     error = '';
     errors = [];
     try {
-      const r = await importFile(file, folderId);
+      const r = await importFile(file, folderId, workspaceId);
       open = false;
       feedback.toast(r.missing ? `Imported. ${r.missing} image${r.missing === 1 ? ' was' : 's were'} missing from the file.` : 'Imported as a new procedure.');
       router.go(`/p/${r.id}/rev/${r.letter}`);

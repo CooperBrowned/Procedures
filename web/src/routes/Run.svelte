@@ -383,7 +383,7 @@
     </p>
     <div class="row">
       {#if conn.error !== 'no_access'}<button class="button primary" onclick={() => conn.load()}>Try again</button>{/if}
-      <a class="button" href="/" onclick={navigate}>Go to My Procedures</a>
+      <a class="button" href="/" onclick={navigate}>Go to Personal</a>
     </div>
   </section>
 {:else if run && summary}
@@ -391,7 +391,7 @@
     {#if preview}
       <PageHeader title={summary.procedure_title}>
         {#snippet crumbs()}
-          <Breadcrumb crumbs={proc?.breadcrumb ?? []} ownedByMe={proc ? proc.owner_id === session.me?.id : true} trail={[{ href: `/p/${summary.procedure_id}`, label: summary.procedure_title }]} />
+          <Breadcrumb crumbs={proc?.breadcrumb ?? []} workspace={proc?.workspace ?? null} trail={[{ href: `/p/${summary.procedure_id}`, label: summary.procedure_title }]} />
         {/snippet}
         {#snippet status()}
           <span class="tag tag-draft hide-phone">Preview of Rev {summary!.letter}</span>
@@ -408,7 +408,7 @@
     {:else}
     <PageHeader title={runSerial(summary)}>
       {#snippet crumbs()}
-        <Breadcrumb crumbs={proc?.breadcrumb ?? []} ownedByMe={proc ? proc.owner_id === session.me?.id : true} trail={[{ href: `/p/${summary.procedure_id}`, label: summary.procedure_title }, { href: `/p/${summary.procedure_id}/rev/${summary.letter}`, label: `Rev ${summary.letter}` }]} />
+        <Breadcrumb crumbs={proc?.breadcrumb ?? []} workspace={proc?.workspace ?? null} trail={[{ href: `/p/${summary.procedure_id}`, label: summary.procedure_title }, { href: `/p/${summary.procedure_id}/rev/${summary.letter}`, label: `Rev ${summary.letter}` }]} />
       {/snippet}
       {#snippet status()}
         {#if completed}<span class="tag tag-ok">Completed</span>{:else}<span class="tag tag-draft">Open</span>{/if}
@@ -687,7 +687,11 @@
 
   <Dialog bind:open={assignOpen} title="Assign people">
     <p class="muted small">Assignment is a reminder of who should do this run. Anyone with edit access can work on it.</p>
+    {#if !proc?.workspace?.role}
+      <p class="muted small">Runs can be assigned to members of this procedure's workspace, and you're not one of them.</p>
+    {:else}
     <PeoplePicker
+      workspaceId={proc.workspace.id}
       chosen={run.state.assignees.map((a) => ({ id: a, display_name: conn.name(a) }))}
       onadd={(u) => {
         conn.people = { ...conn.people, [u.id]: u.display_name };
@@ -695,6 +699,7 @@
       }}
       onremove={(uid) => conn.submit({ type: 'run.unassigned', payload: { user_id: uid } })}
     />
+    {/if}
   </Dialog>
 
   <ImageViewer bind:image={viewing} />

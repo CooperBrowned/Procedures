@@ -7,6 +7,8 @@
     chevron: 'M9.5 6l6 6-6 6',
     run: 'M8 5.5v13l10.5-6.5z',
     rev: 'M6 4.5h12v15H6zM9 9h6M9 12.5h6M9 16h3.5',
+    // Workspace: three stacked trays.
+    workspace: 'M4 6.5h16v4H4zM4 13.5h16v4H4zM8 8.5h2M8 15.5h2',
   };
   export type IconName = keyof typeof paths;
 </script>

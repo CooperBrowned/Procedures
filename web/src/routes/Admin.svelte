@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { admin, type AdminUser, type Org } from '../lib/api';
+  import { admin, type AdminUser, type AdminWorkspace, type Org } from '../lib/api';
   import PageHeader from '../lib/components/PageHeader.svelte';
   import QuotaPanel from '../lib/components/QuotaPanel.svelte';
   import { session } from '../lib/session.svelte';
@@ -8,6 +8,10 @@
 
   let orgs = $state<Org[]>([]);
   let users = $state<AdminUser[]>([]);
+  let spaces = $state<AdminWorkspace[]>([]);
+  const shared = $derived(spaces.filter((w) => !w.personal));
+  const personalCount = $derived(spaces.length - shared.length);
+  const mb = (b: number) => `${(b / 1_048_576).toFixed(b < 10_485_760 ? 1 : 0)} MB`;
   // Errors show next to the form they're about, not at the top of a long page.
   let errors = $state<Record<string, string>>({});
   let busy = $state<string | null>(null);
@@ -32,6 +36,10 @@
     }
   }
 
+  const loadWorkspaces = () =>
+    run('workspaces', async () => {
+      spaces = await admin.workspaces();
+    });
   const loadOrgs = () =>
     run('orgs', async () => {
       orgs = await admin.orgs();
@@ -49,6 +57,7 @@
   onMount(() => {
     loadOrgs();
     loadUsers();
+    loadWorkspaces();
   });
 
   function replaceOrg(o: Org) {
@@ -202,6 +211,28 @@
       {#if errors.new}<p class="field-error" role="alert">{errors.new}</p>{/if}
       <div><button class="button primary" disabled={busy === 'new'}>{busy === 'new' ? 'Creating…' : 'Create organization'}</button></div>
     </form>
+
+    <h2>Workspaces</h2>
+    <p class="muted">Names, members and photo storage only: admins can’t open a workspace unless they’re a member of it.</p>
+    {#if errors.workspaces}<p class="field-error" role="alert">{errors.workspaces}</p>{/if}
+    {#if spaces.length}
+      <ul class="list card">
+        {#each shared as w (w.id)}
+          <li class="row wrap">
+            <span class="grow">{w.name}{#if w.archived}<span class="muted small"> (archived)</span>{/if}</span>
+            <span class="muted small">
+              {w.members} member{w.members === 1 ? '' : 's'} · {w.procedures} procedure{w.procedures === 1 ? '' : 's'} · {mb(w.image_bytes)} of photos
+            </span>
+          </li>
+        {:else}
+          <li class="muted small">No shared workspaces yet.</li>
+        {/each}
+      </ul>
+      <p class="muted small">
+        Plus {personalCount} personal workspace{personalCount === 1 ? '' : 's'} ({spaces.filter((w) => w.personal).reduce((n, w) => n + w.procedures, 0)} procedures,
+        {mb(spaces.filter((w) => w.personal).reduce((n, w) => n + w.image_bytes, 0))} of photos).
+      </p>
+    {/if}
 
     <h2>Users and admins</h2>
     <form

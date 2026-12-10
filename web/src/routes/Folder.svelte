@@ -70,7 +70,7 @@
 {:else if folder}
   <section class="stack">
     <PageHeader title={folder.name}>
-      {#snippet crumbs()}<Breadcrumb crumbs={folder!.breadcrumb} ownedByMe={isOwner} />{/snippet}
+      {#snippet crumbs()}<Breadcrumb crumbs={folder!.breadcrumb} workspace={folder!.workspace} />{/snippet}
       {#snippet status()}{#if folder!.inactive}<span class="tag">Inactive</span>{/if}{/snippet}
       {#snippet meta()}Folder · Owner: {folder!.owner_name} · Your access: {folder!.role}{/snippet}
       {#snippet actions()}
@@ -88,7 +88,7 @@
 
   <ShareDialog bind:open={dialogs.share} kind="folder" {id} name={folder.name} />
   <ImportDialog bind:open={dialogs.importing} folderId={id} />
-  <MoveDialog bind:open={dialogs.move} kind="folder" {id} name={folder.name} {isOwner} current={folder.breadcrumb.at(-1) ?? null} onmoved={load} />
+  <MoveDialog bind:open={dialogs.move} kind="folder" {id} name={folder.name} workspace={folder.workspace} current={folder.breadcrumb.at(-1) ?? null} onmoved={load} />
   <NameDialog
     bind:open={dialogs.rename}
     title="Rename folder"

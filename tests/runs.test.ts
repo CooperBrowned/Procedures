@@ -155,14 +155,18 @@ describe('access and assignment', () => {
     expect((await stranger.get(`/api/procedures/${p.procedureId}/runs`)).status).toBe(403);
   });
 
-  it('RUN-04 assignees must be in the org; Assigned to me lists the run', async () => {
-    const colleague = await Client.login(email('umd.edu'), 'Colleague');
+  it('RUN-04 assignees must be workspace members; Assigned to me lists the run', async () => {
+    // RUN-04 (amended v0.3): the picker and the check use the procedure's workspace.
+    const ws = (await owner.post('/api/workspaces', { name: 'Run crew' })).body.id as string;
+    const colleagueEmail = email('umd.edu');
+    const colleague = await Client.login(colleagueEmail, 'Colleague');
     const colleagueId = (await colleague.get('/api/me')).body.id;
-    const outsiderId = (await (await Client.login(email('gmail.com'))).get('/api/me')).body.id;
-    await owner.post(`/api/procedures/${p.procedureId}/shares`, { kind: 'org', role: 'viewer' });
+    const outsiderId = (await (await Client.login(email('umd.edu'))).get('/api/me')).body.id;
+    await owner.post(`/api/workspaces/${ws}/members`, { email: colleagueEmail, role: 'viewer' });
+    expect((await owner.post(`/api/procedures/${p.procedureId}/move`, { folder_id: null, workspace_id: ws })).status).toBe(200);
 
-    const picker = (await owner.get('/api/org-users?q=Colleague')).body;
-    expect(picker.map((u: { id: string }) => u.id)).toContain(colleagueId);
+    const picker = (await owner.get(`/api/workspaces/${ws}/people?q=Colleague`)).body;
+    expect(picker.map((u: { id: string }) => u.id)).toEqual([colleagueId]);
 
     const bad = await startRun(owner, device(), p, { assignees: [outsiderId] });
     expect(bad.res.status).toBe(400);

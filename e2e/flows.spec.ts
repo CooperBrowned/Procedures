@@ -19,7 +19,7 @@ async function signIn(page: Page, who: string) {
   );
   expect(status).toBe(200);
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'My Procedures' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Personal' })).toBeVisible();
 }
 
 test('ui_01 write, lock and run a procedure', async ({ page }) => {
@@ -201,4 +201,50 @@ test('exp_07 a revision exports as a printable checklist', async ({ page }) => {
   await page.emulateMedia({ media: 'print' });
   await expect(sheet).toBeVisible();
   await expect(page.locator('#app')).toBeHidden();
+});
+
+test('ws_06 make a workspace, invite by link, and the invitee joins (WS-02, WS-06)', async ({ browser }) => {
+  const project = test.info().project.name;
+  const user = async (who: string) => {
+    const ctx = await browser.newContext();
+    const page = await ctx.newPage();
+    await page.goto('/');
+    await page.evaluate(
+      async (email) => (await fetch('/auth/test-login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, name: email.split('@')[0] }) })).status,
+      `${who}-${project}-${Date.now()}@example.test`,
+    );
+    return page;
+  };
+  const admin = await user('ws-admin');
+  await admin.goto('/w');
+  await admin.getByRole('button', { name: 'New workspace' }).click();
+  await admin.getByLabel('Name').fill('Launch crew');
+  await admin.getByRole('button', { name: 'Create' }).click();
+  await expect(admin.getByRole('heading', { name: 'Launch crew' })).toBeVisible();
+  await admin.getByRole('button', { name: 'New procedure' }).click();
+  await admin.getByLabel('Title').fill('Pad checklist');
+  await admin.getByRole('button', { name: 'Create' }).click();
+  await expect(admin).toHaveURL(/\/rev\/A$/);
+  await admin.goBack();
+  await admin.getByRole('link', { name: /Members/ }).first().click();
+
+  // UI-05 on the members page too.
+  const axe = await new AxeBuilder({ page: admin }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+  expect(axe.violations.map((v) => `${v.id} ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([]);
+
+  await admin.getByRole('combobox', { name: /^Joins as/ }).selectOption('editor');
+  await admin.getByRole('button', { name: 'Create link' }).click();
+  const link = (await admin.locator('[role=status] code').textContent())!.trim();
+  expect(link).toMatch(/\/join\//);
+
+  const invitee = await user('ws-invitee');
+  await invitee.goto(new URL(link).pathname);
+  await expect(invitee.getByText(/invited to Launch crew as an editor/)).toBeVisible();
+  await invitee.getByRole('button', { name: 'Join Launch crew' }).click();
+  await expect(invitee.getByRole('heading', { name: 'Launch crew' })).toBeVisible();
+  await expect(invitee.getByRole('link', { name: /Pad checklist/ })).toBeVisible();
+
+  // The admin sees the new member right away.
+  await admin.reload();
+  await expect(admin.getByText(/ws-invitee/).first()).toBeVisible();
 });

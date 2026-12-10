@@ -149,7 +149,7 @@
 {:else if proc}
   <section class="stack">
     <PageHeader title={proc.title}>
-      {#snippet crumbs()}<Breadcrumb crumbs={proc!.breadcrumb} ownedByMe={isOwner} />{/snippet}
+      {#snippet crumbs()}<Breadcrumb crumbs={proc!.breadcrumb} workspace={proc!.workspace} />{/snippet}
       {#snippet status()}{#if proc!.inactive}<span class="tag">Inactive</span>{/if}{/snippet}
       {#snippet meta()}Owner: {proc!.owner_name} · Your access: {proc!.role}{/snippet}
       {#snippet actions()}
@@ -245,7 +245,7 @@
   </section>
 
   <ShareDialog bind:open={dialogs.share} kind="procedure" {id} name={proc.title} onchange={() => (activity = null)} />
-  <MoveDialog bind:open={dialogs.move} kind="procedure" {id} name={proc.title} {isOwner} current={proc.breadcrumb.at(-1) ?? null} onmoved={load} />
+  <MoveDialog bind:open={dialogs.move} kind="procedure" {id} name={proc.title} workspace={proc.workspace} current={proc.breadcrumb.at(-1) ?? null} onmoved={load} />
   <StartRunDialog bind:open={dialogs.startRun} procedure={proc} />
   <NameDialog
     bind:open={dialogs.rename}

@@ -13,7 +13,7 @@
   import { router } from '../lib/router.svelte';
   import { flag, setFlag } from '../lib/urlstate';
 
-  // SHR-05: My Procedures — items I own at my root. RUN-04: runs assigned to me.
+  // WS-03: the personal workspace (formerly My Procedures, SHR-05). RUN-04: runs assigned to me.
   let listing = $state<Listing | null>(null);
   let assigned = $state<RunSummary[]>([]);
   // Open runs this device worked on recently, so getting back to one is a single tap.
@@ -48,7 +48,7 @@
 </script>
 
 <section class="stack">
-  <PageHeader title="My Procedures">
+  <PageHeader title="Personal">
     {#snippet actions()}
       <button class="button primary" onclick={() => (newProcedure = true)}>New procedure</button>
       <!-- Same order and place as in a folder: one main action, the rest under ⋯ -->

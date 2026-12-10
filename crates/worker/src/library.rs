@@ -1,7 +1,10 @@
 //! Procedures and folders: create, list, search, rename, move, mark inactive (PROC-*, SHR-05..07,
 //! UI-07, AUD-02). Nothing here deletes anything.
 
-use crate::acl::{self, accessible_folders_cte, folder_chain, require, Access, Crumb, Kind, GRANT_MATCHES_ME, MAX_FOLDER_DEPTH};
+use crate::acl::{
+    self, accessible_folders_cte, folder_chain, personal_workspace, require, require_ws, Access, Crumb, Kind, WsInfo, GRANT_MATCHES_ME, MAX_FOLDER_DEPTH,
+};
+use procedures_core::workspace::WsRole;
 use crate::auth::require_user;
 use crate::db::{all, audit, d1, first, n, opt, s, stmt, User};
 use crate::http::{self, ApiError};
@@ -49,34 +52,41 @@ const PROCEDURE_COLS: &str =
      FROM procedures p JOIN users u ON u.id = p.owner_id";
 
 #[derive(Serialize)]
-struct Listing {
-    folders: Vec<ListItem>,
-    procedures: Vec<ListItem>,
+pub struct Listing {
+    pub folders: Vec<ListItem>,
+    pub procedures: Vec<ListItem>,
 }
 
-/// GET /api/library — My Procedures root (SHR-05).
+/// GET /api/library — the personal workspace's root (WS-03, formerly My Procedures, SHR-05).
 pub async fn my_root(req: &Request, env: &Env) -> Result<Response, ApiError> {
     let user = require_user(req, env).await?;
     let db = d1(env)?;
-    let inactive = n(show_inactive(req)? as u64);
+    let ws = personal_workspace(&db, &user.id).await?;
+    http::json(&root_listing(&db, &ws, show_inactive(req)?).await?)
+}
+
+/// Folders and procedures at the root of a workspace.
+pub async fn root_listing(db: &D1Database, ws_id: &str, show_inactive: bool) -> Result<Listing, ApiError> {
+    let inactive = n(show_inactive as u64);
     let folders = all(
-        &db,
-        &format!(
-            "{FOLDER_COLS} WHERE f.owner_id = ?1 AND f.parent_id IS NULL AND (?2 = 1 OR f.inactive = 0) ORDER BY f.name COLLATE NOCASE"
-        ),
-        &[s(&user.id), inactive.clone()],
+        db,
+        &format!("{FOLDER_COLS} WHERE f.workspace_id = ?1 AND f.parent_id IS NULL AND (?2 = 1 OR f.inactive = 0) ORDER BY f.name COLLATE NOCASE"),
+        &[s(ws_id), inactive.clone()],
     )
     .await?;
     let procedures = all(
-        &db,
-        &format!(
-            "{PROCEDURE_COLS} WHERE p.owner_id = ?1 AND p.folder_id IS NULL AND (?2 = 1 OR p.inactive = 0) ORDER BY p.title COLLATE NOCASE"
-        ),
-        &[s(&user.id), inactive],
+        db,
+        &format!("{PROCEDURE_COLS} WHERE p.workspace_id = ?1 AND p.folder_id IS NULL AND (?2 = 1 OR p.inactive = 0) ORDER BY p.title COLLATE NOCASE"),
+        &[s(ws_id), inactive],
     )
     .await?;
-    http::json(&Listing { folders, procedures })
+    Ok(Listing { folders, procedures })
 }
+
+/// Items in workspaces I'm a member of aren't "shared with me": they're in my workspaces (WS-11).
+const NOT_MY_WS_F: &str = "(f.workspace_id IS NULL OR f.workspace_id NOT IN (SELECT workspace_id FROM workspace_members WHERE user_id = ?1))";
+const NOT_MY_WS_P: &str = "(p.workspace_id IS NULL OR p.workspace_id NOT IN (SELECT workspace_id FROM workspace_members WHERE user_id = ?1))";
+const IN_MY_WS_P: &str = "p.workspace_id IN (SELECT workspace_id FROM workspace_members WHERE user_id = ?1)";
 
 /// GET /api/shared — SHR-07: items shared directly with me (by user, email or org) that I don't own.
 pub async fn shared_with_me(req: &Request, env: &Env) -> Result<Response, ApiError> {
@@ -88,7 +98,7 @@ pub async fn shared_with_me(req: &Request, env: &Env) -> Result<Response, ApiErr
     let folders = all(
         &db,
         &format!(
-            "{FOLDER_COLS} WHERE f.owner_id != ?1 AND (?4 = 1 OR f.inactive = 0)
+            "{FOLDER_COLS} WHERE f.owner_id != ?1 AND (?4 = 1 OR f.inactive = 0) AND {NOT_MY_WS_F}
              AND EXISTS (SELECT 1 FROM grants g WHERE g.resource_type = 'folder' AND g.resource_id = f.id AND {GRANT_MATCHES_ME})
              ORDER BY f.name COLLATE NOCASE"
         ),
@@ -98,7 +108,7 @@ pub async fn shared_with_me(req: &Request, env: &Env) -> Result<Response, ApiErr
     let procedures = all(
         &db,
         &format!(
-            "{PROCEDURE_COLS} WHERE p.owner_id != ?1 AND (?4 = 1 OR p.inactive = 0)
+            "{PROCEDURE_COLS} WHERE p.owner_id != ?1 AND (?4 = 1 OR p.inactive = 0) AND {NOT_MY_WS_P}
              AND EXISTS (SELECT 1 FROM grants g WHERE g.resource_type = 'procedure' AND g.resource_id = p.id AND {GRANT_MATCHES_ME})
              ORDER BY p.title COLLATE NOCASE"
         ),
@@ -125,6 +135,7 @@ pub async fn search(req: &Request, env: &Env) -> Result<Response, ApiError> {
             "WITH RECURSIVE {cte}
              {PROCEDURE_COLS}
              WHERE (p.owner_id = ?1
+                    OR {IN_MY_WS_P}
                     OR p.folder_id IN (SELECT id FROM acc)
                     OR EXISTS (SELECT 1 FROM grants g WHERE g.resource_type = 'procedure' AND g.resource_id = p.id AND {GRANT_MATCHES_ME}))
                AND p.title LIKE ?4 ESCAPE '\\'
@@ -165,6 +176,7 @@ pub async fn offline_manifest(req: &Request, env: &Env) -> Result<Response, ApiE
                SELECT id FROM revisions WHERE procedure_id = p.id AND state = 'locked' AND inactive = 0 ORDER BY letter_index DESC LIMIT 1)
              WHERE p.inactive = 0
                AND (p.owner_id = ?1
+                    OR {IN_MY_WS_P}
                     OR p.folder_id IN (SELECT id FROM acc)
                     OR EXISTS (SELECT 1 FROM grants g WHERE g.resource_type = 'procedure' AND g.resource_id = p.id AND {GRANT_MATCHES_ME}))
              ORDER BY p.updated_ms DESC LIMIT 1000",
@@ -186,6 +198,7 @@ struct FolderDetail {
     owner_name: String,
     inactive: bool,
     role: Role,
+    workspace: Option<WsInfo>,
     breadcrumb: Vec<Crumb>,
     folders: Vec<ListItem>,
     procedures: Vec<ListItem>,
@@ -217,8 +230,9 @@ pub async fn folder(req: &Request, env: &Env, id: &str) -> Result<Response, ApiE
         &[s(id), inactive],
     )
     .await?;
-    let Access { item, role, breadcrumb } = access;
+    let Access { item, role, workspace, breadcrumb } = access;
     http::json(&FolderDetail {
+        workspace,
         owner_name: owner_name(&db, &item.owner_id).await?,
         id: item.id,
         name: item.name,
@@ -236,6 +250,27 @@ pub async fn folder(req: &Request, env: &Env, id: &str) -> Result<Response, ApiE
 struct CreateFolder {
     name: String,
     parent_id: Option<String>,
+    /// Root of this workspace when there's no parent; defaults to the personal workspace.
+    workspace_id: Option<String>,
+}
+
+/// The workspace a new item goes into: its parent folder's, or the named (else personal)
+/// workspace's root, where the user must be an editor (WS-01, WS-04).
+pub async fn target_workspace(db: &D1Database, user: &crate::db::User, parent: Option<&str>, ws: Option<&str>) -> Result<String, ApiError> {
+    match parent {
+        Some(folder) => {
+            let access = require(db, user, Kind::Folder, folder, Role::Editor).await?;
+            access.item.workspace_id.ok_or_else(|| ApiError::new(500, "folder has no workspace"))
+        }
+        None => {
+            let ws = match ws {
+                Some(w) => w.to_string(),
+                None => personal_workspace(db, &user.id).await?,
+            };
+            require_ws(db, user, &ws, WsRole::Editor).await?;
+            Ok(ws)
+        }
+    }
 }
 
 /// POST /api/folders — SHR-06. Inside another folder needs editor there.
@@ -244,8 +279,8 @@ pub async fn create_folder(req: Request, env: &Env) -> Result<Response, ApiError
     let body: CreateFolder = http::read_json(req).await?;
     let name = text(Field::FolderName, &body.name)?;
     let db = d1(env)?;
+    let ws = target_workspace(&db, &user, body.parent_id.as_deref(), body.workspace_id.as_deref()).await?;
     if let Some(parent) = &body.parent_id {
-        require(&db, &user, Kind::Folder, parent, Role::Editor).await?;
         if folder_chain(&db, Some(parent)).await?.len() >= MAX_FOLDER_DEPTH {
             return Err(ApiError::bad_request(format!("folders can be nested at most {MAX_FOLDER_DEPTH} deep")));
         }
@@ -255,8 +290,8 @@ pub async fn create_folder(req: Request, env: &Env) -> Result<Response, ApiError
     db.batch(vec![
         stmt(
             &db,
-            "INSERT INTO folders (id, name, parent_id, owner_id, created_ms, updated_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?5)",
-            &[s(&id), s(&name), opt(body.parent_id.as_deref()), s(&user.id), n(now)],
+            "INSERT INTO folders (id, name, parent_id, owner_id, created_ms, updated_ms, workspace_id) VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6)",
+            &[s(&id), s(&name), opt(body.parent_id.as_deref()), s(&user.id), n(now), s(&ws)],
         )?,
         audit(
             &db,
@@ -266,7 +301,7 @@ pub async fn create_folder(req: Request, env: &Env) -> Result<Response, ApiError
             "folder",
             &id,
             None,
-            serde_json::json!({ "name": name, "parent_id": body.parent_id }),
+            serde_json::json!({ "name": name, "parent_id": body.parent_id, "workspace_id": ws }),
         )?,
     ])
     .await?;
@@ -347,24 +382,29 @@ pub async fn update_item(req: Request, env: &Env, kind: Kind, id: &str) -> Resul
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Move {
-    /// Destination folder; `null` = the owner's My Procedures root.
+    /// Destination folder; `null` = a workspace root.
     folder_id: Option<String>,
+    /// With `folder_id: null`, which workspace's root (default: the item's own workspace).
+    workspace_id: Option<String>,
 }
 
-/// POST /api/{procedures|folders}/{id}/move — SHR-06. Needs editor on the item and on the
-/// destination. Only the owner may move an item to their own root, since the root is theirs.
+/// POST /api/{procedures|folders}/{id}/move — SHR-06, WS-10. Needs editor on the item and on the
+/// destination (a folder, or a workspace root). Moving to another workspace moves a folder's
+/// whole subtree with it; it needs editor in both workspaces.
 pub async fn move_item(req: Request, env: &Env, kind: Kind, id: &str) -> Result<Response, ApiError> {
     let user = require_user(&req, env).await?;
     let body: Move = http::read_json(req).await?;
     let db = d1(env)?;
     let access = require(&db, &user, kind, id, Role::Editor).await?;
-    match &body.folder_id {
-        None if access.item.owner_id != user.id => {
-            return Err(ApiError::new(403, "only the owner can move this to their My Procedures"));
+    let from_ws = access.item.workspace_id.clone().unwrap_or_default();
+    let to_ws = match &body.folder_id {
+        None => {
+            let ws = body.workspace_id.clone().unwrap_or_else(|| from_ws.clone());
+            require_ws(&db, &user, &ws, WsRole::Editor).await?;
+            ws
         }
-        None => {}
         Some(dest) => {
-            require(&db, &user, Kind::Folder, dest, Role::Editor).await?;
+            let dest_access = require(&db, &user, Kind::Folder, dest, Role::Editor).await?;
             let chain = folder_chain(&db, Some(dest)).await?;
             if kind == Kind::Folder {
                 if chain.iter().any(|f| f.id == id) {
@@ -374,9 +414,14 @@ pub async fn move_item(req: Request, env: &Env, kind: Kind, id: &str) -> Result<
                     return Err(ApiError::bad_request(format!("folders can be nested at most {MAX_FOLDER_DEPTH} deep")));
                 }
             }
+            dest_access.item.workspace_id.unwrap_or_default()
         }
+    };
+    if to_ws != from_ws {
+        // WS-10: leaving a workspace needs editor rights there as a member, not just an item grant.
+        require_ws(&db, &user, &from_ws, WsRole::Editor).await?;
     }
-    if body.folder_id == access.item.parent_id {
+    if body.folder_id == access.item.parent_id && to_ws == from_ws {
         return http::json(&serde_json::json!({ "ok": true }));
     }
     let now = now_ms();
@@ -384,11 +429,11 @@ pub async fn move_item(req: Request, env: &Env, kind: Kind, id: &str) -> Result<
         Kind::Procedure => ("procedures", "folder_id"),
         Kind::Folder => ("folders", "parent_id"),
     };
-    db.batch(vec![
+    let mut batch = vec![
         stmt(
             &db,
-            &format!("UPDATE {table} SET {col} = ?2, updated_ms = ?3 WHERE id = ?1"),
-            &[s(id), opt(body.folder_id.as_deref()), n(now)],
+            &format!("UPDATE {table} SET {col} = ?2, workspace_id = ?4, updated_ms = ?3 WHERE id = ?1"),
+            &[s(id), opt(body.folder_id.as_deref()), n(now), s(&to_ws)],
         )?,
         audit(
             &db,
@@ -398,10 +443,20 @@ pub async fn move_item(req: Request, env: &Env, kind: Kind, id: &str) -> Result<
             kind.as_str(),
             id,
             (kind == Kind::Procedure).then_some(id),
-            serde_json::json!({ "from": access.item.parent_id, "to": body.folder_id }),
+            serde_json::json!({ "from": access.item.parent_id, "to": body.folder_id, "from_workspace": from_ws, "to_workspace": to_ws }),
         )?,
-    ])
-    .await?;
+    ];
+    if kind == Kind::Folder && to_ws != from_ws {
+        let subtree = format!(
+            "WITH RECURSIVE sub(id, d) AS (
+               SELECT id, 0 FROM folders WHERE id = ?1
+               UNION ALL SELECT f.id, sub.d + 1 FROM folders f JOIN sub ON f.parent_id = sub.id WHERE sub.d < {MAX_FOLDER_DEPTH}
+             )"
+        );
+        batch.push(stmt(&db, &format!("{subtree} UPDATE folders SET workspace_id = ?2 WHERE id IN (SELECT id FROM sub)"), &[s(id), s(&to_ws)])?);
+        batch.push(stmt(&db, &format!("{subtree} UPDATE procedures SET workspace_id = ?2 WHERE folder_id IN (SELECT id FROM sub)"), &[s(id), s(&to_ws)])?);
+    }
+    db.batch(batch).await?;
     http::json(&serde_json::json!({ "ok": true }))
 }
 
@@ -433,6 +488,7 @@ struct CreateProcedure {
     #[serde(default)]
     description: String,
     folder_id: Option<String>,
+    workspace_id: Option<String>,
 }
 
 /// POST /api/procedures — PROC-01: starts with Rev A as a draft.
@@ -442,23 +498,21 @@ pub async fn create_procedure(req: Request, env: &Env) -> Result<Response, ApiEr
     let title = text(Field::ProcedureTitle, &body.title)?;
     let description = text(Field::ProcedureDescription, &body.description)?;
     let db = d1(env)?;
-    if let Some(folder) = &body.folder_id {
-        require(&db, &user, Kind::Folder, folder, Role::Editor).await?;
-    }
+    let ws = target_workspace(&db, &user, body.folder_id.as_deref(), body.workspace_id.as_deref()).await?;
     let (id, rev_id) = (new_id()?, new_id()?);
     let now = now_ms();
     db.batch(vec![
         stmt(
             &db,
-            "INSERT INTO procedures (id, title, description, folder_id, owner_id, created_ms, updated_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)",
-            &[s(&id), s(&title), s(&description), opt(body.folder_id.as_deref()), s(&user.id), n(now)],
+            "INSERT INTO procedures (id, title, description, folder_id, owner_id, created_ms, updated_ms, workspace_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6, ?7)",
+            &[s(&id), s(&title), s(&description), opt(body.folder_id.as_deref()), s(&user.id), n(now), s(&ws)],
         )?,
         stmt(
             &db,
             "INSERT INTO revisions (id, procedure_id, letter_index, letter, state, created_by, created_ms) VALUES (?1, ?2, 0, 'A', 'draft', ?3, ?4)",
             &[s(&rev_id), s(&id), s(&user.id), n(now)],
         )?,
-        audit(&db, now, Some(&user.id), "procedure.created", "procedure", &id, Some(&id), serde_json::json!({ "title": title, "folder_id": body.folder_id }))?,
+        audit(&db, now, Some(&user.id), "procedure.created", "procedure", &id, Some(&id), serde_json::json!({ "title": title, "folder_id": body.folder_id, "workspace_id": ws }))?,
         audit(&db, now, Some(&user.id), "revision.created", "revision", &rev_id, Some(&id), serde_json::json!({ "letter": "A" }))?,
     ])
     .await?;
@@ -489,6 +543,7 @@ struct ProcedureDetail {
     updated_ms: f64,
     role: Role,
     folder_id: Option<String>,
+    workspace: Option<WsInfo>,
     breadcrumb: Vec<Crumb>,
     revisions: Vec<RevisionSummary>,
 }
@@ -497,7 +552,7 @@ struct ProcedureDetail {
 pub async fn procedure(req: &Request, env: &Env, id: &str) -> Result<Response, ApiError> {
     let user = require_user(req, env).await?;
     let db = d1(env)?;
-    let Access { item, role, breadcrumb } = require(&db, &user, Kind::Procedure, id, Role::Viewer).await?;
+    let Access { item, role, workspace, breadcrumb } = require(&db, &user, Kind::Procedure, id, Role::Viewer).await?;
     #[derive(Deserialize)]
     struct Row {
         description: String,
@@ -524,6 +579,7 @@ pub async fn procedure(req: &Request, env: &Env, id: &str) -> Result<Response, A
         updated_ms: row.updated_ms,
         role,
         folder_id: item.parent_id,
+        workspace,
         breadcrumb,
         revisions,
     })

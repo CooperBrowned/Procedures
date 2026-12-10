@@ -30,5 +30,5 @@
     <button class="button primary" disabled={status === 'sending'} onclick={request}>Request access</button>
   {/if}
   {#if status === 'error'}<p class="error" role="alert">{error}</p>{/if}
-  <a href="/" onclick={navigate}>Go to My Procedures</a>
+  <a href="/" onclick={navigate}>Go to Personal</a>
 </section>

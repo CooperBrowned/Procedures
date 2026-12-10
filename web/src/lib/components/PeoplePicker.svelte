@@ -1,23 +1,30 @@
 <script lang="ts">
-  import { runsApi, type OrgUser } from '../run/api';
+  import { workspaces, type Person } from '../api';
 
-  // RUN-04: pick people in your organization. Used when starting a run and when assigning one,
-  // so both work the same way: chosen people as chips, search as you type.
+  // RUN-04 (amended v0.3): pick members of the procedure's workspace. Used when starting a run and
+  // when assigning one, so both work the same way: chosen people as chips, search as you type.
   let {
     chosen,
     onadd,
     onremove,
-    label = 'Find people in your organization',
-  }: { chosen: { id: string; display_name: string }[]; onadd: (u: OrgUser) => void; onremove: (id: string) => void; label?: string } = $props();
+    workspaceId,
+    label = 'Find people in this workspace',
+  }: {
+    chosen: { id: string; display_name: string }[];
+    onadd: (u: Person) => void;
+    onremove: (id: string) => void;
+    workspaceId: string;
+    label?: string;
+  } = $props();
 
   let query = $state('');
-  let people = $state<OrgUser[]>([]);
+  let people = $state<Person[]>([]);
   let error = $state('');
   let timer: ReturnType<typeof setTimeout> | null = null;
 
   async function search() {
     try {
-      people = await runsApi.orgUsers(query.trim());
+      people = await workspaces.people(workspaceId, query.trim());
       error = '';
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
@@ -55,7 +62,7 @@
         <button type="button" class="button wide person-add" onclick={() => onadd(p)}>+ {p.display_name} <span class="muted small">&nbsp;{p.email}</span></button>
       </li>
     {:else}
-      <li class="muted small">{query.trim() ? 'Nobody matches.' : 'Nobody else in your organization has signed in yet.'}</li>
+      <li class="muted small">{query.trim() ? 'Nobody matches.' : 'Nobody in this workspace matches yet.'}</li>
     {/each}
   </ul>
 </div>

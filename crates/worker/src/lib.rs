@@ -18,6 +18,7 @@ mod run_room;
 mod runs;
 mod sharing;
 mod util;
+mod workspaces;
 
 use http::ApiError;
 use worker::*;
@@ -75,8 +76,24 @@ async fn route(req: Request, env: &Env) -> std::result::Result<Response, ApiErro
         (Method::Post, ["api", "admin", "orgs", id, "domains"]) => admin::add_domain(req, env, id).await,
         (Method::Delete, ["api", "admin", "orgs", id, "domains", domain]) => admin::remove_domain(req, env, id, domain).await,
         (Method::Get, ["api", "admin", "users"]) => admin::list_users(&req, env).await,
+        (Method::Get, ["api", "admin", "workspaces"]) => admin::list_workspaces(&req, env).await,
         (Method::Get, ["api", "admin", "quota"]) => quota::quota(&req, env).await,
         (Method::Put, ["api", "admin", "users", id, "admin"]) => admin::set_admin(req, env, id).await,
+
+        (Method::Get, ["api", "workspaces"]) => workspaces::list(&req, env).await,
+        (Method::Post, ["api", "workspaces"]) => workspaces::create(req, env).await,
+        (Method::Get, ["api", "workspaces", id]) => workspaces::get(&req, env, id).await,
+        (Method::Patch, ["api", "workspaces", id]) => workspaces::update(req, env, id).await,
+        (Method::Get, ["api", "workspaces", id, "members"]) => workspaces::list_members(&req, env, id).await,
+        (Method::Post, ["api", "workspaces", id, "members"]) => workspaces::add_member(req, env, id).await,
+        (Method::Patch, ["api", "workspaces", id, "members", mid]) => workspaces::set_role(req, env, id, mid).await,
+        (Method::Delete, ["api", "workspaces", id, "members", mid]) => workspaces::remove_member(&req, env, id, mid).await,
+        (Method::Get, ["api", "workspaces", id, "people"]) => workspaces::people(&req, env, id).await,
+        (Method::Get, ["api", "workspaces", id, "invites"]) => workspaces::list_invites(&req, env, id).await,
+        (Method::Post, ["api", "workspaces", id, "invites"]) => workspaces::create_invite(req, env, id).await,
+        (Method::Post, ["api", "workspaces", id, "invites", lid, "revoke"]) => workspaces::revoke_invite(&req, env, id, lid).await,
+        (Method::Get, ["api", "invites", token]) => workspaces::preview_invite(&req, env, token).await,
+        (Method::Post, ["api", "invites", token, "accept"]) => workspaces::accept_invite(&req, env, token).await,
 
         (Method::Get, ["api", "library"]) => library::my_root(&req, env).await,
         (Method::Get, ["api", "shared"]) => library::shared_with_me(&req, env).await,
@@ -128,7 +145,6 @@ async fn route(req: Request, env: &Env) -> std::result::Result<Response, ApiErro
         (Method::Get, ["api", "runs", id, "ws"]) => runs::socket(req, env, id).await,
         (Method::Get, ["api", "procedures", id, "runs"]) => runs::list(&req, env, id).await,
         (Method::Get, ["api", "assigned"]) => runs::assigned(&req, env).await,
-        (Method::Get, ["api", "org-users"]) => runs::org_users(&req, env).await,
 
         (Method::Get, ["api", "storage"]) => images::meter(&req, env).await,
         (Method::Post, ["api", "images"]) => images::upload(req, env).await,

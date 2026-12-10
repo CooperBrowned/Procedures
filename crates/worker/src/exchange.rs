@@ -3,7 +3,6 @@
 //! validated here with `procedures-core` (SEC-04), and nothing is created unless the whole file
 //! is valid (EXP-06).
 
-use crate::acl::{require, Kind};
 use crate::auth::require_user;
 use crate::db::{audit, d1, n, opt, s, stmt};
 use crate::http::{self, ApiError};
@@ -14,11 +13,13 @@ use procedures_core::access::Role;
 use procedures_core::markdown::{self, MAX_IMPORT_BYTES};
 use worker::{Env, Request, Response};
 
-/// POST /api/import?folder_id= — body is the `.md` file's text. A `.zip` is unpacked on the
+/// POST /api/import?folder_id=&workspace_id= — body is the `.md` file's text. A `.zip` is unpacked on the
 /// client, which sends the Markdown here and then uploads any images the server doesn't have.
 pub async fn import(mut req: Request, env: &Env) -> Result<Response, ApiError> {
     let user = require_user(&req, env).await?;
-    let folder_id = req.url()?.query_pairs().find(|(k, _)| k == "folder_id").map(|(_, v)| v.into_owned()).filter(|v| !v.is_empty());
+    let param = |name: &str| req.url().ok().and_then(|u| u.query_pairs().find(|(k, _)| k == name).map(|(_, v)| v.into_owned())).filter(|v| !v.is_empty());
+    let folder_id = param("folder_id");
+    let workspace_id = param("workspace_id");
     if let Some(len) = req.headers().get("Content-Length")? {
         if len.parse::<usize>().map_or(true, |n| n > MAX_IMPORT_BYTES) {
             return Err(ApiError::new(413, "file is too large to import"));
@@ -30,9 +31,7 @@ pub async fn import(mut req: Request, env: &Env) -> Result<Response, ApiError> {
     }
     let text = String::from_utf8(bytes).map_err(|_| ApiError::bad_request("the file isn't UTF-8 text"))?;
     let db = d1(env)?;
-    if let Some(folder) = &folder_id {
-        require(&db, &user, Kind::Folder, folder, Role::Editor).await?;
-    }
+    let ws = crate::library::target_workspace(&db, &user, folder_id.as_deref(), workspace_id.as_deref()).await?;
 
     let imported = match markdown::parse(&text, || new_id().unwrap_or_default()) {
         Ok(i) => i,
@@ -60,8 +59,8 @@ pub async fn import(mut req: Request, env: &Env) -> Result<Response, ApiError> {
     let mut batch = vec![
         stmt(
             &db,
-            "INSERT INTO procedures (id, title, description, folder_id, owner_id, created_ms, updated_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)",
-            &[s(&id), s(&imported.title), s(&imported.description), opt(folder_id.as_deref()), s(&user.id), n(now)],
+            "INSERT INTO procedures (id, title, description, folder_id, owner_id, created_ms, updated_ms, workspace_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6, ?7)",
+            &[s(&id), s(&imported.title), s(&imported.description), opt(folder_id.as_deref()), s(&user.id), n(now), s(&ws)],
         )?,
         stmt(
             &db,

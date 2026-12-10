@@ -113,6 +113,8 @@ enum NewShare {
     /// SHR-02 (a): any email, in or out of an org.
     Email { email: String, role: String },
     /// SHR-02 (b): the owner's whole org.
+    /// Refused since v0.3 (WS-11); kept so the request parses and gets a clear message.
+    #[allow(dead_code)]
     Org { role: String },
     /// SHR-02 (c): any signed-in user, view-only.
     Everyone,
@@ -154,10 +156,9 @@ pub async fn add(req: Request, env: &Env, kind: Kind, id: &str) -> Result<Respon
                 None => ("email", email, grant_role(&role)?),
             }
         }
-        NewShare::Org { role } => {
-            let org =
-                owner_org(&db, &access.item.owner_id).await?.ok_or_else(|| ApiError::bad_request("the owner isn't in an organization"))?;
-            ("org", org.id, grant_role(&role)?)
+        NewShare::Org { .. } => {
+            // WS-11 (v0.3): workspaces replace org-wide sharing. Existing org grants keep working.
+            return Err(ApiError::bad_request("sharing with a whole organization was replaced by workspaces; add people to a workspace instead"));
         }
         NewShare::Everyone => ("everyone", String::new(), Role::Viewer),
     };

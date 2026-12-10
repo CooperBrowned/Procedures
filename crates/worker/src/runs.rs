@@ -132,8 +132,8 @@ pub async fn create(req: Request, env: &Env) -> Result<Response, ApiError> {
         }
     }
     for a in assignees {
-        if !same_org(&db, &user, a).await? {
-            return Err(ApiError::bad_request("assignees must be in your organization"));
+        if !crate::acl::in_workspace_of(&db, &rev.procedure_id, a).await? {
+            return Err(ApiError::bad_request("assignees must be members of this procedure's workspace"));
         }
     }
     let content = revisions::content_of(env, &rev).await?;
@@ -189,16 +189,6 @@ pub async fn create(req: Request, env: &Env) -> Result<Response, ApiError> {
         return Err(ApiError::bad_request(result.reason.unwrap_or_else(|| "run could not be created".into())));
     }
     Ok(http::json(&serde_json::json!({ "id": run_id }))?.with_status(201))
-}
-
-async fn same_org(db: &D1Database, user: &User, other_id: &str) -> Result<bool, ApiError> {
-    let Some(org) = &user.org_id else { return Ok(false) };
-    #[derive(Deserialize)]
-    struct C {
-        c: f64,
-    }
-    let row: Option<C> = first(db, "SELECT COUNT(*) AS c FROM users WHERE id = ?1 AND org_id = ?2", &[s(other_id), s(org)]).await?;
-    Ok(row.is_some_and(|r| r.c > 0.0))
 }
 
 /// GET /api/runs/{id} — the run with its frozen content and derived state (RUN-02).
@@ -357,28 +347,3 @@ pub async fn assigned(req: &Request, env: &Env) -> Result<Response, ApiError> {
     http::json(&visible)
 }
 
-#[derive(Serialize, Deserialize)]
-struct OrgUser {
-    id: String,
-    display_name: String,
-    email: String,
-}
-
-/// GET /api/org-users?q= — RUN-04 assignee picker: signed-in users in my org.
-pub async fn org_users(req: &Request, env: &Env) -> Result<Response, ApiError> {
-    let user = require_user(req, env).await?;
-    let Some(org) = &user.org_id else { return http::json(&Vec::<OrgUser>::new()) };
-    let q = req.url()?.query_pairs().find(|(k, _)| k == "q").map(|(_, v)| v.trim().to_string()).unwrap_or_default();
-    if q.chars().count() > 100 {
-        return Err(ApiError::bad_request("search is too long"));
-    }
-    let like = format!("%{}%", q.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
-    let db = d1(env)?;
-    let rows: Vec<OrgUser> = all(
-        &db,
-        "SELECT id, display_name, email FROM users WHERE org_id = ?1 AND (email LIKE ?2 ESCAPE '\\' OR display_name LIKE ?2 ESCAPE '\\') ORDER BY display_name COLLATE NOCASE LIMIT 50",
-        &[s(org), s(&like)],
-    )
-    .await?;
-    http::json(&rows)
-}

@@ -1,15 +1,21 @@
 <script lang="ts">
-  import type { Crumb } from '../api';
+  import type { Crumb, WsInfo } from '../api';
   import { navigate } from '../router.svelte';
 
   // Only folders the viewer can open are listed (SHR-04); the server already filtered them.
-  let { crumbs, ownedByMe, trail = [] }: { crumbs: Crumb[]; ownedByMe: boolean; trail?: { href: string; label: string }[] } = $props();
+  // Members start the trail at the workspace (WS-01); everyone else at Shared with me.
+  let {
+    crumbs,
+    workspace = null,
+    trail = [],
+  }: { crumbs: Crumb[]; workspace?: WsInfo | null; trail?: { href: string; label: string }[] } = $props();
 
-  const items = $derived([
-    ...(crumbs.length === 0 ? [{ href: ownedByMe ? '/' : '/shared', label: ownedByMe ? 'My Procedures' : 'Shared with me' }] : []),
-    ...crumbs.map((c) => ({ href: `/f/${c.id}`, label: c.name })),
-    ...trail,
-  ]);
+  const root = $derived.by(() => {
+    if (workspace?.role) return workspace.personal ? { href: '/', label: 'Personal' } : { href: `/w/${workspace.id}`, label: workspace.name };
+    return crumbs.length === 0 ? { href: '/shared', label: 'Shared with me' } : null;
+  });
+
+  const items = $derived([...(root ? [root] : []), ...crumbs.map((c) => ({ href: `/f/${c.id}`, label: c.name })), ...trail]);
 </script>
 
 <nav class="crumbs small" aria-label="Location">

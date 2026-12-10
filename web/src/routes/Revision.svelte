@@ -226,7 +226,7 @@
   <section class="stack" hidden={previewing && !!preview}>
     <PageHeader title={proc.title}>
       {#snippet crumbs()}
-        <Breadcrumb crumbs={proc!.breadcrumb} ownedByMe={proc!.owner_id === session.me?.id} trail={[{ href: `/p/${proc!.id}`, label: proc!.title }]} />
+        <Breadcrumb crumbs={proc!.breadcrumb} workspace={proc!.workspace} trail={[{ href: `/p/${proc!.id}`, label: proc!.title }]} />
       {/snippet}
       {#snippet status()}
         <label class="rev-switch">

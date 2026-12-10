@@ -12,7 +12,6 @@
   let busy = $state(false);
   let email = $state('');
   let role = $state<'viewer' | 'editor'>('viewer');
-  let orgRole = $state<'viewer' | 'editor'>('viewer');
   let newOwner = $state('');
 
   const orgGrant = $derived(shares?.grants.find((g) => g.kind === 'org'));
@@ -53,7 +52,7 @@
   }
 
   function changeRole(g: ShareEntry, next: 'viewer' | 'editor') {
-    if (g.kind === 'org') return add({ kind: 'org', role: next });
+    if (g.kind === 'org') return;
     const target = g.kind === 'user' ? g.detail : g.subject_id;
     return add({ kind: 'email', email: target, role: next });
   }
@@ -63,9 +62,11 @@
     run(() => sharing.remove(kind, id, g.id));
   }
 
-  function toggleOrg(on: boolean) {
-    if (on) add({ kind: 'org', role: orgRole });
-    else if (orgGrant) run(() => sharing.remove(kind, id, orgGrant.id));
+  // WS-11: org-wide sharing was replaced by workspaces. An old org grant keeps working and can be removed.
+  async function removeOrg() {
+    if (!orgGrant) return;
+    if (!(await confirmAction({ title: `Stop sharing with ${orgGrant.label}?`, message: 'Org-wide sharing has been replaced by workspaces, so it can’t be turned back on.', confirmLabel: 'Remove', danger: true }))) return;
+    run(() => sharing.remove(kind, id, orgGrant.id));
   }
 
   function toggleEveryone(on: boolean) {
@@ -139,29 +140,12 @@
     </ul>
 
     <h3>General access</h3>
-    {#if shares.owner_org}
+    {#if orgGrant}
       <div class="row wrap">
-        <label class="row grow">
-          <input type="checkbox" checked={!!orgGrant} disabled={busy} onchange={(e) => toggleOrg((e.currentTarget as HTMLInputElement).checked)} />
-          Everyone in {shares.owner_org.name}
-        </label>
-        <label>
-          <span class="sr-only">Role for {shares.owner_org.name}</span>
-          <select
-            value={orgGrant?.role ?? orgRole}
-            disabled={busy}
-            onchange={(e) => {
-              orgRole = (e.currentTarget as HTMLSelectElement).value as 'viewer' | 'editor';
-              if (orgGrant) add({ kind: 'org', role: orgRole });
-            }}
-          >
-            <option value="viewer">Viewer</option>
-            <option value="editor">Editor</option>
-          </select>
-        </label>
+        <span class="grow">Everyone in {orgGrant.label} can {orgGrant.role === 'editor' ? 'edit' : 'view'}</span>
+        <button class="button" disabled={busy} onclick={removeOrg}>Remove</button>
       </div>
-    {:else}
-      <p class="muted small">The owner isn't in an organization, so this can't be shared with one.</p>
+      <p class="muted small">Sharing with a whole organization has been replaced by workspaces. To work with a team, add them to a workspace.</p>
     {/if}
     <label class="row">
       <input type="checkbox" checked={!!everyoneGrant} disabled={busy} onchange={(e) => toggleEveryone((e.currentTarget as HTMLInputElement).checked)} />

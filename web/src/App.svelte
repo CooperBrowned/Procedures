@@ -15,6 +15,8 @@
   import Admin from './routes/Admin.svelte';
   import Folder from './routes/Folder.svelte';
   import Home from './routes/Home.svelte';
+  import Join from './routes/Join.svelte';
+  import Members from './routes/Members.svelte';
   import NotFound from './routes/NotFound.svelte';
   import Procedure from './routes/Procedure.svelte';
   import Revision from './routes/Revision.svelte';
@@ -25,6 +27,8 @@
   import Privacy from './routes/Privacy.svelte';
   import SignIn from './routes/SignIn.svelte';
   import Terms from './routes/Terms.svelte';
+  import Workspace from './routes/Workspace.svelte';
+  import Workspaces from './routes/Workspaces.svelte';
 
   let pendingOpen = $state(false);
   let started = false;
@@ -61,6 +65,10 @@
   const routes: [string, Component<any>][] = [
     ['/', Home],
     ['/shared', Shared],
+    ['/w', Workspaces],
+    ['/w/:id', Workspace],
+    ['/w/:id/members', Members],
+    ['/join/:token', Join],
     ['/search', Search],
     ['/f/:id', Folder],
     ['/p/:id', Procedure],
@@ -122,7 +130,8 @@
   <!-- Hidden on the run page to keep the work in view on phones. -->
   <nav class="tabs" aria-label="Library">
     <div class="tabs-inner">
-      <a href="/" aria-current={tab('/')} onclick={navigate}>My Procedures</a>
+      <a href="/" aria-current={tab('/')} onclick={navigate}>Personal</a>
+      <a href="/w" aria-current={router.path === '/w' || router.path.startsWith('/w/') ? 'page' : undefined} onclick={navigate}>Workspaces</a>
       <a href="/shared" aria-current={tab('/shared')} onclick={navigate}>Shared with me</a>
     </div>
   </nav>

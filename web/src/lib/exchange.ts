@@ -225,7 +225,7 @@ async function imageSize(blob: Blob): Promise<{ width: number; height: number }>
 }
 
 /** Import a `.md` or `.zip` export as a new procedure (Rev A draft). */
-export async function importFile(file: File, folderId: string | null): Promise<ImportResult> {
+export async function importFile(file: File, folderId: string | null, workspaceId: string | null = null): Promise<ImportResult> {
   let md: string;
   const images = new Map<string, Uint8Array>();
   if (/\.zip$/i.test(file.name) || file.type === 'application/zip') {
@@ -246,7 +246,7 @@ export async function importFile(file: File, folderId: string | null): Promise<I
     md = await file.text();
   }
 
-  const q = folderId ? `?folder_id=${encodeURIComponent(folderId)}` : '';
+  const q = folderId ? `?folder_id=${encodeURIComponent(folderId)}` : workspaceId ? `?workspace_id=${encodeURIComponent(workspaceId)}` : '';
   const res = await fetch(`/api/import${q}`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'text/markdown; charset=utf-8' }, body: md });
   const body = await res.json().catch(() => null);
   if (!res.ok) throw new ImportFailed(body?.error ?? res.statusText, body?.errors ?? []);

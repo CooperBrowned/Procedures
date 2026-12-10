@@ -1,9 +1,9 @@
 ---
 title: Procedures — Requirements & Compliance Specification
-version: 0.2
-date: 2026-10-22
+version: 0.3
+date: 2026-12-10
 owner: Cooper
-status: Draft — remaining [ASSUMED] items in §19 stand unless overturned
+status: Draft — v0.3 adds Part II (inventory, §20–§30); remaining [ASSUMED] items in §19 stand unless overturned
 ---
 
 # Procedures — Requirements & Compliance Specification
@@ -26,6 +26,8 @@ A collaborative, offline-capable web app for writing step-by-step **procedures**
 
 **In scope (v1):** Google sign-in, admin-defined domain-based orgs, Google-Docs-style sharing and folders, real-time collaborative procedure authoring, revision locking, runs with multi-type verification, offline run execution with sync, immutable history and audit log, Markdown export/import, full mobile UI as an installable PWA.
 
+**Added in v0.3 (Part II, §20–§30):** workspaces as the container and sharing unit for everything; a parts catalogue with auto-generated part numbers, revisions, parameters, units and suppliers; BOMs; locations and hash-chained stock; procedures that make, consume, install and remove parts; labels, scanning and traceability; CSV and part-bundle import/export. Inventory is online-only.
+
 **Out of scope (v1):** Email/password accounts, saving photos to the device photo library, native iOS/Android apps, notifications/reminders (including deadline alerts), branching/conditional steps, importing runs, PDF export, billing or usage-metering consoles (the org admin page in ORG-05 is in scope), rich text verification (formats/regex/dropdowns/signatures).
 
 ---
@@ -46,6 +48,12 @@ A collaborative, offline-capable web app for writing step-by-step **procedures**
 | **Org** | An admin-created group defined by one or more email domains. Users whose verified email is on one of those domains are members (§4). |
 | **Admin** | A system-level user who can create and edit orgs. Not a per-procedure role. |
 | **Inactive** | Soft-deleted. Hidden from default lists and searches, but still retrievable. Nothing is ever hard-deleted. |
+| **Workspace** | The container for procedures, folders, parts and stock, with its own members and roles (§20). |
+| **Part** | A definition of a thing: designed (revisioned) or catalogue (off-the-shelf) (§21). |
+| **IPN** | Internal part number, e.g. `S27LAV_00012_B` (§22). The 5-digit number is the identity. |
+| **Stock item** | Physical quantity of a part at a location: a serial unit, a lot, or an untracked quantity (§24). |
+| **Mix** | A designed part that is made and used up inside one run and never held in stock (PART-03). |
+| **Ledger** | A workspace's append-only, hash-chained record of part and stock changes (STK-11). |
 
 ---
 
@@ -85,10 +93,10 @@ A collaborative, offline-capable web app for writing step-by-step **procedures**
 | **Owner** | Everything an editor can, plus: transfer ownership. Exactly one owner per procedure and per folder. |
 
 - **SHR-01** Access SHALL be granted per **procedure** (all revisions and runs) or per **folder** (everything inside, recursively). Effective role = highest role from any grant path.
-- **SHR-02** A procedure or folder SHALL be shareable with: (a) specific people by email (any email, in or out of org), (b) the owner's whole org, at a chosen role, (c) **everyone** — any signed-in user, **view-only**.
+- **SHR-02** A procedure or folder SHALL be shareable with: (a) specific people by email (any email, in or out of org), (b) the owner's whole org, at a chosen role, (c) **everyone** — any signed-in user, **view-only**. *(Amended v0.3: (b) is removed; workspaces replace org sharing, WS-11.)*
 - **SHR-03** Sharing by email with someone who has no account SHALL create a pending grant that activates the first time that email signs in with Google.
 - **SHR-04** Every procedure, revision, and run SHALL have a stable, human-shareable URL (e.g. `/p/{procId}`, `/p/{procId}/rev/C`, `/r/{runId}`). Opening a URL without access SHALL show a "request access" page, and SHALL NOT leak the title. **[ASSUMED]** Request-access is an in-app notice to the owner, not an email.
-- **SHR-05** Each user SHALL have a private space (**My Procedures**). Items there are visible only to the user unless shared.
+- **SHR-05** Each user SHALL have a private space (**My Procedures**). Items there are visible only to the user unless shared. *(Amended v0.3: this is now the personal workspace, WS-03.)*
 - **SHR-06** Users SHALL be able to create folders (nested), move procedures between folders they can edit, and share folders.
 - **SHR-07** The UI SHALL provide a **Shared with me** view listing all procedures and folders shared with the user that aren't in their own space.
 - **SHR-08** Revoking access SHALL take effect on the server immediately. Data already cached on a revoked user's device SHALL be purged on next sync, and any offline events they submit after revocation SHALL be rejected and audited (not silently dropped).
@@ -129,7 +137,7 @@ A collaborative, offline-capable web app for writing step-by-step **procedures**
 
 ### 7.3 Verifications (definition)
 
-- **EDIT-08** A node SHALL support any number and any mix of verification types: **checkbox**, **text**, **number**, **image**. Example that MUST be expressible: 12 image verifications (9 required, 3 optional), 3 numbers, 1 text, 1 checkbox on a single node.
+- **EDIT-08** A node SHALL support any number and any mix of verification types: **checkbox**, **text**, **number**, **image**. Example that MUST be expressible: 12 image verifications (9 required, 3 optional), 3 numbers, 1 text, 1 checkbox on a single node. *(Amended v0.3: plus a fifth type, **part**, MAKE-04.)*
 - **EDIT-09** Each verification SHALL have a label and an **Optional** toggle, **off by default** (i.e. required).
 - **EDIT-10** Number verifications SHALL have: optional min, optional max (inclusive), optional unit label (free text), optional target value (display only), and decimal-places hint. Min ≤ max is enforced.
 - **EDIT-11** Image verifications SHALL allow one or more images per verification. **[ASSUMED]** An image verification is satisfied by ≥ 1 image.
@@ -160,7 +168,7 @@ A collaborative, offline-capable web app for writing step-by-step **procedures**
 - **RUN-02** A run SHALL record the revision ID and content hash it was created from and SHALL render that revision's content exactly. Since locked revisions are immutable, this is the frozen snapshot.
 - **RUN-03** A run SHALL have: a serial number (RUN-03a), an optional name (editable while open), creator, created time, optional **deadline** (date-time with timezone, display only, no notifications), and 0..N **assignees**.
 - **RUN-03a** Runs SHALL be numbered 1, 2, 3… within their procedure, in the order the server creates them, across all revisions, and SHALL be shown as `"{Procedure} Rev {X} Run {n}"` followed by the run's name if it has one. The server assigns the number (a run started offline gets its number when it syncs), numbers are never reused or changed, and two runs created at the same moment never share one.
-- **RUN-04** Assignees SHALL be selectable by name or email from verified users in the run creator's org. **[ASSUMED]** Assignment is informational (assignees get a "Assigned to me" list) and doesn't restrict who may execute.
+- **RUN-04** Assignees SHALL be selectable by name or email from verified users in the run creator's org *(amended v0.3: from members of the procedure's workspace)*. **[ASSUMED]** Assignment is informational (assignees get a "Assigned to me" list) and doesn't restrict who may execute.
 - **RUN-05** A run's states are **Open** and **Completed**. A run SHALL be markable **inactive** independently of state. Runs SHALL NOT be deletable.
 - **RUN-06** The **Complete run** action SHALL be enabled only when every node is resolved and every required verification on every completed node is satisfied. When disabled, the UI SHALL list what remains, with links to each item.
 - **RUN-07** Completing a run SHALL require a confirmation dialog and SHALL then make the run permanently read-only **except comments**. A completed run SHALL NOT be re-openable.
@@ -217,7 +225,7 @@ A collaborative, offline-capable web app for writing step-by-step **procedures**
 - **OFF-02b** Items not opened or changed for 30 days and not kept forever SHALL be evicted from the device cache, but never while they have unsynced changes.
 - **OFF-02c** **[ASSUMED]** The text and verification definitions (no images) of the latest locked revision of *every* procedure the user can access SHALL always be cached, since they're small. This keeps "start a run of any procedure offline" (OFF-03) working even for a procedure untouched for 30 days. Its instructional images are fetched when online.
 - **OFF-02d** Settings SHALL show device storage used by the cache, with the option to clear items that aren't kept forever.
-- **OFF-03** Offline, a user SHALL be able to: create runs from any active locked revision available on the device (OFF-02, OFF-02c), perform every run action (complete, undo, skip, all verification types including camera and images, comments), and complete runs.
+- **OFF-03** Offline, a user SHALL be able to: create runs from any active locked revision available on the device (OFF-02, OFF-02c), perform every run action (complete, undo, skip, all verification types including camera and images, comments), and complete runs. *(Amended v0.3: completing a run is online-only, MAKE-07. Everything else stays available offline.)*
 - **OFF-04** Offline-created IDs SHALL be globally unique (UUIDv7) so no ID collides on sync.
 - **OFF-05** The UI SHALL show connection state at all times and an **"N unsynced changes"** indicator whenever the outbox is non-empty. Tapping it SHALL list the pending items.
 - **OFF-06** The app SHALL request persistent storage (`navigator.storage.persist()`) and warn if it's denied. On iOS it SHALL prompt the user to install to the Home Screen.
@@ -243,7 +251,7 @@ Late events are compared to the run's completion event using HLC.
 - **SYNC-08** Events with HLC **earlier than** the completion event SHALL be accepted and merged into the history in HLC order. They SHALL be labeled **"late-synced"** in the history, with their receive time.
 - **SYNC-09** Events with HLC **later than** the completion event SHALL be stored in the run under **Post-completion submissions (not applied)**. They're fully visible and attributed, and they SHALL NOT change the run's state.
 - **SYNC-10** If merging late-synced events (SYNC-08) changes the recomputed final state so that completion criteria are no longer met (e.g. a late undo un-resolves a node), the run SHALL remain completed, the affected node SHALL get a **post-sync discrepancy** issue, and the run's issue count SHALL include it. **[ASSUMED]**
-- **SYNC-11** If two devices complete the same run offline, the completion with the lowest HLC SHALL be the run's completion, and the other SHALL be recorded as a post-completion submission.
+- **SYNC-11** *(Amended v0.3: runs can no longer be completed offline (MAKE-07), so this applies only to runs completed before v0.3.)* If two devices complete the same run offline, the completion with the lowest HLC SHALL be the run's completion, and the other SHALL be recorded as a post-completion submission.
 
 ---
 
@@ -269,7 +277,7 @@ Late events are compared to the run's completion event using HLC.
 - **HIST-01** Every run event SHALL be viewable in a **run history** timeline (filterable by node, user, type) and in a per-node history drawer, showing old → new values, images, user, times (SYNC-04), and labels (late-synced, clock skew, superseded, post-completion, rejected).
 - **HIST-02** History SHALL be immutable from every interface. There SHALL be no API to edit or delete events.
 - **HIST-03** Each run's event log SHALL be hash-chained (each event includes the hash of the previous event in server order). The UI SHALL show a "history verified" indicator, and export SHALL include the chain head hash. *(Gives tamper evidence for records.)*
-- **AUD-01** A global audit log SHALL record: sign-ins, first sign-in (account creation), refused sign-ups (AUTH-09), org and admin changes (ORG-05), sharing/permission changes, folder moves, procedure/revision create/lock/inactive/reactivate, run create/complete/inactive/assign, exports, imports, rejected sync events, and storage-cap state changes.
+- **AUD-01** A global audit log SHALL record: sign-ins, first sign-in (account creation), refused sign-ups (AUTH-09), org and admin changes (ORG-05), sharing/permission changes, folder moves, procedure/revision create/lock/inactive/reactivate, run create/complete/inactive/assign, exports, imports, rejected sync events, and storage-cap state changes. *(Extended in v0.3 by TRC-08.)*
 - **AUD-02** Each procedure SHALL have an **Activity** view showing audit entries scoped to it (all revisions and runs), visible to viewers.
 - **AUD-03** Audit entries SHALL be append-only and retained indefinitely.
 
@@ -372,6 +380,8 @@ Total ≈ 10 GB → IMG-08 thresholds protect the cap. Above this, R2 costs abou
 ## 18. Compliance matrix
 
 Method: **A** = automated test (unit/integration/E2E in CI), **M** = manual test script on real devices (iPhone Safari PWA, Android Chrome PWA, desktop browser), **I** = inspection/code review.
+
+### 18.1 Part I — Procedures
 
 | ID | Acceptance test | Method |
 |---|---|---|
@@ -515,6 +525,84 @@ Method: **A** = automated test (unit/integration/E2E in CI), **M** = manual test
 | NFR-04 | E2E suite across browser matrix | A |
 | NFR-05 | Coverage report maps tests to requirement IDs | I |
 
+### 18.2 Part II — Inventory
+
+| ID | Acceptance test | Method |
+|---|---|---|
+| WS-01 | Every procedure, folder, part, location and stock item has exactly one workspace (schema constraint + API) | A+I |
+| WS-02 | Create workspace → creator is Admin | A |
+| WS-03 | First sign-in creates a personal workspace; adding a member to it or archiving it is refused | A |
+| WS-04 | Role matrix: every workspace endpoint × Admin/Editor/Viewer/non-member; item grant + workspace role → highest wins | A |
+| WS-05 | Add by email (pending until first sign-in); change role; remove; last admin can't leave/be removed/demoted | A |
+| WS-06 | Link joins instantly; Admin link refused at creation; expired, used-up, revoked and wrong-domain links refused; allowlist still applies | A |
+| WS-07 | Only an admin can grant admin, only to a member | A |
+| WS-08 | Removed member's next request is refused | A |
+| WS-09 | Archive → read-only, hidden; unarchive works; no delete endpoint | A+I |
+| WS-10 | Procedure referencing a part can't move workspace; one without can, by a two-workspace editor | A |
+| WS-11 | Outsider with an item grant opens the procedure, sees part names/IPNs, gets 403/404 on the part; no "share with org" control | A |
+| WS-12 | System admin sees workspace list and counts; 403/404 on contents | A |
+| WS-13 | Each membership/role/link/archive change audited | A |
+| PART-01..04 | Create designed and catalogue parts with every field; mix flag; mix has no Add stock and never appears in stock lists | A |
+| PART-05 | Suggestions per rule; override works; tracking change refused once stock exists | A |
+| PART-06 | Parameters CRUD; category template prompts; search/filter by parameter | A |
+| PART-07..12 | IPN shown first everywhere; MPN + alternates; supplier listing with pack size in another unit; revision-specific listing; USD stored with currency; estimated price derivation and override | A |
+| PART-13..14 | One draft at a time; new revision copies latest locked; confirmation dialog; inactive draft | A+M |
+| PART-15..16 | Lock dialog as REV-04; frozen fields refused by API after lock; editable fields still editable with history; no unlock endpoint | A+I |
+| PART-17 | Lock B → A shows "Superseded by Rev B" in BOMs, procedures, stock | A |
+| PART-18 | Lock refused for each missing condition, with the reason | A |
+| PART-19..21 | Obsolete hides from pickers and is reversible; void needs admin + typed IPN + reason, lists dependents, badges them, number never reused; no delete endpoint | A+I |
+| PART-22 | Read-only until Edit mode; two clients see each other's field edits ≤ 1 s p95; field lease and commits as RT-04/05 | A+M |
+| PART-23 | Every committed change has a history event; no edit/delete path | A+I |
+| PART-24 | Copy gets a new number and a "copied from" link | A |
+| IPN-01..02 | Generated IPNs match the format; one counter across kinds; width fixed at creation; exhaustion refuses creation | A |
+| IPN-03 | All past IPNs listed; search finds by each and by bare number | A |
+| IPN-04 | No year control in part creation; admin-only year change | A |
+| IPN-05..06 | Fixed width per level enforced; sibling uniqueness; leaves only; rename always allowed; used category frozen (code, move, children); width frozen once a part exists in that year | A |
+| IPN-07 | New year copies the tree unfrozen; old tree read-only and still decodes its IPNs | A |
+| IPN-08..09 | Revision in a later year gets new year + category, same number; catalogue re-file keeps alias | A |
+| IPN-10..11 | Cascading dropdowns show only children; live IPN preview; editor shows prefixes, next IPN and parts | A+M |
+| IPN-12 | Decoder diagram generated per year, matches the tree | A |
+| IPN-13 | Property test: generate → decode round trip over random trees | A |
+| UNIT-01..07 | Every listed unit converts to canonical; missing factor refused; liquids shown by mass; partial use keeps the same item; imperial-in-brackets setting | A |
+| STK-01 | Location tree; inactive refused while holding stock; no delete endpoint | A |
+| STK-02..04 | Fields stored; serial qty 1; lot per location; untracked merges; status wording "Used up in" vs "Installed in" | A |
+| STK-05..06 | Every operation works; every operation that would go negative is refused with the shortfall, including concurrent ones | A |
+| STK-07 | Damaged/installed/consumed stock not available; expired flagged but available | A |
+| STK-08 | Add 3 packs of a 200 g listing for $45 → 600 g at $0.075/g | A |
+| STK-09 | SN/L/B sequences per part; revision B continues A's serials; note shown | A |
+| STK-10 | Install/uninstall; contents tree; history | A |
+| STK-11..12 | Every op in the ledger; tampering breaks the chain indicator; history filters | A |
+| STK-13 | Two clients see stock changes ≤ 1 s p95 | A |
+| STK-14 | Low-stock list; projection on a fixture usage series; "not enough history" below 3 uses | A |
+| STK-15 | Offline: stock/part writes unavailable; cached procedure shows part names/IPNs | A+M |
+| BOM-01..03 | Lines with pinned revisions, ref des, substitutes, 500 cap; flags for superseded/obsolete/void; bump one/all; cycles and depth > 16 refused | A |
+| BOM-04 | Mix recipe scales into a parent | A |
+| BOM-05 | Cost and mass roll-up over 3 levels; missing data flagged | A |
+| BOM-06 | Build check counts and shortfalls on a fixture | A |
+| BOM-07 | CSV flat/indented match fixtures | A |
+| BOM-08 | KiCad fixture: matches by MPN, creates missing parts, groups ref des | A |
+| MAKE-01..03 | Outputs/process materials/install/uninstall declared; inputs derived (mix expanded); lock needs locked part revisions; superseded flag; prompt on part lock | A |
+| MAKE-04..05 | Part verification picks/scans an item (offline scan resolved at completion); linked number sets consumed quantity | A |
+| MAKE-06 | Shortfall warning at run start doesn't block | A |
+| MAKE-07 | Completion refused offline; pick panel pre-fill order; scrap counted as an issue | A |
+| MAKE-08 | Short input → completion refused, nothing posted; injected failure between DOs → exactly one posting after retry | A |
+| MAKE-09..10 | Batch record created and linked; outputs link to run and procedure revision | A |
+| MAKE-11 | Build time stored per procedure revision | A |
+| LBL-01 | QR opens the record; still opens after re-filing | A |
+| LBL-02 | Label SVG/PNG/PDF/QR-only/.txt for each target size; multi-label sheet | A |
+| LBL-03 | STL/3MF text label is valid (slicer import) at the stated size and thickness | A+M |
+| LBL-04 | Scanner works in iOS Safari and Android Chrome; scan-to-move moves the item | M |
+| LBL-05 | Search finds by name, each IPN, bare number, MPN, SKU, parameter, honoring permissions | A |
+| TRC-01..04 | Where-used, genealogy and reverse trace on a 3-level fixture with a mix; history export | A |
+| TRC-05 | CSV exports match fixtures | A |
+| TRC-06 | Import: row-numbered errors and nothing created on a bad row; KiCad and InvenTree fixtures import | A |
+| TRC-07 | Bundle export → import elsewhere: new numbers, category prompts, MPN reuse, source recorded | A |
+| TRC-08 | Each listed action audited | A |
+| INV-01..02 | Concurrent writes serialized; completion posting idempotent under retry | A |
+| INV-03 | Inventory rules covered by `procedures-core` tests | I |
+| INV-04 | Load test at the stated volumes stays within §15 | A |
+| INV-05 | Each limit enforced on the server | A |
+
 ---
 
 ## 19. Open questions, assumptions & risks
@@ -554,12 +642,216 @@ Added while building M4–M6 (editor, runs, photos):
 - **Uploads:** compressed copies ≤ 10 MB, thumbnails ≤ 1 MB, originals ≤ 50 MB; 1,000 uploads per user per hour (SEC-06).
 - **HEIC:** converted wherever the browser can decode it (Safari). Elsewhere it's refused with an explanation; iPhones already send JPEG when photos are added through the browser.
 
+### 19.2a Added in v0.3 (Part II)
+
+Personal workspace is single-member and can't be archived (WS-03); procedures that reference parts can't change workspace (WS-10); tracking mode frozen once stock exists (PART-05); void is irreversible (PART-20); 6 decimal places (UNIT-04); location depth 16 (STK-01); expired stock still available (STK-07); 90-day least-squares low-stock projection (STK-14); pick pre-fill order, earliest-expiring then oldest (MAKE-07); label sizes and 4 mm 3D text (LBL-02/03); InvenTree migration from its CSV exports (TRC-06); Workspace DO owns inventory data, D1 owns membership (INV-01); limits (INV-05).
+
+Decisions made while grilling are logged with reasons in [inventory-decisions.md](inventory-decisions.md); deferred work is in §30.
+
 ### 19.3 Accepted risks
 
 - **R1:** iOS PWAs sync only while open, and storage can be evicted if not installed or unused. Mitigations: OFF-05, OFF-06, AUTH-08.
 - **R2:** HLC ordering can be skewed by a badly wrong device clock. Mitigation: SYNC-06 flagging.
 - **R3:** Free-tier limits can change. Mitigation: PLAT-05 dashboard, §15.2 re-verification.
+- **R5:** Inventory is online-only (STK-15) and completing runs needs a connection (MAKE-07): a launch site with no signal can do every step offline but must finish the run later.
 - **R4:** Photos keep GPS, so sharing a run (especially "share with everyone") reveals where photos were taken. Mitigation: IMG-05b notice.
+
+---
+
+# Part II — Inventory (v0.3)
+
+Part II adds workspaces, a parts catalogue, part numbers, BOMs, stock, and procedures that make parts. The decisions behind it, with Cooper's reasoning, are in [inventory-decisions.md](inventory-decisions.md) (D1–D84). Requirement IDs follow the Part I rules (§0). Acceptance tests are in §18.2.
+
+## 20. Workspaces (`WS`)
+
+- **WS-01** A **workspace** SHALL be the top-level container for procedures, folders, parts, part categories, locations and stock. Every procedure, folder, part, location and stock item belongs to exactly one workspace.
+- **WS-02** Any signed-in user SHALL be able to create a workspace (name ≤ 100 chars) and becomes its first **Admin**.
+- **WS-03** Every user SHALL have a **personal workspace**, created at first sign-in, which replaces **My Procedures** (amends SHR-05). It has exactly one member, can't gain members, and can't be archived. **[ASSUMED]**
+- **WS-04** Workspace roles SHALL be **Admin**, **Editor** and **Viewer**:
+
+  | Role | Can do |
+  |---|---|
+  | **Viewer** | See everything in the workspace (procedures, runs, parts, stock, history); export. Can't comment or change anything. |
+  | **Editor** | Everything §5.1 gives a procedure editor, for every procedure in the workspace, plus: create and edit parts, lock part revisions, mark parts obsolete, manage locations, perform stock operations, complete runs that make parts. |
+  | **Admin** | Everything an editor can, plus: members, roles and invite links; the category tree, year stamp, kind letters and counter width (§22); voiding parts; archiving the workspace. |
+
+  A user's role on an item SHALL be the highest of their workspace role and any item-level grant (§5).
+- **WS-05** Admins SHALL be able to add members by email (a pending membership activates on that email's first sign-in, as SHR-03), change roles, and remove members. A workspace SHALL always keep at least one admin: the last admin can't leave, be removed or be demoted.
+- **WS-06** Admins SHALL be able to create **invite links**. A link grants **Editor or Viewer, never Admin**; MAY carry an expiry time, a maximum number of uses and an email-domain restriction; and can be revoked at any time. A signed-in user who opens a valid link SHALL join at once with no approval step. Invite links SHALL NOT bypass the sign-up allowlist (AUTH-09).
+- **WS-07** Admin SHALL be granted only by an existing admin, by hand, to an existing member.
+- **WS-08** Removing a member or revoking a role SHALL take effect immediately, as SHR-08.
+- **WS-09** Admins SHALL be able to **archive** a workspace (read-only, hidden from default lists) and unarchive it. Workspaces SHALL NOT be deletable.
+- **WS-10** Procedures, BOMs and stock SHALL reference only parts in their own workspace. A procedure that references parts SHALL NOT be movable to another workspace; one that references none MAY be moved by someone who is an editor in both. **[ASSUMED]**
+- **WS-11** Item-level sharing (§5) SHALL keep working for procedures and folders, so a single item can be shared with someone outside the workspace. Outsiders see referenced parts' names and IPNs but can't open parts or stock. **"Share with my org" SHALL be removed** (amends SHR-02b); "everyone with the link, view-only" stays.
+- **WS-12** System admins SHALL see a list of workspaces with member counts and storage use, and SHALL NOT see their contents (as ORG-06).
+- **WS-13** Every membership, role, invite-link and archive change SHALL be audited (AUD-01).
+
+## 21. Parts (`PART`)
+
+### 21.1 What a part is
+
+- **PART-01** A **part** SHALL be a definition (what a thing is). **Stock** (§24) is the physical things. Parts and stock are separate records and separate screens.
+- **PART-02** A part SHALL be one of two kinds, fixed at creation:
+  - **Designed:** something we design. It has revisions (§21.3) and a preferred source of **Make** or **Buy** (a hint, not enforced: a designed part may be both made and bought from a shop).
+  - **Catalogue:** off-the-shelf. No revisions; always bought.
+- **PART-03** A designed part MAY be flagged **Mix** (an intermediate such as a propellant mix; a "phantom assembly"). A mix SHALL NOT hold stock: it has no Add stock action and never appears in stock lists or counts. Its BOM is a recipe per one canonical unit of the mix (§25, BOM-04). It is made and used up inside a single run (MAKE-09).
+- **PART-04** A part SHALL have: name (plain text, ≤ 200 chars), description (Markdown as EDIT-05/06, ≤ 50,000 chars), category (a leaf, §22), unit form and conversions (§23), tracking mode (PART-05), photos (D81, rules of §11), parameters (PART-06), notes (plain text, ≤ 10,000 chars), estimated price (PART-14), minimum quantity (STK-14), and, for designed parts, **design mass**, estimated **build time** (hours) and default **lead time** (days).
+- **PART-05** Every part SHALL have a **tracking mode**: **Serial** (each unit has its own serial number), **Lot** (stock comes in lots) or **None** (bulk; quantities only). When a part is created the app SHALL suggest one: Serial for designed parts with an expected quantity under 10; Lot for designed parts with 10 or more, and for catalogue parts marked *expires* or *flight-critical*; None otherwise. The user can always change the suggestion. Tracking mode can't change once the part has stock. **[ASSUMED]**
+- **PART-06** Parts SHALL support **parameters**: name, value (text or decimal) and optional unit, ≤ 50 per part. Admins MAY define **parameter templates** on a category; parts created in it are prompted for those parameters. Parameters SHALL be searchable and filterable.
+
+### 21.2 Identity, suppliers, price
+
+- **PART-07** Our IPN (§22) SHALL be the primary identifier everywhere: lists, labels, exports, BOMs. Manufacturer part numbers are secondary.
+- **PART-08** Catalogue parts SHALL have a manufacturer and **MPN**, plus any number of alternate manufacturer/MPN pairs.
+- **PART-09** A part SHALL have 0..N **supplier listings**: supplier name, SKU, URL, **pack size in any unit compatible with the part** (a 200 g pack of resin, a 50 m² roll, a bag of 100), price breaks (quantity → USD), minimum order quantity, and lead time (days). For designed parts bought from a shop, a listing SHALL name the **revision** it applies to.
+- **PART-10** Money SHALL be USD only in v1, stored with an explicit currency code so other currencies can be added without migrating data.
+- **PART-11** **Estimated price** SHALL default to: catalogue parts, the preferred supplier listing's unit price at its minimum order quantity; designed parts made in-house, the BOM cost roll-up (BOM-05); designed parts bought, the preferred listing for that revision. It can be overridden by hand. No labor cost in v1.
+- **PART-12** **Actual price** lives on stock (STK-08), not on the part.
+
+### 21.3 Revisions
+
+- **PART-13** Designed parts SHALL have revisions lettered as REV-03, with **at most one draft** (REV-01). A new part starts with draft Rev A. A new revision SHALL be creatable only when the latest is locked and starts as a copy of it (REV-02).
+- **PART-14** Starting a new revision SHALL require a confirmation dialog explaining that it creates a draft and changes nothing current until it is locked. A draft doesn't supersede anything. Any editor MAY mark an abandoned draft inactive.
+- **PART-15** **Locking** a revision SHALL use the REV-04 dialog (**THIS CANNOT BE UNDONE**, revision letter, explicit confirm, every time). Locking freezes, for that revision: BOM, design mass, parameters, description, photos, unit form and conversions. The server SHALL enforce this (as REV-05). Locked revisions are never unlocked, by anyone; a mistake is fixed with a new revision.
+- **PART-16** These SHALL stay editable on any part, with history: supplier listings, estimated price, minimum quantity, preferred make/buy, build and lead time, notes, obsolete state. Catalogue parts have no revisions, so all their fields stay editable, with history.
+- **PART-17** Locking a revision **supersedes** the previous locked revision. Superseded revisions stay usable; everywhere they appear (BOMs, procedures, stock) they SHALL show "Superseded by Rev X".
+- **PART-18** A designed revision SHALL be lockable only when: it has a name, a leaf category and a unit form; every BOM line pins a **locked** revision; and the BOM has no cycle and is ≤ 16 levels deep.
+
+### 21.4 Obsolete and void
+
+- **PART-19** Any editor SHALL be able to mark a part **Obsolete** and back. Obsolete parts are hidden from pickers and default lists; existing stock, BOMs and procedures that use them keep working and show an Obsolete badge.
+- **PART-20** Admins SHALL be able to **Void** a part (meant for parts created by mistake or for restructuring). Voiding SHALL require typing the part's IPN and a reason, and the dialog SHALL list everything that depends on it (stock, BOMs, procedures, mixes). A voided part is stamped VOID with who, when and why, becomes read-only, is hidden everywhere except by direct URL and search with "Show void", and its number is never reused. Everything referencing it SHALL show a VOID badge. Void is not reversible. **[ASSUMED]**
+- **PART-21** Parts SHALL NOT be deletable.
+
+### 21.5 Editing and history
+
+- **PART-22** Part pages SHALL be read-only until the user turns on **Edit mode** (a toggle in the page header). In edit mode, field changes SHALL be visible live to everyone viewing the part (≤ 1 s p95), with presence showing who is editing which field. Text fields use the run text-lease model (RT-04/05): one editor per field at a time, live keystroke broadcast, committed on blur, after 2 s idle and at least every 10 s.
+- **PART-23** Every committed part change SHALL be an append-only event in the workspace ledger (STK-13): who, when, field, old → new. A part's **History** tab SHALL list them. No API edits or deletes them.
+- **PART-24** Users SHALL be able to **copy** a part (same workspace) and **export/import part bundles** between workspaces (TRC-07). A copy gets a new number and records the part it was copied from. When another team wants to change a part they don't own, they copy it; revisions are for the original part's own line.
+
+## 22. Part numbers and categories (`IPN`)
+
+- **IPN-01** Every part SHALL get an auto-generated **internal part number (IPN)** of the form
+
+  ```
+  {kind}{year}{category codes}_{number}[_{revision}]
+  S 27 L AV _ 00012 _ B
+  ```
+
+  - **kind:** one character per kind, set by admins (default `S` designed, `C` catalogue; the two must differ).
+  - **year:** two digits, the workspace's current **year stamp** (IPN-04) when the revision or filing was created.
+  - **category codes:** the codes of the part's category path in that year's tree (IPN-05).
+  - **number:** the workspace counter (IPN-02), zero-padded to the workspace's width.
+  - **revision:** designed parts only.
+- **IPN-02** The **number** SHALL come from a single counter per workspace shared by every kind. It is the part's identity: never reused (void included), never changed, and the same across all revisions and filings. Its width (4–6 digits, default 5) is set when the workspace is created and can't change. When the counter is exhausted, part creation SHALL be refused with an explanation.
+- **IPN-03** Every revision (designed) and every filing (catalogue, IPN-09) SHALL have a full IPN that never changes once created. A part's page SHALL list every IPN it has had. Search SHALL find a part by any of its IPNs and by its bare number.
+- **IPN-04** The **year stamp** SHALL be a workspace setting changed only by admins. It SHALL NOT be a choice in part creation (no year dropdown); it is stamped automatically. It never advances on its own.
+- **IPN-05** Each year has a **category tree**, edited only by admins:
+  - Arbitrary nesting, up to 6 levels.
+  - **Every code on the same level is the same width (1–3 characters) across the whole tree for that year**, so an IPN decodes by character count. Codes are uppercase letters and digits, unique among siblings.
+  - Children belong to their parent: the same code under different parents can mean different things.
+  - **Parts sit only on leaf categories.** Branches may have different depths.
+  - Display names can be renamed at any time; codes, widths and structure are restricted by IPN-06.
+- **IPN-06** Once any part uses a category in a year's tree, that category's code, its position and its ancestors SHALL be frozen, and it can't gain children. A level's width SHALL freeze once any part exists in that year. Unused categories can be freely edited, moved or deleted (they hold nothing).
+- **IPN-07** When an admin sets a new year stamp, the app SHALL copy the current tree as the starting tree for the new year, with everything unfrozen. The previous year's tree is archived read-only, and its IPNs keep decoding against it. Changing the year stamp SHALL require a confirmation dialog that explains this.
+- **IPN-08** A new revision of a designed part created under a later year stamp SHALL get the new year and a category chosen in the current tree (pre-selected to the same code path if it exists). It keeps its number.
+- **IPN-09** Editors SHALL be able to **Re-file** a catalogue part filed under an earlier year into the current year: a new category in the current tree, a new IPN with the same number, the old IPN kept as an alias.
+- **IPN-10** Part creation SHALL use **cascading dropdowns**: each level's choices are the children of the previous choice, ending at a leaf. The IPN the part will get SHALL be previewed live.
+- **IPN-11** The category editor SHALL show, for each category, the IPN prefix it produces, a preview of the next IPN, and the parts filed under it. It SHALL be the browse structure for parts (no separate part folders).
+- **IPN-12** The app SHALL auto-generate a **"How to read our part numbers"** diagram for each year (SVG; annotated example IPN with each segment's meaning and code table), viewable by all members and exportable.
+- **IPN-13** The IPN validation, generation and decoding logic SHALL live in `procedures-core` and be property-tested: every generated IPN decodes back to the same kind, year, category path, number and revision.
+
+## 23. Units and materials (`UNIT`)
+
+- **UNIT-01** Every part SHALL have a **unit form**, picked in part creation with a segmented toggle (icon per form, a longer explanation on hover/long-press):
+
+  | Form | Stored as | Typical | Enter also as |
+  |---|---|---|---|
+  | **Count** | each | bolts, boards, motors | mass, if unit mass is known |
+  | **Length** | metres | bar, rod, tube, wire, filament, tape | mass via linear density (g/m) |
+  | **Area** | square metres | sheet, plate, fabric, film | mass via areal density (g/m²) |
+  | **Liquid** | grams | resin, solvent, oil | volume via density (g/mL) |
+
+- **UNIT-02** Liquids SHALL be **stored and displayed by mass** and may be entered by mass or volume.
+- **UNIT-03** Quantity inputs SHALL accept any unit of a compatible dimension, metric or imperial (e.g. `mm cm m in ft yd`, `mm² cm² m² in² ft² yd²`, `mg g kg oz lb`, `mL L fl oz qt gal`), and convert using the part's conversion factors. A conversion that needs a missing factor SHALL be refused with a prompt to set it.
+- **UNIT-04** Quantities SHALL be stored as canonical decimal strings (as RUN-16), Count as whole numbers. **[ASSUMED]** Up to 6 decimal places in the canonical unit.
+- **UNIT-05** Display SHALL use the canonical metric unit with a sensible prefix (mm/m, g/kg). A per-user setting SHALL add imperial in brackets.
+- **UNIT-06** Using part of a length, area or liquid stock item SHALL reduce that same item's quantity (300 mm off a 1 m bar leaves the same item at 700 mm).
+- **UNIT-07** Unit conversion SHALL live in `procedures-core` with tests for every unit listed in UNIT-03.
+
+## 24. Locations and stock (`STK`)
+
+- **STK-01** Each workspace SHALL have a **location tree** (≤ 16 deep **[ASSUMED]**) with one default root location. Using more than the root is optional. Locations can be renamed and moved, and marked inactive only when empty. They can't be deleted.
+- **STK-02** A **stock item** SHALL have: part (and locked revision, for designed parts), quantity (in the part's canonical unit), location, serial number or lot (per tracking mode), status, actual unit price, measured mass (serial items), expiry date, supplier and supplier lot/serial, notes and photos.
+- **STK-03** By tracking mode: a **Serial** item always has quantity 1; a **Lot** item holds one lot at one location (a lot split across locations is several items with the same lot); a **None** item holds the untracked quantity of one part (revision) at one location, and adding to it merges.
+- **STK-04** Statuses SHALL be **OK**, **Damaged**, **Scrapped**, **Consumed** and **Installed**. The UI SHALL word the two "used" states so they can't be confused: **Used up in …** (consumed, gone into something, not removable) and **Installed in … (removable)**. A serial child is installed; lot and untracked children are consumed.
+- **STK-05** Editors SHALL be able to perform, online only: **Add**, **Move**, **Adjust** (count correction, reason required), **Split**, **Mark damaged / scrapped / OK**, **Use up** (outside a procedure, reason required), **Install** into a serial item and **Uninstall** back to a location.
+- **STK-06** Stock SHALL **never go negative**. The server SHALL validate every operation against current stock in one serialized transaction and refuse it with the shortfall otherwise. There is no override in v1.
+- **STK-07** Only **OK** stock that isn't installed counts as available. Expired lots are flagged but still available. **[ASSUMED]**
+- **STK-08** **Add stock** SHALL take: quantity in any compatible unit or as packs of a supplier listing, **total paid** (→ actual unit price = total ÷ quantity in the canonical unit), supplier, supplier lot/serial, expiry, location and photos. No shipping or tax allocation in v1.
+- **STK-09** Serial, lot and batch numbers SHALL be generated in **fixed formats**: serials `SN001`, `SN002` … per part number; lots `L0001` … per part number; mix batches `B0001` … per mix part. Numbers continue across revisions and never restart; the UI SHALL say so wherever a serial number is assigned or shown next to a revision. Supplier lots/serials are kept separately.
+- **STK-10** Installing SHALL link a serial item to a serial parent (lot and untracked stock is consumed instead, STK-04). A serial item SHALL show its **contents tree**. Uninstalling returns the child to a chosen location with status OK; both directions are history events.
+- **STK-11** Every stock operation SHALL be an append-only event in the **workspace ledger**: who, when, operation, items, quantities before → after, reason, and the run that caused it, if any. The ledger SHALL be **hash-chained** (as HIST-03) with a "history verified" indicator. No API edits or deletes events.
+- **STK-12** History views SHALL exist per stock item, per part and per location, filterable by operation and user.
+- **STK-13** Stock and part changes SHALL appear for other viewers within ≤ 1 s p95 (as RUN-09).
+- **STK-14** A part MAY have a **minimum quantity**. The workspace SHALL have a **Low stock** list of parts at or below their minimum, and every part with a minimum SHALL show a **projected date** it will reach the minimum, from a least-squares line through its net usage over the last 90 days **[ASSUMED]** ("not enough history" when there are fewer than 3 uses). No reordering or purchase orders in v1.
+- **STK-15** Inventory SHALL be **online-only** in v1: no offline stock or part writes. Cached procedure revisions (OFF-02) SHALL carry the names and IPNs of the parts they reference so they render offline.
+
+## 25. Bills of materials (`BOM`)
+
+- **BOM-01** A designed revision SHALL have a BOM: ordered lines of part (with a **pinned revision** for designed parts), quantity (entered in any compatible unit, stored canonically), reference designators, notes and 0..N substitute parts. ≤ 500 lines.
+- **BOM-02** Pinned revisions SHALL never change by themselves. A line whose pinned revision is superseded, obsolete or void SHALL show a flag, and a draft parent SHALL list all such lines at the top of its BOM. **Bump to latest** SHALL update one or all lines of a draft to the latest locked revisions.
+- **BOM-03** A BOM SHALL NOT contain its own part at any depth, and SHALL be ≤ 16 levels deep. The server SHALL check both on every edit and on lock.
+- **BOM-04** A **mix** BOM is a recipe per one canonical unit of the mix (e.g. per 1 g, shown per kg). Using a mix in a parent BOM scales its recipe.
+- **BOM-05** BOMs SHALL show roll-ups for **estimated cost** and **design mass** through all levels, with every line that lacks a price or mass flagged rather than silently counted as zero.
+- **BOM-06** A **Build check** SHALL show how many of a revision can be made from available stock (STK-07) one level down, and the shortfall per line for a chosen quantity. Mix lines expand to their ingredients.
+- **BOM-07** BOMs SHALL be exportable as CSV, flattened and indented, with cost and mass (TRC-05).
+- **BOM-08** **KiCad BOM import** SHALL match lines to catalogue parts by MPN, create the missing ones in bulk (category chosen once for the batch), and group reference designators per line. Passives become catalogue parts.
+
+## 26. Procedures that make parts (`MAKE`)
+
+- **MAKE-01** A procedure revision MAY declare **outputs**: 0..20 lines of part revision + quantity **made by one run**. Quantities are part of the procedure, not chosen at run start.
+- **MAKE-02** A procedure's **inputs** SHALL be derived: the sum of every output's BOM × its quantity, with mixes expanded into their ingredients; plus **process materials** declared on the procedure (part + quantity, e.g. solvent, cups, peel ply); plus explicit **Install** and **Uninstall** lines (for assembly and teardown procedures). The editor SHALL present this as one "This procedure makes / uses / installs / removes" panel, with an empty-state explanation of how to write a teardown procedure.
+- **MAKE-03** A procedure revision that declares outputs or inputs SHALL be lockable only when every part revision it references is locked. When a referenced revision is later superseded, the procedure SHALL show "Makes a superseded revision" (or "uses") and stay runnable. Locking a new part revision SHALL prompt the editor to start new revisions of the procedures that make it.
+- **MAKE-04** A new verification type **Part** (amends EDIT-08) SHALL let the user pick or scan the specific stock item(s) used for an input line at a step, with quantity. Offline, a scanned code is recorded and resolved at completion.
+- **MAKE-05** A **number** verification MAY be linked to an input line. Its value (with its unit) becomes that input's default consumed quantity at completion.
+- **MAKE-06** Starting a run SHALL show the build check (BOM-06) as a warning, not a block.
+- **MAKE-07** **Completing a run SHALL be online-only** (amends OFF-03, SYNC-11 for all runs). For procedures with outputs or inputs, the completion screen SHALL show a **pick panel**: for each input, the stock items and quantities used, pre-filled from Part verifications, then linked numbers, then planned quantities taken from available stock earliest-expiring first, then oldest **[ASSUMED]**; for each output, the good quantity (≤ planned), scrapped quantity with a reason (counted as a run issue, RUN-23), the auto-assigned serials/lot, and the destination location.
+- **MAKE-08** Completion SHALL be **atomic**: the run's completion and every stock posting succeed together or not at all. If any input is short, completion SHALL be refused with the shortfall list (no override, STK-06).
+- **MAKE-09** When a run uses a mix, completion SHALL create a **batch record** (batch number, amount mixed, amount used, waste, the input lots, and the run's measurements). Outputs SHALL link to the batch.
+- **MAKE-10** Output stock SHALL link to the run that made it and its procedure revision (TRC-02).
+- **MAKE-11** A procedure revision SHALL have an estimated **build time** (hours). Part lead times (PART-09) and build times are kept now for the future schedule view.
+
+## 27. Labels and scanning (`LBL`)
+
+- **LBL-01** Parts, stock items and locations SHALL each have a **QR code** encoding a short app URL (`/q/{code}`) that points at the record, not the IPN, so re-filing never breaks a label. Opening it with any phone camera opens the record (after sign-in).
+- **LBL-02** Each label SHALL export as **SVG** (QR + IPN + revision + name), **PNG** and **PDF** sized for Brother DK 62 mm continuous and 29 × 90 mm rolls and Avery 5160 sheets **[ASSUMED sizes]**; as a **QR-only SVG**; and as **.txt** (IPN, revision, name). Several labels (e.g. every serial from a run) SHALL export as one sheet.
+- **LBL-03** Each part and stock item SHALL export a **3D text label** (IPN, revision, name; no QR) as **STL** and **3MF**, generated in the browser, 0.1 or 0.2 mm thick, at the smallest legible size for a 0.4 mm nozzle **[ASSUMED: 4 mm cap height]**; the user scales it in the slicer.
+- **LBL-04** The app SHALL have an in-app camera **scanner** using a bundled decoder (works in iOS Safari), reachable from the search box, and a **scan-to-move** mode: scan an item, then scan a location.
+- **LBL-05** One **search box** SHALL search procedures, parts and stock across the user's workspaces: name, any IPN, bare number, MPN, SKU and parameter values.
+
+## 28. Traceability, import and export (`TRC`)
+
+- **TRC-01** **Where used:** a part SHALL list the BOMs, mixes and procedures that use it, per revision.
+- **TRC-02** **Genealogy:** a serial item SHALL show a tree of what's installed in it, the lots and batches consumed to make it, and the run that made it, all linked.
+- **TRC-03** **Reverse trace:** a lot SHALL list everything it went into (stock items, batches, runs), recursively.
+- **TRC-04** History views (PART-23, STK-12) SHALL be exportable.
+- **TRC-05** CSV exports SHALL exist for: the parts list (with filters and parameters), stock on hand with value, each BOM (flat and indented, with cost and mass), and any history view.
+- **TRC-06** **CSV import** SHALL create parts and opening stock from a spreadsheet with column mapping, validate every row first, report row-numbered errors, and create nothing if any row fails. It SHALL include presets for **KiCad BOMs** (BOM-08) and a **one-time InvenTree migration** (parts, categories mapped to the tree, suppliers, stock) **[ASSUMED: from InvenTree's CSV exports]**.
+- **TRC-07** **Part bundles:** a part (optionally with its whole BOM tree) SHALL export as a zip (JSON + photos). Importing into a workspace SHALL give each part a new number, ask for a category for each, reuse catalogue parts already present (matched by MPN), and record the source part.
+- **TRC-08** AUD-01 SHALL also cover: workspace creation, membership, role, invite-link and archive changes; category, year-stamp and kind-letter changes; part create, revise, lock, obsolete and void; stock imports; and refused completions.
+
+## 29. Inventory platform (`INV`)
+
+- **INV-01** Each workspace SHALL have one **Workspace Durable Object** (SQLite-backed, WebSocket Hibernation) that owns its categories, parts, revisions, BOMs, locations, stock and ledger, serializes every write (STK-06, MAKE-08), keeps the hash chain (STK-11), and broadcasts changes (STK-13). D1 holds workspaces, memberships and invite links (needed for authorization on every request). **[ASSUMED]**
+- **INV-02** Run completion with stock postings (MAKE-08) SHALL be made atomic by having the Run DO ask the Workspace DO to post (idempotent on the completion event ID), then record the completion; a retry after a failure SHALL produce exactly one posting.
+- **INV-03** All inventory validation (IPN, units, ledger reducer, never-negative, BOM cycles, lock rules) SHALL live in `procedures-core` and be unit- and property-tested natively; the Worker calls it (as SEC-04).
+- **INV-04** Inventory SHALL stay within the §15 free-tier budget at team scale: target ≤ 10,000 parts, ≤ 50,000 stock items and ≤ 500 ledger events per workspace per day. Live typing is broadcast, not persisted (RT-05).
+- **INV-05** Limits (enforced on the server): category depth 6, code width 1–3, parameters 50 per part, BOM lines 500 per revision, BOM depth 16, outputs 20 per procedure, location depth 16. **[ASSUMED]**
+
+## 30. Later (not v1)
+
+Recorded so v1 doesn't design them out: tasking and a schedule/Gantt view built from build and lead times (D15); CAD upload, an in-browser viewer and STEP files required on release (D4); purchase orders and reordering (D57, D59); stocktake / count mode (D71); scoped MCP access for creating parts (D60); a stock-shortfall override (D55); sales, customers and invoicing (D1); supplier autofill from links; offline inventory.
 
 ---
 
