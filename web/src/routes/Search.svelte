@@ -85,7 +85,10 @@
         <h2>Stock{many ? ` in ${w.workspace.name}` : ''}</h2>
         <ul class="list card">
           {#each w.items as v (v.item.id)}
-            <li><a href={`/w/${w.workspace.id}/stock/${v.item.id}`} onclick={navigate}>{itemName(v)}</a> <span class="small muted">{v.item.qty} {v.unit ?? ''} · {v.location?.join(' › ') ?? v.item.status}</span></li>
+            <li>
+              <a href={`/w/${w.workspace.id}/stock/${v.item.id}`} onclick={navigate}>{itemName(v)}</a>
+              <div class="small muted">{v.item.qty} {v.unit ?? ''} · {v.location?.join(' › ') ?? v.item.status}</div>
+            </li>
           {/each}
         </ul>
       {/if}

@@ -114,3 +114,52 @@ configured" until the first one is set.
 
 Push to `main`, wait for CI, then **Actions → Deploy → Run workflow** again. Migrations are applied
 automatically, and data, secrets and the domain carry over.
+
+## Upgrading a deployment from before workspaces and inventory
+
+The first deploy of the `inventory` work (M10–M19) onto a site that already has users changes the
+database shape: everything moves into workspaces. Do it once, carefully.
+
+1. **Bookmark the database** so you can go back. In a terminal with Wrangler signed in:
+
+   ```sh
+   npx wrangler d1 time-travel info procedures
+   ```
+
+   Write down the bookmark it prints. (D1 keeps 30 days of history on the free plan too.) For a
+   copy you keep yourself as well: `npx wrangler d1 export procedures --remote --output before-workspaces.sql`.
+2. **Merge** `inventory` into `main`, wait for CI to be green, then run **Actions → Deploy**. It applies:
+
+   | Migration | What it does |
+   |---|---|
+   | `0004_workspaces.sql` | Creates workspaces, members and invite links; gives every user a personal workspace with them as its admin; moves every folder and procedure into the workspace of the owner of its top folder (a folder someone made inside a shared tree stays with that tree). |
+   | `0005_part_photos.sql` | Lets part photos be shared with a workspace's members. |
+   | `0006_qr_codes.sql` | Short codes for printed QR labels. |
+
+   The Worker deploy also creates the `WorkspaceRoom` Durable Object class (migration tag `v2` in
+   `wrangler.toml`), which holds each workspace's inventory. It starts empty.
+3. **Check it**, signed in as yourself and as one other user:
+   - **Workspaces** lists your personal workspace; your procedures and folders are in it, nested as before.
+   - Something shared with you before the upgrade is still under **Shared**.
+   - An old run opens and shows its steps.
+   - In your workspace, **Parts → Set up categories** works, and a test part can be added (archive it after).
+4. **If something is wrong**, put the database back and redeploy the previous version:
+
+   ```sh
+   npx wrangler d1 time-travel restore procedures --bookmark=<the bookmark from step 1>
+   ```
+
+   then run **Actions → Deploy** on the commit before the merge. Inventory data made since the upgrade
+   lives in the Durable Objects and is not touched by the restore; it is simply not reachable from the
+   older version.
+
+`tests/migration.test.ts` rehearses step 2 on a copy of a pre-workspace database with nested folders,
+shared folders, grants and runs, and checks nothing is lost or left without a workspace.
+
+### Free-plan limits to know about
+
+Measured in `docs/load-test.md`: everyday inventory use costs about 15 database rows written per action,
+so 500 actions a day is about 7% of the free plan's 100,000 rows a day. A CSV import costs about 19
+rows per line, so about **5,000 lines a day** fit. Spread a large first import over several days
+(the import dialog warns above 2,500 lines).
+

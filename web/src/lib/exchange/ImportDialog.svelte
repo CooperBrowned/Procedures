@@ -141,6 +141,14 @@
 
     {#if headers.length}
       <p class="small">{fileName}: {rows.length} row{rows.length === 1 ? '' : 's'}. Row 1 is the headings, so the first part is row 2.</p>
+      {#if rows.length > 5000}
+        <p class="notice small" role="alert">One import takes at most 5,000 rows. Split the file.</p>
+      {:else if rows.length > 2500}
+        <p class="notice small">
+          A big import. On Cloudflare’s free plan about 5,000 rows can be imported a day (each row writes about 19 database rows, and the plan allows 100,000 a day for
+          everything). Split bigger files and import them on different days.
+        </p>
+      {/if}
       <details open>
         <summary>Columns</summary>
         <table class="bom-table import-map">

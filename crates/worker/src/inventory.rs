@@ -56,6 +56,9 @@ pub async fn internal(
 }
 
 /// Forward one inventory request. `rest` is the path after `/inv/`.
+/// TRC-06/07: a CSV import (5,000 rows) or a part bundle (500 parts) in one request.
+const MAX_EXCHANGE_BODY: usize = 8 * 1024 * 1024;
+
 pub async fn forward(mut req: Request, env: &Env, workspace_id: &str, rest: &[&str]) -> Result<Response, ApiError> {
     let user = require_user(&req, env).await?;
     let db = d1(env)?;
@@ -85,18 +88,28 @@ pub async fn forward(mut req: Request, env: &Env, workspace_id: &str, rest: &[&s
         return Ok(stub(env, workspace_id)?.fetch_with_request(Request::new_with_init("https://workspace/ws", &init)?).await?);
     }
     headers.set("Content-Type", "application/json")?;
-    let body = if matches!(method, Method::Get | Method::Head) {
+    // SEC-02: 256 KB, except a CSV import or a part bundle (TRC-06/07), which can be large.
+    let exchange = matches!(rest, ["import"] | ["bundle"]);
+    let body: Option<JsValue> = if matches!(method, Method::Get | Method::Head) {
         None
+    } else if exchange {
+        // Streamed to the Durable Object untouched, so the Worker's CPU stays small; the
+        // declared length is checked here and the DO parses it.
+        match req.headers().get("Content-Length")?.and_then(|l| l.parse::<usize>().ok()) {
+            Some(n) if n <= MAX_EXCHANGE_BODY => req.inner().body().map(JsValue::from),
+            Some(_) => return Err(ApiError::new(413, "that file is too large to import at once; split it")),
+            None => return Err(ApiError::new(411, "the upload needs a length")),
+        }
     } else {
         let text = req.text().await?;
         if text.len() > http::MAX_JSON_BODY {
             return Err(ApiError::new(413, "request body too large"));
         }
-        Some(text)
+        Some(JsValue::from_str(&text))
     };
     let query = req.url()?.query().map(|q| format!("?{q}")).unwrap_or_default();
     let path: Vec<String> = rest.iter().map(|s| percent_encoding::utf8_percent_encode(s, SEGMENT).to_string()).collect();
-    init.with_method(method).with_headers(headers).with_body(body.map(|b| JsValue::from_str(&b)));
+    init.with_method(method).with_headers(headers).with_body(body);
     let inner = Request::new_with_init(&format!("https://workspace/{}{query}", path.join("/")), &init)?;
     let mut resp = stub(env, workspace_id)?.fetch_with_request(inner).await?;
     let status = resp.status_code();
@@ -110,6 +123,10 @@ pub async fn forward(mut req: Request, env: &Env, workspace_id: &str, rest: &[&s
     out.set("Content-Type", &content_type)?;
     if let Some(d) = resp.headers().get("Content-Disposition")? {
         out.set("Content-Disposition", &d)?;
+    }
+    // INV-04: what the request cost against the DO's daily row-write budget.
+    if let Some(w) = resp.headers().get("X-Rows-Written")? {
+        out.set("X-Rows-Written", &w)?;
     }
     Ok(Response::ok(text)?.with_status(status).with_headers(out))
 }

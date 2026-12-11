@@ -488,6 +488,15 @@ impl WorkspaceRoom {
         let tree = self.current_tree(settings)?;
         let locs = self.locations()?;
         let existing = self.live_parts()?;
+        // INV-04: looked up once, not per row (10,000 parts × 5,000 rows).
+        let mut by_mpn: BTreeMap<String, &Part> = BTreeMap::new();
+        let mut by_name: BTreeMap<String, &Part> = BTreeMap::new();
+        for p in &existing {
+            if p.kind == Kind::Catalogue && !p.mpn.trim().is_empty() {
+                by_mpn.entry(p.mpn.trim().to_lowercase()).or_insert(p);
+            }
+            by_name.entry(p.name.to_lowercase()).or_insert(p);
+        }
         let default_loc = match &b.location_id {
             Some(l) => match locs.get(l) {
                 Some(x) if !x.inactive => Some(x.id.clone()),
@@ -526,11 +535,8 @@ impl WorkspaceRoom {
                         continue;
                     }
                 }
-            } else if let Some(p) = existing.iter().find(|p| {
-                (!mpn.is_empty() && p.kind == Kind::Catalogue && p.mpn.eq_ignore_ascii_case(mpn))
-                    || (mpn.is_empty() && p.name.eq_ignore_ascii_case(&row.name))
-            }) {
-                Target::Existing(Box::new(p.clone()))
+            } else if let Some(p) = if mpn.is_empty() { by_name.get(&row.name.to_lowercase()) } else { by_mpn.get(&mpn.to_lowercase()) } {
+                Target::Existing(Box::new((*p).clone()))
             } else if let Some(&first) = made.get(&key) {
                 Target::New(first)
             } else {

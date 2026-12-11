@@ -161,6 +161,24 @@ fn search_text(p: &Part) -> String {
 pub struct WorkspaceRoom {
     state: State,
     env: Env,
+    /// INV-04: SQLite rows written while handling the current request (the free plan's daily
+    /// budget counts these), reported in `X-Rows-Written`.
+    writes: std::cell::Cell<usize>,
+}
+
+/// The DO's SQL storage, counting rows written.
+pub(super) struct Sql<'a> {
+    inner: SqlStorage,
+    writes: &'a std::cell::Cell<usize>,
+}
+
+impl Sql<'_> {
+    pub(super) fn exec(&self, query: &str, bindings: impl Into<Option<Vec<SqlStorageValue>>>) -> Result<SqlCursor> {
+        let cursor = self.inner.exec(query, bindings)?;
+        // Statements that write run to completion here; reads report 0.
+        self.writes.set(self.writes.get() + cursor.rows_written());
+        Ok(cursor)
+    }
 }
 
 fn reply<T: Serialize>(v: &T, status: u16) -> Result<Response> {
@@ -210,8 +228,8 @@ impl Caller {
 }
 
 impl WorkspaceRoom {
-    fn sql(&self) -> SqlStorage {
-        self.state.storage().sql()
+    fn sql(&self) -> Sql<'_> {
+        Sql { inner: self.state.storage().sql(), writes: &self.writes }
     }
 
     fn init_schema(&self) -> Result<()> {
@@ -707,12 +725,8 @@ struct CategoryBody {
     category_id: String,
 }
 
-impl DurableObject for WorkspaceRoom {
-    fn new(state: State, env: Env) -> Self {
-        Self { state, env }
-    }
-
-    async fn fetch(&self, mut req: Request) -> Result<Response> {
+impl WorkspaceRoom {
+    async fn handle(&self, mut req: Request) -> Result<Response> {
         let workspace_id = header(&req, "X-Workspace-Id");
         let settings = self.ensure(&workspace_id)?;
         let caller = Caller { user_id: header(&req, "X-Session-User"), role: WsRole::parse(&header(&req, "X-Session-Role")) };
@@ -1565,6 +1579,23 @@ impl DurableObject for WorkspaceRoom {
             }
             _ => fail(404, "not found"),
         }
+    }
+}
+
+impl DurableObject for WorkspaceRoom {
+    fn new(state: State, env: Env) -> Self {
+        Self { state, env, writes: std::cell::Cell::new(0) }
+    }
+
+    async fn fetch(&self, req: Request) -> Result<Response> {
+        self.writes.set(0);
+        let resp = self.handle(req).await?;
+        if resp.status_code() == 101 {
+            return Ok(resp);
+        }
+        let headers = resp.headers().clone();
+        headers.set("X-Rows-Written", &self.writes.get().to_string())?;
+        Ok(resp.with_headers(headers))
     }
 
     async fn websocket_message(&self, ws: WebSocket, message: WebSocketIncomingMessage) -> Result<()> {

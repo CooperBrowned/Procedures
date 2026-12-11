@@ -2120,6 +2120,14 @@ input.short {
   font-size: var(--fs-sm);
 }
 
+/* UI-02: 44 px on touch screens. */
+@media (pointer: coarse) {
+  .button.small,
+  .seg-btn {
+    min-height: 44px;
+  }
+}
+
 .table-wrap {
   overflow-x: auto;
   padding: 0;
