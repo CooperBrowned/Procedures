@@ -132,7 +132,7 @@ database shape: everything moves into workspaces. Do it once, carefully.
 
    | Migration | What it does |
    |---|---|
-   | `0004_workspaces.sql` | Creates workspaces, members and invite links; gives every user a personal workspace with them as its admin; moves every folder and procedure into the workspace of the owner of its top folder (a folder someone made inside a shared tree stays with that tree). |
+   | `0004_workspaces.sql` | Creates workspaces, members and invite links; gives a personal workspace (with them as its admin) to every user who has procedures or folders of their own; moves every folder and procedure into the workspace of the owner of its top folder (a folder someone made inside a shared tree stays with that tree). |
    | `0005_part_photos.sql` | Lets part photos be shared with a workspace's members. |
    | `0006_qr_codes.sql` | Short codes for printed QR labels. |
 

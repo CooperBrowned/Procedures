@@ -19,7 +19,28 @@ async function invite(admin: Client, ws: string, body: Record<string, unknown>):
 }
 
 describe('workspaces (WS-01..04)', () => {
-  it('WS-03 first sign-in creates a personal workspace that holds My Procedures', async () => {
+  it('WS-03 first sign-in makes no personal workspace; one is made on request', async () => {
+    const admin = await Client.login(email('example.test'), 'Admin', { personal: false });
+    expect((await admin.get('/api/workspaces')).body).toEqual([]);
+    expect((await admin.get('/api/library')).status).toBe(404);
+    expect((await admin.post('/api/procedures', { title: 'Where?' })).status).toBe(400);
+    // A teammate joins through an invite link and has only the team workspace.
+    const ws = (await admin.post('/api/workspaces', { name: 'Rockets' })).body.id;
+    const token = await invite(admin, ws, { role: 'editor' });
+    const joiner = await Client.login(email('example.test'), 'Joiner', { personal: false });
+    expect((await joiner.post(`/api/invites/${token}/accept`)).status).toBe(200);
+    const list = (await joiner.get('/api/workspaces')).body;
+    expect(list.map((w: any) => [w.id, w.personal])).toEqual([[ws, false]]);
+    // Asking for one makes it once; asking again returns the same one.
+    const made = await joiner.post('/api/workspaces/personal');
+    expect(made.status).toBe(201);
+    const again = await joiner.post('/api/workspaces/personal');
+    expect(again.status).toBe(200);
+    expect(again.body).toEqual({ id: made.body.id, created: false });
+    expect((await joiner.get('/api/workspaces')).body.find((w: any) => w.personal)).toMatchObject({ id: made.body.id, role: 'admin', members: 1 });
+  });
+
+  it('WS-03 a personal workspace holds My Procedures', async () => {
     const me = await Client.login(email('example.test'));
     const list = await me.get('/api/workspaces');
     expect(list.body).toHaveLength(1);

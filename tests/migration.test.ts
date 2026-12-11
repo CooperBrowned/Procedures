@@ -77,13 +77,14 @@ describe('Production upgrade (M19)', () => {
 
     // Nothing lost.
     for (const [t, n] of Object.entries(before)) expect(count(db, t), t).toBe(n);
-    // WS-03: one personal workspace each, with its owner as the only member, an admin.
+    // WS-03: a personal workspace, with its owner as the only member and an admin, for each
+    // user with something of their own at the top level. Cy has nothing, so gets none.
     const personal = db.prepare('SELECT w.personal_owner_id AS owner, m.user_id AS member, m.role FROM workspaces w JOIN workspace_members m ON m.workspace_id = w.id ORDER BY owner').all();
     expect(personal).toEqual([
       { owner: 'u1', member: 'u1', role: 'admin' },
       { owner: 'u2', member: 'u2', role: 'admin' },
-      { owner: 'u3', member: 'u3', role: 'admin' },
     ]);
+    expect(count(db, "workspace_members WHERE user_id = 'u3'")).toBe(0);
     // WS-01: everything has a workspace: top-level items their owner's, nested items their top
     // folder's (Ben's folder inside Ada's tree stays with Ada's tree).
     const ws = (owner: string) => (db.prepare('SELECT id FROM workspaces WHERE personal_owner_id = ?').get(owner) as { id: string }).id;
@@ -107,6 +108,6 @@ describe('Production upgrade (M19)', () => {
     expect(count(db, 'image_ws_refs')).toBe(0);
     expect(count(db, 'qr_codes')).toBe(0);
     // WS-09 still holds after the upgrade.
-    expect(() => db.exec(`DELETE FROM workspaces WHERE id = '${ws('u3')}'`)).toThrow(/never deleted/);
+    expect(() => db.exec(`DELETE FROM workspaces WHERE id = '${ws('u2')}'`)).toThrow(/never deleted/);
   });
 });

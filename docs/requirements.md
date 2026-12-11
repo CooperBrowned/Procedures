@@ -531,7 +531,7 @@ Method: **A** = automated test (unit/integration/E2E in CI), **M** = manual test
 |---|---|---|
 | WS-01 | Every procedure, folder, part, location and stock item has exactly one workspace (schema constraint + API) | A+I |
 | WS-02 | Create workspace → creator is Admin | A |
-| WS-03 | First sign-in creates a personal workspace; adding a member to it or archiving it is refused | A |
+| WS-03 | First sign-in makes no personal workspace; asking makes exactly one; adding a member to it or archiving it is refused | A |
 | WS-04 | Role matrix: every workspace endpoint × Admin/Editor/Viewer/non-member; item grant + workspace role → highest wins | A |
 | WS-05 | Add by email (pending until first sign-in); change role; remove; last admin can't leave/be removed/demoted | A |
 | WS-06 | Link joins instantly; Admin link refused at creation; expired, used-up, revoked and wrong-domain links refused; allowlist still applies | A |
@@ -666,7 +666,7 @@ Part II adds workspaces, a parts catalogue, part numbers, BOMs, stock, and proce
 
 - **WS-01** A **workspace** SHALL be the top-level container for procedures, folders, parts, part categories, locations and stock. Every procedure, folder, part, location and stock item belongs to exactly one workspace.
 - **WS-02** Any signed-in user SHALL be able to create a workspace (name ≤ 100 chars) and becomes its first **Admin**.
-- **WS-03** Every user SHALL have a **personal workspace**, created at first sign-in, which replaces **My Procedures** (amends SHR-05). It has exactly one member, can't gain members, and can't be archived. **[ASSUMED]**
+- **WS-03** A user MAY have one **personal workspace**, which replaces **My Procedures** (amends SHR-05). It has exactly one member, can't gain members, and can't be archived. **[ASSUMED]** *(Amended v0.4: it is made only when the user asks for one, never at sign-in, so people who join a team through an invite land in that team's workspace and don't end up with a personal one by accident (D85). Existing users with procedures or folders of their own get one in the upgrade.)*
 - **WS-04** Workspace roles SHALL be **Admin**, **Editor** and **Viewer**:
 
   | Role | Can do |

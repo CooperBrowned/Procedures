@@ -270,7 +270,8 @@ pub async fn target_workspace(db: &D1Database, user: &crate::db::User, parent: O
         None => {
             let ws = match ws {
                 Some(w) => w.to_string(),
-                None => personal_workspace(db, &user.id).await?,
+                // No personal workspace: the client must say which workspace (WS-03).
+                None => personal_workspace(db, &user.id).await.map_err(|_| ApiError::bad_request("choose which workspace it goes in"))?,
             };
             require_ws(db, user, &ws, WsRole::Editor).await?;
             Ok(ws)

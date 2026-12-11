@@ -163,6 +163,27 @@ fn test_login_enabled(req: &Request, env: &Env) -> Result<bool, ApiError> {
 struct TestLogin {
     email: String,
     name: Option<String>,
+    /// Also make the personal workspace, as most tests expect (default yes).
+    personal: Option<bool>,
+}
+
+/// WS-03: the statements that give a user their personal workspace, if they have none.
+pub fn personal_workspace_stmts(db: &worker::D1Database, user_id: &str, now: u64) -> Result<Vec<worker::D1PreparedStatement>, ApiError> {
+    let (ws_id, member_id) = (new_id()?, new_id()?);
+    Ok(vec![
+        stmt(
+            db,
+            "INSERT INTO workspaces (id, name, personal_owner_id, created_by, created_ms, updated_ms)
+             SELECT ?1, 'Personal', ?2, ?2, ?3, ?3 WHERE NOT EXISTS (SELECT 1 FROM workspaces WHERE personal_owner_id = ?2)",
+            &[s(&ws_id), s(user_id), n(now)],
+        )?,
+        stmt(
+            db,
+            "INSERT OR IGNORE INTO workspace_members (id, workspace_id, user_id, role, added_by, created_ms)
+             SELECT ?1, w.id, ?2, 'admin', ?2, ?3 FROM workspaces w WHERE w.personal_owner_id = ?2",
+            &[s(&member_id), s(user_id), n(now)],
+        )?,
+    ])
 }
 
 /// POST /auth/test-login — see [`test_login_enabled`].
@@ -178,6 +199,9 @@ pub async fn test_login(req: Request, env: &Env) -> Result<Response, ApiError> {
     let user_id = sign_in_user(&db, env, &format!("test:{email}"), &email, &domain, body.name.as_deref(), now)
         .await?
         .ok_or_else(|| ApiError::new(403, "invite only"))?;
+    if body.personal != Some(false) {
+        db.batch(personal_workspace_stmts(&db, &user_id, now)?).await?;
+    }
     let cookie = create_session(&db, env, &user_id, now).await?;
     let mut resp = http::json(&serde_json::json!({ "user_id": user_id }))?;
     resp.headers_mut().append("Set-Cookie", &cookie)?;
@@ -279,20 +303,8 @@ async fn sign_in_user(
         "UPDATE OR IGNORE grants SET subject_kind = 'user', subject_id = ?1 WHERE subject_kind = 'email' AND subject_id = ?2 COLLATE NOCASE",
         &[s(&user_id), s(email)],
     )?);
-    // WS-03: everyone has a personal workspace (idempotent; also covers accounts made before v0.3).
-    let (ws_id, member_id) = (new_id()?, new_id()?);
-    batch.push(stmt(
-        db,
-        "INSERT INTO workspaces (id, name, personal_owner_id, created_by, created_ms, updated_ms)
-         SELECT ?1, 'Personal', ?2, ?2, ?3, ?3 WHERE NOT EXISTS (SELECT 1 FROM workspaces WHERE personal_owner_id = ?2)",
-        &[s(&ws_id), s(&user_id), n(now)],
-    )?);
-    batch.push(stmt(
-        db,
-        "INSERT OR IGNORE INTO workspace_members (id, workspace_id, user_id, role, added_by, created_ms)
-         SELECT ?1, w.id, ?2, 'admin', ?2, ?3 FROM workspaces w WHERE w.personal_owner_id = ?2",
-        &[s(&member_id), s(&user_id), n(now)],
-    )?);
+    // WS-03 (v0.4): no personal workspace at sign-in. People mostly arrive through a team's
+    // invite, and should land in that team's workspace; a personal one is made only on request.
     // WS-05: pending memberships for this email become real ones.
     batch.push(stmt(
         db,

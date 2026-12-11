@@ -19,11 +19,12 @@ export class Client {
   constructor(public cookie = '') {}
 
   /** Sign in through the localhost-only test route; each email is its own user. */
-  static async login(email: string, name?: string): Promise<Client> {
+  /** `personal: false` signs in as a real new user would: with no personal workspace (WS-03). */
+  static async login(email: string, name?: string, opts: { personal?: boolean } = {}): Promise<Client> {
     const res = await fetch(`${BASE}/auth/test-login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Origin: BASE },
-      body: JSON.stringify({ email, name }),
+      body: JSON.stringify({ email, name, ...opts }),
     });
     if (!res.ok) throw new Error(`test-login failed: ${res.status} ${await res.text()}`);
     const setCookie = res.headers.get('set-cookie') ?? '';

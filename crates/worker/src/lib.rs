@@ -85,6 +85,7 @@ async fn route(req: Request, env: &Env) -> std::result::Result<Response, ApiErro
 
         (Method::Get, ["api", "workspaces"]) => workspaces::list(&req, env).await,
         (Method::Post, ["api", "workspaces"]) => workspaces::create(req, env).await,
+        (Method::Post, ["api", "workspaces", "personal"]) => workspaces::create_personal(&req, env).await,
         (Method::Get, ["api", "workspaces", id]) => workspaces::get(&req, env, id).await,
         (Method::Patch, ["api", "workspaces", id]) => workspaces::update(req, env, id).await,
         (Method::Get, ["api", "workspaces", id, "members"]) => workspaces::list_members(&req, env, id).await,

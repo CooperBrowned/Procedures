@@ -86,6 +86,22 @@ pub async fn create(req: Request, env: &Env) -> Result<Response, ApiError> {
     Ok(http::json(&serde_json::json!({ "id": id }))?.with_status(201))
 }
 
+/// POST /api/workspaces/personal — WS-03: make my personal workspace, on request only. Answers
+/// with its id, and does nothing new if I already have one.
+pub async fn create_personal(req: &Request, env: &Env) -> Result<Response, ApiError> {
+    let user = require_user(req, env).await?;
+    let db = d1(env)?;
+    let now = now_ms();
+    if let Ok(id) = crate::acl::personal_workspace(&db, &user.id).await {
+        return http::json(&serde_json::json!({ "id": id, "created": false }));
+    }
+    db.batch(crate::auth::personal_workspace_stmts(&db, &user.id, now)?).await?;
+    let id = crate::acl::personal_workspace(&db, &user.id).await?;
+    db.batch(vec![audit(&db, now, Some(&user.id), "workspace.created", "workspace", &id, None, serde_json::json!({ "personal": true }))?])
+        .await?;
+    Ok(http::json(&serde_json::json!({ "id": id, "created": true }))?.with_status(201))
+}
+
 #[derive(Serialize)]
 struct WsDetail {
     #[serde(flatten)]

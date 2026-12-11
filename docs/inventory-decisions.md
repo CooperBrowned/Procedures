@@ -115,3 +115,10 @@ Answers from the requirements grilling, in order. This becomes `requirements.md`
 | D82 | Limits | Category depth 6, codes 1–3 chars, 50 parameters/part, 500 BOM lines/revision, BOM depth 16, 20 outputs/procedure. [ASSUMED] |
 | D83 | Spec structure | One `requirements.md` v0.3 with new sections WS, PART, IPN, BOM, STK, MAKE, LBL, TRC; marked amendments to SHR/ORG/OFF/SYNC/EDIT; a Later list. |
 | D84 | Name | Keep **Procedures**. |
+
+## Round 7 — team first (2026-12-11)
+
+| # | Topic | Decision |
+|---|---|---|
+| D85 | Personal workspaces | Made only on request (WS-03 amended). Most people use the app with a team and arrive through an invite link; they should land in that team's workspace and never get, or accidentally make, a personal one. |
+| D86 | UI decisions | Every UI decision passes one test: easy for a new user, not annoying to a veteran. Navigation is designed from mapped task flows (`docs/ui-flows/`), one document per action. |

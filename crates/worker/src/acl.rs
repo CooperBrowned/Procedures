@@ -161,7 +161,7 @@ pub async fn in_workspace_of(db: &D1Database, procedure_id: &str, user_id: &str)
     Ok(row.is_some_and(|r| r.c > 0.0))
 }
 
-/// The user's personal workspace id (WS-03), created at sign-in.
+/// The user's personal workspace id (WS-03). Made only on request, so many people have none.
 pub async fn personal_workspace(db: &D1Database, user_id: &str) -> Result<String, ApiError> {
     #[derive(Deserialize)]
     struct Row {
@@ -170,7 +170,7 @@ pub async fn personal_workspace(db: &D1Database, user_id: &str) -> Result<String
     first::<Row>(db, "SELECT id FROM workspaces WHERE personal_owner_id = ?1", &[s(user_id)])
         .await?
         .map(|r| r.id)
-        .ok_or_else(|| ApiError::new(500, "personal workspace missing; sign in again"))
+        .ok_or_else(|| ApiError::new(404, "no_personal_workspace"))
 }
 
 #[derive(Debug, Clone, Deserialize)]

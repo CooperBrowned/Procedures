@@ -51,9 +51,13 @@ BEGIN SELECT RAISE(ABORT, 'workspaces are archived, never deleted'); END;
 ALTER TABLE folders ADD COLUMN workspace_id TEXT REFERENCES workspaces(id);
 ALTER TABLE procedures ADD COLUMN workspace_id TEXT REFERENCES workspaces(id);
 
--- Personal workspaces for every existing user, with them as the only (admin) member.
+-- Personal workspaces, with the user as the only (admin) member, for existing users who have
+-- something at the top of My Procedures to put in one. Nobody else gets one until they ask
+-- (WS-03 v0.4); new people mostly join a team's workspace.
 INSERT INTO workspaces (id, name, personal_owner_id, created_by, created_ms, updated_ms)
-SELECT lower(hex(randomblob(16))), 'Personal', id, id, created_ms, created_ms FROM users;
+SELECT lower(hex(randomblob(16))), 'Personal', u.id, u.id, u.created_ms, u.created_ms FROM users u
+WHERE EXISTS (SELECT 1 FROM folders f WHERE f.owner_id = u.id AND f.parent_id IS NULL)
+   OR EXISTS (SELECT 1 FROM procedures p WHERE p.owner_id = u.id AND p.folder_id IS NULL);
 
 INSERT INTO workspace_members (id, workspace_id, user_id, role, added_by, created_ms)
 SELECT lower(hex(randomblob(16))), w.id, w.personal_owner_id, 'admin', w.personal_owner_id, w.created_ms
