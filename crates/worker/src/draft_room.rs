@@ -280,10 +280,10 @@ impl DraftRoom {
         }
         let mut content = self.with_doc(draftdoc::content);
         if content.steps.is_empty() {
-            return json_response(&serde_json::json!({ "error": "add at least one step before locking" }), 400);
+            return json_response(&serde_json::json!({ "error": "Add at least one step first." }), 400);
         }
         if let Err(e) = content.validate_and_normalise() {
-            return json_response(&serde_json::json!({ "error": format!("can't lock yet: {e}") }), 400);
+            return json_response(&serde_json::json!({ "error": e.to_string() }), 400);
         }
         let hash = content.content_hash();
         let json = serde_json::to_string(&content)?;

@@ -222,10 +222,12 @@ impl RevisionContent {
         if self.make.as_ref().is_some_and(MakeSpec::is_empty) {
             self.make = None;
         }
-        for n in self.steps.iter().flat_map(|s| std::iter::once(s).chain(s.children.iter())) {
+        // Said the way the editor shows it: the step's number and title, and what to do.
+        for (num, n) in self.numbered() {
             for v in &n.verifications {
                 if matches!(v.kind, VerificationKind::Part) && v.input.is_none() {
-                    return Err(RevisionError::BadMake(format!("part check “{}” needs an input to pick for", v.label)));
+                    let title = if n.title.trim().is_empty() { String::new() } else { format!(" “{}”", n.title.trim()) };
+                    return Err(RevisionError::BadMake(format!("Step {num}{title}: choose which part its Part used check is for.")));
                 }
             }
         }

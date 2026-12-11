@@ -15,7 +15,8 @@ export default defineConfig({
   workers: process.env.CI ? 1 : 3,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
-  use: { baseURL: `http://localhost:${port}`, trace: 'retain-on-failure', serviceWorkers: 'block' },
+  // A click or fill on something that never shows fails in 15 s, not at the 90 s test timeout.
+  use: { baseURL: `http://localhost:${port}`, trace: 'retain-on-failure', serviceWorkers: 'block', actionTimeout: 15_000 },
   webServer: {
     command: 'node e2e/server.mjs',
     cwd: '..',

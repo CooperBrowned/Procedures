@@ -895,6 +895,11 @@ code {
   background: var(--warn-bg);
 }
 
+.notice-error {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
 .notices {
   gap: 4px;
 }

@@ -113,6 +113,14 @@ test('audit every page and state', async ({ browser }) => {
   await shot('lock-dialog');
   await page.getByRole('dialog').getByLabel('I understand Rev A can never be edited again').check();
   await page.getByRole('dialog').getByRole('button', { name: 'Lock Rev A' }).click();
+  // Step 2's Part used check has no part yet: the refusal stays on screen.
+  await expect(page.getByRole('alert').filter({ hasText: 'isn’t locked yet' })).toBeVisible();
+  await shot('lock-refused');
+  await page.getByLabel('Stock picked for').selectOption({ label: '18650 cell (ea)' });
+  await expect(page.getByText('All changes saved')).toBeVisible();
+  await page.getByRole('button', { name: 'Lock Rev A' }).first().click();
+  await page.getByRole('dialog').getByLabel('I understand Rev A can never be edited again').check();
+  await page.getByRole('dialog').getByRole('button', { name: 'Lock Rev A' }).click();
   await expect(page.getByText('Locked', { exact: true }).first()).toBeVisible();
   await shot('revision-locked');
 

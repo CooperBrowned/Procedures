@@ -111,12 +111,17 @@
       danger: true,
     });
     if (!ok) return;
-    const res = await feedback.attempt(() => revisionApi.lock(rev!.id));
-    if (res) {
+    // A refusal says what to fix; it stays on screen (not a fading toast) until it's fixed.
+    lockProblem = null;
+    try {
+      const res = await revisionApi.lock(rev!.id);
       toast(`Rev ${res.letter} is locked`);
       await load();
+    } catch (e) {
+      lockProblem = e instanceof Error ? e.message : String(e);
     }
   }
+  let lockProblem = $state<string | null>(null);
 
   async function newRevision() {
     const res = await feedback.attempt(() => revisionApi.create(id));
@@ -258,6 +263,12 @@
         <Menu items={menu} />
       {/snippet}
     </PageHeader>
+    {#if lockProblem}
+      <div class="notice notice-error row wrap" role="alert">
+        <span class="grow"><strong>Rev {rev?.letter} isn’t locked yet.</strong> {lockProblem}</span>
+        <button class="button" onclick={() => (lockProblem = null)}>Dismiss</button>
+      </div>
+    {/if}
 
     {#if !isDraft && canEdit}
       <!-- A new user's first question on a locked revision: how do I change it? -->
