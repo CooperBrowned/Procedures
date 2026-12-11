@@ -1,0 +1,186 @@
+<script lang="ts">
+  import { isNoAccess, library, workspaces, type WorkspaceDetail } from '../lib/api';
+  import LoadState from '../lib/components/LoadState.svelte';
+  import NameDialog from '../lib/components/NameDialog.svelte';
+  import PageHeader from '../lib/components/PageHeader.svelte';
+  import RunList from '../lib/components/RunList.svelte';
+  import { inventory, type LowStockRow } from '../lib/inventory/api';
+  import { recentItems } from '../lib/offline/cache';
+  import { navigate, router } from '../lib/router.svelte';
+  import { runsApi, type RunSummary } from '../lib/run/api';
+  import ScanDialog from '../lib/scan/ScanDialog.svelte';
+  import { current } from '../lib/workspace/current.svelte';
+
+  // docs/ui-flows/navigation.md §4: what someone opening the app wants first.
+  let { id }: { id: string } = $props();
+
+  let ws = $state<WorkspaceDetail | null>(null);
+  let error = $state('');
+  let noAccess = $state(false);
+  let scanning = $state(false);
+  let newProcedure = $state(false);
+
+  // 1. Continue where you left off: open runs this device worked on.
+  let recentRuns = $state<RunSummary[]>([]);
+  let recentProcs = $state<{ id: string; title: string }[]>([]);
+  // 2. Assigned to me: from every workspace, so assignments don't hide behind the switcher.
+  let assigned = $state<RunSummary[]>([]);
+  // 3. Needs attention.
+  let low = $state<LowStockRow[]>([]);
+  // Get started (a new workspace): what exists yet.
+  let partCount = $state<number | null>(null);
+  let hasCategories = $state<boolean | null>(null);
+
+  const canEdit = $derived(!!ws && !ws.archived && (ws.role === 'editor' || ws.role === 'admin'));
+  const isAdmin = $derived(ws?.role === 'admin');
+  const continueRuns = $derived(recentRuns.filter((r) => !assigned.some((a) => a.id === r.id)));
+  const overdue = $derived(assigned.filter((r) => r.deadline_ms !== null && r.deadline_ms < Date.now()));
+  const title = $derived(ws ? (ws.personal ? 'Personal' : ws.name) : '');
+
+  async function load() {
+    try {
+      ws = await workspaces.get(id);
+      error = '';
+    } catch (e) {
+      if (isNoAccess(e)) noAccess = true;
+      else error = e instanceof Error ? e.message : String(e);
+      return;
+    }
+    const inv = inventory(id);
+    inv
+      .lowStock()
+      .then((r) => (low = r.low))
+      .catch(() => {});
+    inv
+      .tree()
+      .then((t) => {
+        hasCategories = t.tree.categories.length > 0;
+        partCount = Object.values(t.used).reduce((a, b) => a + b, 0);
+      })
+      .catch(() => {});
+  }
+  load();
+
+  recentItems<RunSummary>(8)
+    .then((r) => {
+      recentRuns = r.runs.filter((x) => x.state === 'open' && !x.inactive).slice(0, 5);
+      recentProcs = r.procedures.slice(0, 5);
+    })
+    .catch(() => {});
+  runsApi
+    .assigned()
+    .then((r) => (assigned = r))
+    .catch(() => {});
+
+  // Get started: each line goes once it's done, and the whole list can be hidden for good.
+  const hideKey = () => `procedures.getStarted.hidden:${id}`;
+  let hidden = $state(localStorage.getItem(hideKey()) === '1');
+  const steps = $derived(
+    ws
+      ? [
+          { key: 'procedure', show: canEdit && ws.procedures.length === 0 && ws.folders.length === 0, label: 'Write your first procedure', action: () => (newProcedure = true) },
+          { key: 'categories', show: isAdmin && hasCategories === false, label: 'Set up part categories and part numbers', href: `/w/${id}/categories` },
+          { key: 'parts', show: canEdit && hasCategories === true && partCount === 0, label: 'Bring in your parts list (CSV)', href: `/w/${id}/parts?import=1` },
+          { key: 'invite', show: isAdmin && !ws.personal && (current.ws?.members ?? 2) < 2, label: 'Invite your team', href: `/w/${id}/members` },
+        ].filter((s) => s.show)
+      : [],
+  );
+  function hideSteps() {
+    hidden = true;
+    localStorage.setItem(hideKey(), '1');
+  }
+</script>
+
+{#if noAccess}
+  <section class="stack">
+    <PageHeader title="No access" />
+    <p>You’re not a member of this workspace, or it doesn’t exist. Ask one of its admins to add you or send you an invite link.</p>
+    <p><a href="/w" onclick={navigate}>Your workspaces</a></p>
+  </section>
+{:else if ws}
+  <section class="stack">
+    <PageHeader {title}>
+      {#snippet status()}
+        {#if ws!.archived}<span class="tag">Archived</span>{/if}
+      {/snippet}
+    </PageHeader>
+
+    {#if ws.archived}
+      <p class="notice small">This workspace is archived, so everything in it is read-only.</p>
+    {/if}
+
+    <!-- §4: in the shop, a label is usually the fastest way in. -->
+    <button class="button primary scan-hero" onclick={() => (scanning = true)}>
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M4 12h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
+      Scan a label
+    </button>
+
+    {#if steps.length && !hidden}
+      <div class="card get-started">
+        <div class="row">
+          <h2 class="grow">Get started</h2>
+          <button class="button small" onclick={hideSteps} aria-label="Hide Get started">Hide</button>
+        </div>
+        <ul class="plain-list">
+          {#each steps as s (s.key)}
+            <li>
+              {#if s.href}<a href={s.href} onclick={navigate}>{s.label}</a>{:else}<button class="link-button" onclick={s.action}>{s.label}</button>{/if}
+            </li>
+          {/each}
+        </ul>
+      </div>
+    {/if}
+
+    {#if continueRuns.length}
+      <h2>Continue where you left off</h2>
+      <RunList runs={continueRuns} showProcedure />
+    {/if}
+
+    {#if assigned.length}
+      <h2>Assigned to me</h2>
+      <RunList runs={assigned} showProcedure />
+    {/if}
+
+    {#if low.length || overdue.length}
+      <h2>Needs attention</h2>
+      <ul class="card plain-list attention">
+        {#if low.length}
+          <li><a href={`/w/${id}/low-stock`} onclick={navigate}>{low.length} part{low.length === 1 ? ' is' : 's are'} low on stock</a></li>
+        {/if}
+        {#if overdue.length}
+          <li>{overdue.length} run{overdue.length === 1 ? ' assigned to you is' : 's assigned to you are'} past {overdue.length === 1 ? 'its' : 'their'} deadline</li>
+        {/if}
+      </ul>
+    {/if}
+
+    {#if recentProcs.length}
+      <h2>Recent procedures</h2>
+      <ul class="card plain-list">
+        {#each recentProcs as p (p.id)}
+          <li><a href={`/p/${p.id}`} onclick={navigate}>{p.title}</a></li>
+        {/each}
+      </ul>
+    {/if}
+
+    {#if !continueRuns.length && !assigned.length && !recentProcs.length && !(steps.length && !hidden)}
+      <p class="muted">
+        Nothing waiting for you here. Your procedures are under <a href={`/w/${id}/procedures`} onclick={navigate}>Procedures</a>, parts under
+        <a href={`/w/${id}/parts`} onclick={navigate}>Parts</a> and stock under <a href={`/w/${id}/stock`} onclick={navigate}>Stock</a>.
+      </p>
+    {/if}
+  </section>
+
+  <ScanDialog bind:open={scanning} />
+  <NameDialog
+    bind:open={newProcedure}
+    title="New procedure"
+    label="Title"
+    submitLabel="Create"
+    onsubmit={async (t) => {
+      const { id: pid } = await library.createProcedure(t, null, '', id);
+      router.go(`/p/${pid}/rev/A`);
+    }}
+  />
+{:else}
+  <LoadState {error} onretry={load} />
+{/if}

@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { logout, updateMe } from '../lib/api';
+  import { updateMe } from '../lib/api';
+  import { signOut } from '../lib/account';
   import { connection } from '../lib/connection.svelte';
   import PageHeader from '../lib/components/PageHeader.svelte';
   import { cacheStats, clearCache, keptNames } from '../lib/offline/cache';
@@ -72,22 +73,6 @@
     }
   }
 
-  async function signOut() {
-    // AUTH-08: warn before signing out with unsynced changes.
-    if (connection.unsynced > 0) {
-      const n = connection.unsynced;
-      const ok = await confirmAction({
-        title: 'Sign out with unsynced changes?',
-        warning: `${n} unsynced change${n === 1 ? '' : 's'}`,
-        message: 'These changes are only on this device. If you sign out now they may be lost.',
-        confirmLabel: 'Sign out anyway',
-        danger: true,
-      });
-      if (!ok) return;
-    }
-    await logout();
-    session.me = null;
-  }
 </script>
 
 <section class="stack">

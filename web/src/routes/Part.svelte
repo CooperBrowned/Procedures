@@ -308,7 +308,6 @@
     <PageHeader title={part.name}>
       {#snippet crumbs()}
         <nav class="crumbs small" aria-label="Location">
-          {#if !ws!.personal}<a href={`/w/${id}`} onclick={navigate}>{ws!.name}</a> <span aria-hidden="true">›</span>{/if}
           <a href={`/w/${id}/parts`} onclick={navigate}>Parts</a>{#if categoryPath} <span aria-hidden="true">›</span> <a href={`/w/${id}/parts?category=${detail!.summary.category_id}`} onclick={navigate}>{categoryPath}</a>{/if}
         </nav>
       {/snippet}

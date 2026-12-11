@@ -4,6 +4,7 @@
   import PageHeader from '../lib/components/PageHeader.svelte';
   import { navigate, router } from '../lib/router.svelte';
   import { session } from '../lib/session.svelte';
+  import { current } from '../lib/workspace/current.svelte';
   import { formatTime } from '../lib/time';
   import { confirmAction, feedback } from '../lib/ui/feedback.svelte';
 
@@ -37,7 +38,6 @@
   async function load() {
     try {
       ws = await workspaces.get(id);
-      if (ws.personal) return router.go('/', { replace: true });
       members = await workspaces.members(id);
       links = ws.role === 'admin' ? await workspaces.invites(id) : [];
       loadError = '';
@@ -97,7 +97,10 @@
     if (!ok) return;
     run(async () => {
       await workspaces.removeMember(id, m.id);
-      if (self) router.go('/w');
+      if (self) {
+        current.forget(id);
+        router.go('/', { replace: true });
+      }
       else members = members.filter((x) => x.id !== m.id);
     });
   }
@@ -157,15 +160,13 @@
 
 {#if ws && !loadError}
   <section class="stack">
-    <PageHeader title="Members">
-      {#snippet crumbs()}
-        <nav class="crumbs small" aria-label="Location">
-          <a href="/w" onclick={navigate}>Workspaces</a><span aria-hidden="true">›</span><a href={`/w/${id}`} onclick={navigate}>{ws!.name}</a>
-        </nav>
-      {/snippet}
-    </PageHeader>
+    <PageHeader title="Members" />
 
     {#if error}<p class="error" role="alert">{error}</p>{/if}
+
+    {#if ws.personal}
+      <p class="muted">A personal workspace is just for you, so it has no other members. To work with others, create a team workspace from <a href="/w" onclick={navigate}>All workspaces</a>.</p>
+    {/if}
 
     <details class="card small">
       <summary>What each role can do</summary>

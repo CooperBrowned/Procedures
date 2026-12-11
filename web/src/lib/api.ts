@@ -254,6 +254,7 @@ export interface WsInfo {
 export interface WorkspaceSummary extends WsInfo {
   role: WsRole;
   members: number;
+  joined_ms: number;
 }
 
 export interface WorkspaceDetail extends WsInfo, Listing {}
@@ -299,6 +300,8 @@ export const workspaces = {
   list: () => api<WorkspaceSummary[]>('/api/workspaces'),
   get: (id: string, showInactive = false) => api<WorkspaceDetail>(`${ws(id)}${inactiveQuery(showInactive)}`),
   create: (name: string) => api<{ id: string }>('/api/workspaces', json('POST', { name })),
+  /** WS-03: make my personal workspace (only ever on request); returns the existing one if any. */
+  createPersonal: () => api<{ id: string; created: boolean }>('/api/workspaces/personal', json('POST', {})),
   update: (id: string, changes: { name?: string; archived?: boolean }) => api<{ ok: true }>(ws(id), json('PATCH', changes)),
   members: (id: string) => api<Member[]>(`${ws(id)}/members`),
   addMember: (id: string, email: string, role: 'editor' | 'viewer') => api<Member[]>(`${ws(id)}/members`, json('POST', { email, role })),
@@ -317,6 +320,6 @@ export const workspaces = {
 export const ROLE_LABEL: Record<WsRole, string> = { admin: 'Admin', editor: 'Editor', viewer: 'Viewer' };
 export const ROLE_HELP: Record<WsRole, string> = {
   viewer: 'Can see everything in the workspace and export it, but can’t change anything.',
-  editor: 'Can create and edit procedures, run them, and (soon) manage parts and stock.',
+  editor: 'Can create and edit procedures, run them, and manage parts and stock.',
   admin: 'Everything an editor can, plus members, invite links, the part numbering scheme and archiving.',
 };

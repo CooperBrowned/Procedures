@@ -33,19 +33,23 @@ struct WsListRow {
     archived: bool,
     role: String,
     members: f64,
+    /// When I joined: the app lands someone in the workspace they joined last.
+    joined_ms: f64,
 }
 
-/// GET /api/workspaces — the workspaces I'm a member of, personal first.
+/// GET /api/workspaces — the workspaces I'm a member of: team workspaces by name, then my
+/// personal one, then archived ones.
 pub async fn list(req: &Request, env: &Env) -> Result<Response, ApiError> {
     let user = require_user(req, env).await?;
     let db = d1(env)?;
     let rows: Vec<WsListRow> = all(
         &db,
         "SELECT w.id, w.name, (w.personal_owner_id IS NOT NULL) AS personal, w.archived, m.role,
-                (SELECT COUNT(*) FROM workspace_members m2 WHERE m2.workspace_id = w.id) AS members
+                (SELECT COUNT(*) FROM workspace_members m2 WHERE m2.workspace_id = w.id) AS members,
+                m.created_ms AS joined_ms
          FROM workspace_members m JOIN workspaces w ON w.id = m.workspace_id
          WHERE m.user_id = ?1
-         ORDER BY personal DESC, w.archived, w.name COLLATE NOCASE",
+         ORDER BY w.archived, personal, w.name COLLATE NOCASE",
         &[s(&user.id)],
     )
     .await?;

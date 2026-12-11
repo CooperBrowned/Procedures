@@ -17,6 +17,7 @@ test('off_01 the app reopens offline after the tab was closed', async ({ context
   // Create something to see offline, and open it once while online.
   const id = await page.evaluate(async () => (await (await fetch('/api/procedures', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: 'Offline check' }) })).json()).id);
   await page.goto('/');
+  await page.getByRole('navigation', { name: 'Workspace' }).getByRole('link', { name: 'Procedures' }).click();
   await expect(page.getByText('Offline check')).toBeVisible();
   await page.goto(`/p/${id}`);
   await expect(page.getByRole('heading', { name: 'Offline check' })).toBeVisible();
@@ -30,6 +31,7 @@ test('off_01 the app reopens offline after the tab was closed', async ({ context
   await again.goto('/');
   await expect(again.getByRole('heading', { name: 'Personal' })).toBeVisible();
   await expect(again.getByText('Offline', { exact: true })).toBeVisible();
+  // Home lists it under Recent procedures.
   await expect(again.getByText('Offline check')).toBeVisible();
   await again.goto(`/p/${id}`);
   await expect(again.getByRole('heading', { name: 'Offline check' })).toBeVisible();

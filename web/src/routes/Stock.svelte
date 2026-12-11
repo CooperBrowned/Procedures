@@ -67,11 +67,6 @@
 {:else}
   <section class="stack">
     <PageHeader title="Stock">
-      {#snippet crumbs()}
-        <nav class="crumbs small" aria-label="Location">
-          {#if ws}{#if ws.personal}<a href="/" onclick={navigate}>Personal</a>{:else}<a href={`/w/${id}`} onclick={navigate}>{ws.name}</a>{/if}{/if}
-        </nav>
-      {/snippet}
       {#snippet meta()}
         {#if live.status !== 'online'}<span class="tag tag-warn">{live.status === 'connecting' ? 'Connecting…' : 'Offline: inventory needs a connection'}</span>{/if}
       {/snippet}

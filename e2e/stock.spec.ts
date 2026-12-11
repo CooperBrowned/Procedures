@@ -62,7 +62,7 @@ test('stk_08 add, use, move and check stock in the browser', async ({ browser })
   // Use 16 from the item page: asking for 30 is refused with the shortfall.
   await page.getByRole('link', { name: /L0001/ }).click();
   await expect(page.getByRole('heading', { name: '18650 cell L0001' })).toBeVisible();
-  await page.getByRole('button', { name: 'More' }).click();
+  await page.getByRole('button', { name: 'More actions' }).click();
   await page.getByRole('menuitem', { name: 'Use up…' }).click();
   const use = page.getByRole('dialog');
   await use.getByLabel('How much was used').fill('30');

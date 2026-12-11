@@ -5,12 +5,27 @@
     danger?: boolean;
     disabled?: boolean;
     hidden?: boolean;
+    /** The item for where you already are (the workspace switcher's current workspace). */
+    current?: boolean;
+    /** A line above this item, to group the menu. */
+    divider?: boolean;
+    /** Quiet text after the label ("Only you", "3 members"). */
+    note?: string;
   }
 </script>
 
 <script lang="ts">
-  // The "More" menu: secondary actions in the same place on every page, phone or desktop.
-  let { items, label = 'More actions', text = '⋯' }: { items: MenuItem[]; label?: string; text?: string } = $props();
+  import type { Snippet } from 'svelte';
+
+  // The "More" menu: secondary actions in the same place on every page, phone or desktop. Also
+  // the top bar's workspace switcher and account menu, with their own trigger (`trigger`).
+  let {
+    items,
+    label = 'More actions',
+    text = '⋯',
+    trigger,
+    triggerClass = '',
+  }: { items: MenuItem[]; label?: string; text?: string; trigger?: Snippet; triggerClass?: string } = $props();
 
   let open = $state(false);
   let root: HTMLDivElement | undefined = $state();
@@ -68,7 +83,7 @@
     const i = buttons.indexOf(document.activeElement as HTMLButtonElement);
     if (e.key === 'Escape') {
       open = false;
-      root?.querySelector<HTMLButtonElement>('.menu-trigger')?.focus();
+      root?.querySelector<HTMLButtonElement>('.menu-trigger, .menu-trigger-custom')?.focus();
     } else if (e.key === 'ArrowDown') {
       e.preventDefault();
       buttons[(i + 1) % buttons.length]?.focus();
@@ -89,22 +104,30 @@
 
 {#if visible.length > 0}
   <div class="menu" bind:this={root} onkeydown={onKey} role="presentation">
-    <button class="button menu-trigger" aria-haspopup="menu" aria-expanded={open} aria-label={label} onclick={() => (open = !open)}>{text}</button>
+    {#if trigger}
+      <button class={`menu-trigger-custom ${triggerClass}`} aria-haspopup="menu" aria-expanded={open} aria-label={label} onclick={() => (open = !open)}>{@render trigger()}</button>
+    {:else}
+      <button class="button menu-trigger" aria-haspopup="menu" aria-expanded={open} aria-label={label} onclick={() => (open = !open)}>{text}</button>
+    {/if}
     {#if open}
       <ul class="menu-list" role="menu" popover="manual" bind:this={list}>
-        {#each visible as item (item.label)}
+        {#each visible as item, i (`${i}:${item.label}`)}
+          {#if item.divider}<li role="separator" class="menu-divider"></li>{/if}
           <li role="none">
             <button
               role="menuitem"
               class="menu-item"
               class:danger={item.danger}
+              class:current={item.current}
+              aria-current={item.current ? 'true' : undefined}
               disabled={item.disabled}
               onclick={() => {
                 open = false;
                 // Focus returns to ⋯, so a dialog opened from here gives it back on close.
-                root?.querySelector<HTMLButtonElement>('.menu-trigger')?.focus();
+                root?.querySelector<HTMLButtonElement>('.menu-trigger, .menu-trigger-custom')?.focus();
                 item.onselect();
-              }}>{item.label}</button
+              }}
+              ><span class="menu-label">{item.label}</span>{#if item.note}<span class="menu-note">{item.note}</span>{/if}{#if item.current}<span class="menu-check" aria-hidden="true">✓</span>{/if}</button
             >
           </li>
         {/each}

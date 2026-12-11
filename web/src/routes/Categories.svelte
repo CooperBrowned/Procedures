@@ -177,7 +177,6 @@
     <PageHeader title="Categories & part numbers">
       {#snippet crumbs()}
         <nav class="crumbs small" aria-label="Location">
-          {#if !ws!.personal}<a href={`/w/${id}`} onclick={navigate}>{ws!.name}</a> <span aria-hidden="true">›</span>{/if}
           <a href={`/w/${id}/parts`} onclick={navigate}>Parts</a>
         </nav>
       {/snippet}

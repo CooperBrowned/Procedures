@@ -441,7 +441,7 @@
     </p>
     <div class="row">
       {#if conn.error !== 'no_access'}<button class="button primary" onclick={() => conn.load()}>Try again</button>{/if}
-      <a class="button" href="/" onclick={navigate}>Go to Personal</a>
+      <a class="button" href="/" onclick={navigate}>Go to Home</a>
     </div>
   </section>
 {:else if run && summary}

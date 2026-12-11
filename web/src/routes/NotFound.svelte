@@ -5,5 +5,5 @@
 <section class="card narrow stack">
   <h1>Not found</h1>
   <p>This page doesn't exist, or you don't have access to it.</p>
-  <a class="button" href="/" onclick={navigate}>Go to Personal</a>
+  <a class="button" href="/" onclick={navigate}>Go to Home</a>
 </section>

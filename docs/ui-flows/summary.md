@@ -19,6 +19,9 @@ These came up while mapping and change behaviour, not just layout, so they're yo
    - **(a)** Let a valid invite link count as permission to sign up. Recommended: it's what people
      expect a link to do.
    - **(b)** Keep it as is, and tell admins to add outside emails by hand.
+
+   **Deferred by Cooper (2026-12-11):** he's only inviting umd.edu and terpmail people for now, so
+   the allowlist stays as it is and this comes back if he wants to invite others.
 2. **Can a retired (inactive) procedure still start runs?** It can today. PROC-02 suggests it
    shouldn't. ([retire a procedure](procedures/retire-a-procedure.md))
 3. **Completing a run offline.** Runs that use no parts can be completed offline today, but MAKE-07
@@ -63,7 +66,7 @@ These came up while mapping and change behaviour, not just layout, so they're yo
 | Search results show no workspace or folder, don't include runs, and the Home box says "Search procedures by title". Offline, it silently skips parts and stock. | `Search.svelte`, `SearchBox` | [find a procedure](procedures/find-a-procedure.md), [find a part](parts/find-a-part.md) |
 | Label size resets to 62 mm every time, and made parts always go to the top location. | Label dialog, make run | [print a label](stock/print-a-label.md) |
 | The Workspaces page still says parts and stock are coming "soon", and has no empty state. | `Workspaces.svelte` | [switch workspace](getting-in/switch-workspace.md) |
-| End-to-end tests wouldn't catch the `/` breakage: test sign-in still makes a personal workspace. | `e2e/*` | — |
+| End-to-end tests wouldn't catch the `/` breakage: test sign-in still makes a personal workspace. **Fixed in step 1:** the invite test now signs the invitee in with no workspace (`personal: false`) and walks Welcome → paste link → join → `/` lands in the team's workspace. | `e2e/flows.spec.ts` | — |
 
 ## Build order
 
@@ -71,8 +74,10 @@ These came up while mapping and change behaviour, not just layout, so they're yo
    - workspace switcher, tabs (bottom bar on phones), workspace Home, Procedures tab, account menu,
      Scan in the top bar, back button on the run page;
    - landing rules, the Welcome page, and making a personal workspace on request;
-   - personal workspace moves to `/w/:id`, and test sign-in stops making personal workspaces by
-     default.
+   - personal workspace moves to `/w/:id`. Test sign-in keeps making one by default (most tests
+     don't care), and the team-member path is covered by a test that opts out.
+   - **Done.** Workspace settings (rename, archive, leave) came along with it, since the Procedures
+     tab no longer has room for them.
 2. **The bugs above** that aren't part of step 1.
 3. **Stock** (the most frequent shop work):
    - **Add stock** on the Stock tab, with part scan;
@@ -93,8 +98,8 @@ These came up while mapping and change behaviour, not just layout, so they're yo
    - paste and drop images;
    - a folder picker that remembers.
 7. **Workspace:**
-   - a Workspace settings page (rename, archive, leave);
-   - invite-link improvements.
+   - Workspace settings page polish (built in step 1);
+   - invite-link improvements (only what doesn't depend on decision 1, which is deferred).
 
 ## All flows
 

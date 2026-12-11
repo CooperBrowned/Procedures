@@ -3,6 +3,7 @@
   import LoadState from '../lib/components/LoadState.svelte';
   import PageHeader from '../lib/components/PageHeader.svelte';
   import { navigate, router } from '../lib/router.svelte';
+  import { current } from '../lib/workspace/current.svelte';
 
   // WS-06: open an invite link → see what it does → join at once (no approval step).
   let { token }: { token: string } = $props();
@@ -26,6 +27,9 @@
     error = '';
     try {
       const res = await workspaces.acceptInvite(token);
+      // §5: land in the workspace you just joined, and come back to it next time.
+      await current.load(true);
+      current.visit(res.workspace_id);
       router.go(`/w/${res.workspace_id}`, { replace: true });
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);

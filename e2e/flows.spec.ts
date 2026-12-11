@@ -10,6 +10,12 @@ test.describe.configure({ mode: 'serial' });
 let procedurePath = '';
 let runPath = '';
 
+// The Procedures tab of the current workspace (docs/ui-flows/navigation.md §3).
+async function openProcedures(page: Page) {
+  await page.getByRole('navigation', { name: 'Workspace' }).getByRole('link', { name: 'Procedures' }).click();
+  await expect(page.getByRole('heading', { name: 'Procedures', exact: true })).toBeVisible();
+}
+
 async function signIn(page: Page, who: string) {
   await page.goto('/');
   const email = `${who}-${test.info().project.name}@example.test`;
@@ -19,13 +25,15 @@ async function signIn(page: Page, who: string) {
   );
   expect(status).toBe(200);
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Personal' })).toBeVisible();
+  // §5: a signed-in person lands on their workspace's Home.
+  await expect(page).toHaveURL(/\/w\/[^/]+$/);
 }
 
 test('ui_01 write, lock and run a procedure', async ({ page }) => {
   await signIn(page, 'author');
 
-  // Create.
+  // Create: from the Procedures tab (docs/ui-flows/procedures/create-procedure.md).
+  await openProcedures(page);
   await page.getByRole('button', { name: 'New procedure' }).click();
   await page.getByLabel('Title').fill('Seal check');
   await page.getByRole('button', { name: 'Create' }).click();
@@ -117,6 +125,7 @@ test('edit_13 a step previewed by one person while another edits it', async ({ b
   };
   const editor = await user('editor');
   await editor.goto('/');
+  await openProcedures(editor);
   await editor.getByRole('button', { name: 'New procedure' }).click();
   await editor.getByLabel('Title').fill('Shared draft');
   await editor.getByRole('button', { name: 'Create' }).click();
@@ -159,6 +168,7 @@ test('edit_13 a step previewed by one person while another edits it', async ({ b
 
 test('edit_21 a draft previewed as a run behaves like a run and saves nothing', async ({ page }) => {
   await signIn(page, 'previewer');
+  await openProcedures(page);
   await page.getByRole('button', { name: 'New procedure' }).click();
   await page.getByLabel('Title').fill('Preview me');
   await page.getByRole('button', { name: 'Create' }).click();
@@ -205,13 +215,14 @@ test('exp_07 a revision exports as a printable checklist', async ({ page }) => {
 
 test('ws_06 make a workspace, invite by link, and the invitee joins (WS-02, WS-06)', async ({ browser }) => {
   const project = test.info().project.name;
-  const user = async (who: string) => {
+  const user = async (who: string, personal = true) => {
     const ctx = await browser.newContext();
     const page = await ctx.newPage();
     await page.goto('/');
     await page.evaluate(
-      async (email) => (await fetch('/auth/test-login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, name: email.split('@')[0] }) })).status,
-      `${who}-${project}-${Date.now()}@example.test`,
+      async ([email, personal]) =>
+        (await fetch('/auth/test-login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, name: (email as string).split('@')[0], personal }) })).status,
+      [`${who}-${project}-${Date.now()}@example.test`, personal] as const,
     );
     return page;
   };
@@ -221,12 +232,14 @@ test('ws_06 make a workspace, invite by link, and the invitee joins (WS-02, WS-0
   await admin.getByLabel('Name').fill('Launch crew');
   await admin.getByRole('button', { name: 'Create' }).click();
   await expect(admin.getByRole('heading', { name: 'Launch crew' })).toBeVisible();
+  await openProcedures(admin);
   await admin.getByRole('button', { name: 'New procedure' }).click();
   await admin.getByLabel('Title').fill('Pad checklist');
   await admin.getByRole('button', { name: 'Create' }).click();
   await expect(admin).toHaveURL(/\/rev\/A$/);
   await admin.goBack();
-  await admin.getByRole('link', { name: /Members/ }).first().click();
+  await admin.getByRole('button', { name: 'More workspace pages' }).click();
+  await admin.getByRole('menuitem', { name: 'Members & invite links' }).click();
 
   // UI-05 on the members page too.
   const axe = await new AxeBuilder({ page: admin }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
@@ -237,12 +250,25 @@ test('ws_06 make a workspace, invite by link, and the invitee joins (WS-02, WS-0
   const link = (await admin.locator('[role=status] code').textContent())!.trim();
   expect(link).toMatch(/\/join\//);
 
-  const invitee = await user('ws-invitee');
-  await invitee.goto(new URL(link).pathname);
+  // A team member (WS-03 v0.4): signs in without the link, so has no workspace at all and is
+  // offered the invite box first, never a personal workspace by default (navigation.md §5).
+  const invitee = await user('ws-invitee', false);
+  await invitee.goto('/');
+  await expect(invitee.getByRole('heading', { name: 'Welcome to Procedures' })).toBeVisible();
+  await invitee.getByLabel('Have an invite link? Paste it here.').fill(link);
+  await invitee.getByRole('button', { name: 'Open invite' }).click();
   await expect(invitee.getByText(/invited to Launch crew as an editor/)).toBeVisible();
   await invitee.getByRole('button', { name: 'Join Launch crew' }).click();
   await expect(invitee.getByRole('heading', { name: 'Launch crew' })).toBeVisible();
+  await openProcedures(invitee);
   await expect(invitee.getByRole('link', { name: /Pad checklist/ })).toBeVisible();
+  // Next time, "/" goes straight to the team's workspace, and the switcher shows only it.
+  await invitee.goto('/');
+  await expect(invitee).toHaveURL(/\/w\/[^/]+$/);
+  await expect(invitee.getByRole('heading', { name: 'Launch crew' })).toBeVisible();
+  await invitee.getByRole('button', { name: /Switch workspace/ }).click();
+  await expect(invitee.getByRole('menuitem', { name: /Personal/ })).toHaveCount(0);
+  await invitee.keyboard.press('Escape');
 
   // The admin sees the new member right away.
   await admin.reload();

@@ -119,7 +119,7 @@
     <PageHeader title="Locations">
       {#snippet crumbs()}
         <nav class="crumbs small" aria-label="Location">
-          {#if ws}{#if ws.personal}<a href="/" onclick={navigate}>Personal</a>{:else}<a href={`/w/${id}`} onclick={navigate}>{ws.name}</a>{/if}{/if}
+          <a href={`/w/${id}/stock`} onclick={navigate}>Stock</a>
         </nav>
       {/snippet}
     </PageHeader>

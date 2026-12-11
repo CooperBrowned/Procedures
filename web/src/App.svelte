@@ -1,20 +1,20 @@
 <script lang="ts">
   import { onMount, type Component } from 'svelte';
-  import Logo from './lib/components/Logo.svelte';
-  import Notices from './lib/components/Notices.svelte';
   import PendingDialog from './lib/components/PendingDialog.svelte';
   import UpdateBanner from './lib/components/UpdateBanner.svelte';
   import FeedbackHost from './lib/ui/FeedbackHost.svelte';
-  import { connection } from './lib/connection.svelte';
   import { signInUrl } from './lib/api';
   import { deviceStorage } from './lib/offline/device.svelte';
   import { outbox } from './lib/offline/outbox.svelte';
   import { storage } from './lib/storage.svelte';
-  import { matchPath, navigate, router } from './lib/router.svelte';
+  import { matchPath, router } from './lib/router.svelte';
   import { session } from './lib/session.svelte';
   import Admin from './routes/Admin.svelte';
   import Folder from './routes/Folder.svelte';
-  import Home from './routes/Home.svelte';
+  import Landing from './routes/Landing.svelte';
+  import TopBar from './lib/nav/TopBar.svelte';
+  import WorkspaceTabs from './lib/nav/WorkspaceTabs.svelte';
+  import { current, workspaceOfPath } from './lib/workspace/current.svelte';
   import Join from './routes/Join.svelte';
   import Members from './routes/Members.svelte';
   import NotFound from './routes/NotFound.svelte';
@@ -35,20 +35,16 @@
   import Privacy from './routes/Privacy.svelte';
   import SignIn from './routes/SignIn.svelte';
   import Terms from './routes/Terms.svelte';
-  import Workspace from './routes/Workspace.svelte';
+  import WorkspaceHome from './routes/WorkspaceHome.svelte';
+  import WorkspaceProcedures from './routes/WorkspaceProcedures.svelte';
+  import WorkspaceSettings from './routes/WorkspaceSettings.svelte';
   import Workspaces from './routes/Workspaces.svelte';
 
   let pendingOpen = $state(false);
   let started = false;
 
-  let header: HTMLElement | undefined = $state();
-
   onMount(() => {
     session.refresh();
-    // Sticky bars below the header need its real height (it grows with the iPhone notch inset).
-    const ro = new ResizeObserver(() => document.documentElement.style.setProperty('--topbar-h', `${header?.offsetHeight ?? 61}px`));
-    if (header) ro.observe(header);
-    return () => ro.disconnect();
   });
 
   // "/" jumps to search from anywhere, as on most sites.
@@ -65,16 +61,44 @@
     if (session.me && !started) {
       started = true;
       deviceStorage.start();
+      current.load();
     }
+  });
+
+  // docs/ui-flows/navigation.md §1: a workspace page makes its workspace current (if I'm in it);
+  // Shared with me puts me outside every workspace. Item pages do it through their breadcrumb.
+  $effect(() => {
+    const id = workspaceOfPath(router.path);
+    if (id && current.list?.some((w) => w.id === id && !w.archived)) current.visit(id);
+    else if (router.path === '/shared') current.outside = true;
+  });
+
+  // §3: the tabs are hidden where the screen belongs to the work (runs, the editor, previews) and
+  // on the pages that are about every workspace.
+  const tabsHidden = $derived(
+    router.path === '/' || router.path === '/w' || router.path === '/shared' || router.path.startsWith('/join/') || router.path.startsWith('/r/') || /^\/p\/[^/]+\/rev\//.test(router.path),
+  );
+  const tabsWs = $derived(session.me && !tabsHidden && !current.outside ? current.ws : null);
+  $effect(() => {
+    document.body.classList.toggle('has-bottom-tabs', !!tabsWs);
+  });
+
+  // §2: pages without tabs that you came into get a way back.
+  const backTo = $derived.by(() => {
+    if (router.path.startsWith('/r/')) return current.ws ? `/w/${current.ws.id}/procedures` : '/';
+    const rev = /^\/p\/([^/]+)\/rev\//.exec(router.path);
+    return rev ? `/p/${rev[1]}` : null;
   });
 
   // SHR-04: stable, shareable URLs.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const routes: [string, Component<any>][] = [
-    ['/', Home],
+    ['/', Landing],
     ['/shared', Shared],
     ['/w', Workspaces],
-    ['/w/:id', Workspace],
+    ['/w/:id', WorkspaceHome],
+    ['/w/:id/procedures', WorkspaceProcedures],
+    ['/w/:id/settings', WorkspaceSettings],
     ['/w/:id/members', Members],
     ['/w/:id/parts', Parts],
     ['/w/:id/parts/:partId', Part],
@@ -108,49 +132,14 @@
   // Pages anyone can read without signing in (Google's consent-screen review needs these public).
   const isPublicPage = $derived(router.path === '/privacy' || router.path === '/terms');
 
-  const tab = (path: string) => (router.path === path ? 'page' : undefined);
 </script>
 
 <svelte:window onkeydown={onKey} />
 
-<header class="topbar" bind:this={header}>
-  <a href="/" class="brand" onclick={navigate}><Logo size={22} />Procedures</a>
-  <div class="status">
-    <span class="dot" class:offline={!connection.online} aria-hidden="true"></span>
-    <!-- Only the connection state is announced; the unsynced count changes too often. -->
-    <span class="status-text" role="status">{connection.online ? 'Online' : 'Offline'}</span>
-    {#if connection.unsynced > 0}
-      <button class="badge badge-button" onclick={() => (pendingOpen = true)} aria-haspopup="dialog" aria-label={`${connection.unsynced} change${connection.unsynced === 1 ? '' : 's'} waiting to sync`}>
-        {connection.unsynced}<span class="hide-narrow">&nbsp;unsynced</span>
-      </button>
-    {/if}
-  </div>
-  {#if session.me}
-    <a href="/search" class="icon-link" aria-label="Search (press /)" title="Search (/)" aria-current={router.path === '/search' ? 'page' : undefined} onclick={navigate}>
-      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2" /><path d="M15.5 15.5 21 21" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
-    </a>
-    <Notices />
-  {/if}
-  {#if session.me?.is_admin}
-    <a href="/admin" class="nav-link hide-narrow" onclick={navigate}>Admin</a>
-  {/if}
-  {#if session.me}
-    <a href="/settings" class="me" onclick={navigate} aria-label={`Settings for ${session.me.display_name}`} title="Settings">
-      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="2" /><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
-      <span class="me-name hide-narrow">{session.me.display_name}</span>
-    </a>
-  {/if}
-</header>
+<TopBar onpending={() => (pendingOpen = true)} {backTo} />
 
-{#if session.me && !router.path.startsWith('/r/')}
-  <!-- Hidden on the run page to keep the work in view on phones. -->
-  <nav class="tabs" aria-label="Library">
-    <div class="tabs-inner">
-      <a href="/" aria-current={tab('/')} onclick={navigate}>Personal</a>
-      <a href="/w" aria-current={router.path === '/w' || router.path.startsWith('/w/') ? 'page' : undefined} onclick={navigate}>Workspaces</a>
-      <a href="/shared" aria-current={tab('/shared')} onclick={navigate}>Shared with me</a>
-    </div>
-  </nav>
+{#if tabsWs}
+  <WorkspaceTabs ws={tabsWs} />
 {/if}
 
 <UpdateBanner />

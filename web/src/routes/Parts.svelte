@@ -88,7 +88,8 @@
   const formIcon = (f: string) => FORMS.find((x) => x.value === f)?.icon ?? '#';
 
   // TRC-05/06/07
-  let importing = $state(false);
+  // Home's Get started links here with ?import=1.
+  let importing = $state(router.param('import') === '1');
   let importingBundle = $state(false);
   function exportCsv() {
     const cats = category && tree ? leavesUnder(tree.tree, category) : undefined;
@@ -110,11 +111,6 @@
 {:else if ws && tree}
   <section class="stack">
     <PageHeader title="Parts">
-      {#snippet crumbs()}
-        <nav class="crumbs small" aria-label="Location">
-          {#if ws!.personal}<a href="/" onclick={navigate}>Personal</a>{:else}<a href="/w" onclick={navigate}>Workspaces</a> <span aria-hidden="true">›</span> <a href={`/w/${id}`} onclick={navigate}>{ws!.name}</a>{/if}
-        </nav>
-      {/snippet}
       {#snippet meta()}
         {tree!.tree.categories.length} categories · year {String(tree!.tree.year).padStart(2, '0')}
         {#if live.status !== 'online'}<span class="tag tag-warn">{live.status === 'connecting' ? 'Connecting…' : 'Offline: inventory needs a connection'}</span>{/if}
