@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { specText, verificationTypeLabel, type VerificationDef } from '../editor/content';
+  import { checkName, specText, verificationTypeLabel, type VerificationDef } from '../editor/content';
 
   // How a verification reads in a locked revision or preview: what to record and its limits.
   let { v }: { v: VerificationDef } = $props();
@@ -9,7 +9,7 @@
 <li class="vsum">
   <span class="vsum-icon" aria-hidden="true">{icon[v.kind.type]}</span>
   <span class="grow">
-    <span>{v.label || 'Untitled'}</span>
+    <span>{checkName(v)}</span>
     <span class="muted small">
       · {verificationTypeLabel[v.kind.type]}{#if specText(v.kind)}&nbsp;· {specText(v.kind)}{/if}
     </span>

@@ -169,7 +169,7 @@
       <h2>Needs attention</h2>
       <ul class="card plain-list attention">
         {#if low.length}
-          <li><a href={`/w/${id}/low-stock`} onclick={navigate}>{low.length} part{low.length === 1 ? ' is' : 's are'} low on stock</a></li>
+          <li><a href={`/w/${id}/low-stock`} onclick={navigate}>{low.length <= 2 ? `${low.map((r) => r.part.name).join(' and ')} ${low.length === 1 ? 'is' : 'are'} low on stock` : `${low.length} parts are low on stock`}</a></li>
         {/if}
         {#if overdueCount}
           <li><a href={`/w/${id}/runs`} onclick={(e) => showRuns(e, { overdue: true })}>{overdueCount} open run{overdueCount === 1 ? ' is' : 's are'} past {overdueCount === 1 ? 'its' : 'their'} deadline</a></li>

@@ -127,7 +127,7 @@ test('audit every page and state', async ({ browser }) => {
   await page.goto(`/p/${proc}`);
   await shot('procedure-page');
   await page.getByRole('button', { name: 'Start run' }).first().click();
-  await expect(page.getByRole('dialog').getByText(/Stock for|Short for/)).toBeVisible();
+  await expect(page.getByRole('dialog').getByText(/stock for|Short for/i)).toBeVisible();
   await shot('start-run-dialog');
   await page.getByRole('dialog').getByRole('button', { name: 'Start run' }).click();
   await expect(page).toHaveURL(/\/r\//);

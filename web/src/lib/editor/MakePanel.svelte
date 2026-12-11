@@ -123,7 +123,7 @@
       <strong>Parts</strong>
       <span class="small muted">
         {#if empty}This procedure doesn’t make or use stock.
-        {:else}Makes {spec.outputs.length ? spec.outputs.map((o) => o.name).join(', ') : 'nothing'}{#if make.derived?.inputs.length} · uses {make.derived.inputs.length} part{make.derived.inputs.length === 1 ? '' : 's'}{/if}{/if}
+        {:else}Makes {spec.outputs.length ? spec.outputs.map((o) => o.name).join(', ') : 'nothing'}{#if make.derived?.inputs.length}{' '}· uses {make.derived.inputs.length} part{make.derived.inputs.length === 1 ? '' : 's'}{/if}{/if}
       </span>
       {#if make.derived?.problems.length}<span class="tag tag-warn">{make.derived.problems.length} to fix before locking</span>{/if}
     </summary>

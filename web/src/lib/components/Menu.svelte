@@ -11,6 +11,8 @@
     divider?: boolean;
     /** Quiet text after the label ("Only you", "3 members"). */
     note?: string;
+    /** Put the note on its own line under the label (long notes, like an email address). */
+    noteBelow?: boolean;
   }
 </script>
 
@@ -119,6 +121,7 @@
               class="menu-item"
               class:danger={item.danger}
               class:current={item.current}
+              class:note-below={item.noteBelow}
               aria-current={item.current ? 'true' : undefined}
               disabled={item.disabled}
               onclick={() => {

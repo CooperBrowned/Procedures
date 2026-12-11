@@ -131,6 +131,8 @@
           <button type="button" class="seg-btn" aria-pressed={kind === 'designed'} title="Something you design: has revisions (A, B…) that are locked when released." onclick={() => (kind = 'designed')}>Designed</button>
           <button type="button" class="seg-btn" aria-pressed={kind === 'catalogue'} title="Something you buy as-is: no revisions; a manufacturer and part number." onclick={() => (kind = 'catalogue')}>Catalogue</button>
         </div>
+        <!-- Titles don't show on a phone; this says what the choice means. -->
+        <span class="small muted">{kind === 'designed' ? 'Something the team designs and makes. It gets revisions (A, B…).' : 'Something bought as-is, with a manufacturer and part number. No revisions.'}</span>
       </div>
       <label>Name <input bind:value={name} maxlength="200" required /></label>
       <CategoryPicker tree={tree.tree} bind:value={categoryId} />

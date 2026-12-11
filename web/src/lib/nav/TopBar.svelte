@@ -48,7 +48,7 @@
   }
 
   const accountItems = $derived<MenuItem[]>([
-    { label: 'Settings', onselect: () => router.go('/settings') },
+    { label: 'Account settings', note: session.me ? session.me.email : undefined, noteBelow: true, onselect: () => router.go('/settings') },
     { label: 'Install the app', hidden: deviceStorage.standalone, onselect: install },
     { label: 'Admin', hidden: !session.me?.is_admin, onselect: () => router.go('/admin') },
     { label: 'Sign out', divider: true, onselect: signOut },

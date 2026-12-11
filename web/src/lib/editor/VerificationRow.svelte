@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import type * as Y from 'yjs';
-  import { verificationTypeLabel, type VerificationDef, type VerificationType } from './content';
+  import { checkPlaceholder, verificationTypeLabel, type VerificationDef, type VerificationType } from './content';
   import { deleteVerification, moveVerification, setVerificationField } from './doc';
   import { useMake } from './make.svelte';
   import { useUndoable } from './undo';
@@ -89,7 +89,7 @@
     </label>
     <label class="vrow-labelwrap">
       <span class="sr-only">{`Label for verification ${index + 1} of step ${number}`}</span>
-      <input class="vrow-label" value={v.label} readonly={!editable} placeholder="What to record, e.g. Resistance" maxlength="200" oninput={(e) => set('label', (e.currentTarget as HTMLInputElement).value)} />
+      <input class="vrow-label" value={v.label} readonly={!editable} placeholder={checkPlaceholder[v.kind.type]} maxlength="200" oninput={(e) => set('label', (e.currentTarget as HTMLInputElement).value)} />
     </label>
     <label class="switch" title="Optional verifications don't block completing the step">
       <input type="checkbox" checked={v.optional} disabled={!editable} aria-label={`${name} is optional`} onchange={(e) => set('optional', (e.currentTarget as HTMLInputElement).checked)} />

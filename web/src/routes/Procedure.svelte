@@ -229,7 +229,7 @@
       <label class="chip-toggle"><input type="checkbox" checked={filters.showInactive} onchange={(e) => setParam('inactive', (e.currentTarget as HTMLInputElement).checked ? '1' : null)} /> Show inactive</label>
     </div>
     {#if runs}
-      <RunList {runs} empty={latestLocked ? 'No runs yet. Start one from a locked revision.' : 'Lock a revision to start running this procedure.'} />
+      <RunList {runs} empty={latestLocked ? 'No runs yet. Start run (above) begins one.' : 'Lock a revision to start running this procedure.'} />
     {:else}
       <p class="muted">Loading…</p>
     {/if}

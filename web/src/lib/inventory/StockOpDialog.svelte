@@ -43,7 +43,8 @@
       if (o) {
         // A count starts empty, so the old number isn't typed over by accident (count-stock.md).
         qty = '';
-        unit = to = reason = error = '';
+        to = reason = error = '';
+        unit = u;
         recentLocs = recentLocations(workspaceId);
         reasons = recentReasons(workspaceId);
         parent = null;
@@ -118,7 +119,12 @@
             <input bind:value={qty} inputmode="decimal" required={op !== 'move'} />
           </label>
           <!-- Counted parts can be entered by weight (g) when the part has a unit mass; the server converts. -->
-          {#if u !== 'ea' || view.part?.form === 'count'}<label>Unit <input class="short" bind:value={unit} placeholder={u} title={u === 'ea' ? 'ea, or g to enter it by weight (needs the part’s unit mass)' : undefined} /></label>{/if}
+          <!-- Filled in, so it doesn't read as a box to fill: counted parts can switch to grams. -->
+          {#if u === 'ea' && view.part?.form === 'count'}
+            <label>Unit <select bind:value={unit}><option value="ea">ea</option><option value="g">g (by weight)</option></select></label>
+          {:else if u !== 'ea'}
+            <label>Unit <input class="short" bind:value={unit} title={`${u}, or another unit of the same kind`} /></label>
+          {/if}
         </div>
         <div class="row wrap">
           <p class="small muted grow">{op === 'adjust' ? 'The record says' : 'There’s'} {it.qty} {u} in this item.</p>
@@ -147,7 +153,7 @@
         <p class="small muted">Installed items stay on record and can be removed later. Lot and untracked stock is used up instead.</p>
       {/if}
       {#if op === 'adjust' || op === 'use-up' || op === 'scrap' || op === 'damaged'}
-        <label>Reason{op === 'damaged' ? ' (optional)' : ''} <input bind:value={reason} maxlength="2000" required={op !== 'damaged'} /></label>
+        <label>Reason{op === 'damaged' ? ' (optional)' : ' (what it was for)'} <input bind:value={reason} maxlength="2000" required={op !== 'damaged'} /></label>
         {#if reasonChips.length}
           <div class="pick-chips" role="group" aria-label="Recent reasons">
             {#each reasonChips as r (r)}<button type="button" class="pick-chip" aria-pressed={reason === r} onclick={() => (reason = r)}>{r}</button>{/each}

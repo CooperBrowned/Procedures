@@ -118,9 +118,18 @@
     }
   }
 
+  // Fields save as you leave them; say so, the way the procedure editor does.
+  let saveState = $state<'saving' | 'saved' | 'failed' | null>(null);
   const save = (field: string, revision = false) => async (value: unknown) => {
-    const r = await api.setField(partId, field, value, revision ? rev?.id : null);
-    if (detail) detail = { ...detail, part: r.part, summary: r.summary };
+    saveState = 'saving';
+    try {
+      const r = await api.setField(partId, field, value, revision ? rev?.id : null);
+      if (detail) detail = { ...detail, part: r.part, summary: r.summary };
+      saveState = 'saved';
+    } catch (e) {
+      saveState = 'failed';
+      throw e;
+    }
   };
   const optional = (v: string) => (v.trim() === '' ? null : v.trim());
 
@@ -373,6 +382,9 @@
       {/snippet}
       {#snippet actions()}
         {#if canEdit}
+          {#if editing}
+            <span class="small muted save-state" role="status">{saveState === 'saving' ? 'Saving…' : saveState === 'failed' ? 'Not saved' : 'Changes save as you go'}{saveState === 'saved' ? ' · saved' : ''}</span>
+          {/if}
           <button class="button" class:primary={!editing} aria-pressed={editing} onclick={() => (editing = !editing)}>{editing ? 'Done editing' : 'Edit'}</button>
           {#if designed && draft && rev?.id === draft.id}
             <button class="button" onclick={lock}>Lock Rev {draft.letter}</button>

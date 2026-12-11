@@ -36,6 +36,13 @@
   onDestroy(off);
   const unit = (r: LowStockRow) => FORMS.find((f) => f.value === r.part.form)?.unit ?? 'ea';
   const q = (r: LowStockRow, v: string) => (unit(r) === 'ea' ? v : `${v} ${unit(r)}`);
+  // low-stock: the number to buy is what people come for, so say it ("10 short") instead of making
+  // them subtract; "At or below the minimum" repeats the section heading.
+  const short = (r: LowStockRow) => {
+    const n = Number(r.min_qty) - Number(r.available);
+    return n > 0 ? String(Math.round(n * 1000) / 1000) : null;
+  };
+  const projection = (r: LowStockRow) => (r.projection?.kind === 'below' ? '' : projectionText(r.projection));
 </script>
 
 {#snippet rows(list: LowStockRow[], label: string)}
@@ -45,7 +52,7 @@
         <a class="item" href={`/w/${id}/parts/${r.part.id}`} onclick={navigate}>
           <span class="item-text">
             <span class="item-title-line"><span class="item-name">{r.part.name}</span> <span class="mono small">{r.part.ipn}</span></span>
-            <span class="item-meta">{q(r, r.available)} available · minimum {q(r, r.min_qty)}{' · '}{projectionText(r.projection)}</span>
+            <span class="item-meta">{#if short(r)}<strong>{q(r, short(r)!)} short</strong>{' · '}{/if}{q(r, r.available)} available · minimum {q(r, r.min_qty)}{#if projection(r)}{' · '}{projection(r)}{/if}</span>
           </span>
         </a>
       </li>
@@ -73,6 +80,6 @@
       <h2>Watching</h2>
       {@render rows(data.watch, 'Parts with a minimum')}
     {/if}
-    <p class="small muted">Set a part’s minimum stock on its page. Projections use the last 90 days of use and need at least 3 uses.</p>
+    <p class="small muted">Set a part’s minimum stock on its page. “Reaches the minimum around…” is projected from the last 90 days of use (it needs at least 3 uses).</p>
   </section>
 {/if}

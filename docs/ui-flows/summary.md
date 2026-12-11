@@ -280,3 +280,10 @@ category edits (in-app links and closing the tab do).
   menu: the browser's prompt, or the steps (iPhone/iPad Safari, other browsers); hidden when
   installed.
 - Invite-link changes stay deferred (decision 1).
+
+## First-instinct review (2026-12-11)
+
+Every state screenshotted on desktop and phone (`e2e/audit.spec.ts`, `AUDIT=1`), with who is there,
+what they want and what they'd try first, in [docs/ui-audit/README.md](../ui-audit/README.md).
+About 70 findings: the fixes made are listed there, and the ones left for Cooper (search for
+locations, stock counts in the parts list, a Runs tab, the editor's Parts panel) are under "Still open".

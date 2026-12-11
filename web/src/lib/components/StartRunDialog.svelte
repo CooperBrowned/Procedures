@@ -143,7 +143,7 @@
             Short for this run: {check.short.map((i) => `${i.name ?? i.ipn} (${i.short}${i.unit && i.unit !== 'ea' ? ` ${i.unit}` : ''})`).join(', ')}. You can still start it.
           </p>
         {:else if check.runs !== null}
-          <p class="small" role="status">✓ Stock for {check.runs} run{check.runs === 1 ? '' : 's'}.</p>
+          <p class="small" role="status">✓ Enough stock for {check.runs} run{check.runs === 1 ? '' : 's'}.</p>
         {/if}
       {/if}
       <details>

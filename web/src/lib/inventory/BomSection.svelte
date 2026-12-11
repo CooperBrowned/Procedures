@@ -259,8 +259,9 @@
           <tfoot>
             <tr>
               <th scope="row" colspan="3">Total{perKg ? ' per kg' : ''}</th>
-              <td class="num"><strong>{unitMoney(perKg ? k(view.total.cost) : view.total.cost)}</strong></td>
-              <td class="num"><strong>{grams(perKg ? k(view.total.mass) : view.total.mass)}</strong></td>
+              <!-- Nothing priced (or weighed) yet: "—", not a total of $0.00 that looks real. -->
+              <td class="num"><strong>{!Number(view.total.cost) && view.total.missing_cost.length ? '—' : unitMoney(perKg ? k(view.total.cost) : view.total.cost)}</strong></td>
+              <td class="num"><strong>{!Number(view.total.mass) && view.total.missing_mass.length ? '—' : grams(perKg ? k(view.total.mass) : view.total.mass)}</strong></td>
               {#if canWrite}<td></td>{/if}
             </tr>
           </tfoot>

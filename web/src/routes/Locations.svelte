@@ -137,7 +137,7 @@
             <button class="button small" onclick={() => (labelOpen = true)}>Label</button>
             {#if canEdit && view.items.length}<button class="button small" onclick={() => (counting = true)}>Count this location</button>{/if}
             {#if canEdit && !view.location.inactive}
-              <button class="button small primary" onclick={() => ((name = ''), (formError = ''), (adding = true))}>Add location inside</button>
+              <button class="button small primary" onclick={() => ((name = ''), (formError = ''), (adding = true))}>Add location in {view.location.name}</button>
               <button class="button small" onclick={() => ((name = view!.location.name), (formError = ''), (renaming = true))}>Rename</button>
               {#if view.location.parent_id}
                 <button class="button small" onclick={() => ((target = ''), (formError = ''), (moving = true))}>Move</button>

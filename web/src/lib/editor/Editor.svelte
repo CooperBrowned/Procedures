@@ -45,7 +45,8 @@
     procedureId,
     revisionId,
     workspaceId = null,
-  }: { conn: DraftConnection; procedureId: string; revisionId: string; workspaceId?: string | null } = $props();
+    stepCount = $bindable(0),
+  }: { conn: DraftConnection; procedureId: string; revisionId: string; workspaceId?: string | null; stepCount?: number } = $props();
 
   // svelte-ignore state_referenced_locally
   const make = provideMake(new MakeState(workspaceId));
@@ -75,6 +76,19 @@
 
   function show(id: string | undefined) {
     if (id) router.go(`${router.path}?n=${encodeURIComponent(id)}`, { replace: true });
+  }
+
+  $effect(() => {
+    stepCount = steps.length;
+  });
+
+  /** Open step `number` ("2" or "2.1") and bring it into view, e.g. from a lock refusal. */
+  export async function showStep(number: string) {
+    const f = flat.find((x) => x.number === number);
+    if (!f) return;
+    show(f.node.id);
+    await tick();
+    document.querySelector(`article[data-node-id="${f.node.id}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
   }
 
   const titleOf = (n: OutlineNode) => {

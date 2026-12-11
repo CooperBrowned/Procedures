@@ -11,7 +11,7 @@
   import PeoplePicker from '../lib/components/PeoplePicker.svelte';
   import PageHeader from '../lib/components/PageHeader.svelte';
   import ProgressBar from '../lib/components/ProgressBar.svelte';
-  import { touchesStock, type NodeDef } from '../lib/editor/content';
+  import { checkName, touchesStock, type NodeDef } from '../lib/editor/content';
   import { exportRun, type ExportFormat } from '../lib/exchange';
   import { deviceTimezone } from '../lib/ids';
   import { flatNodes, runsApi, type Issue, type MakePlan, type Remaining } from '../lib/run/api';
@@ -197,7 +197,7 @@
               : v.kind.type === 'part'
                 ? (s?.parts?.length ?? 0) > 0
                 : (s?.images.length ?? 0) > 0;
-      if (!ok) out.push(v.label || 'a required verification');
+      if (!ok) out.push(checkName(v));
     }
     const open = node.children.filter((c) => !resolved(c.id)).length;
     if (open) out.push(`${open} substep${open === 1 ? '' : 's'}`);

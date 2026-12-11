@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { specText, type NodeDef, type RevisionContent, type VerificationDef } from '../editor/content';
+  import { checkName, specText, type NodeDef, type RevisionContent, type VerificationDef } from '../editor/content';
   import { renderMarkdown } from '../markdown';
 
   // A revision as a paper checklist (see lib/print.ts): every step and substep with a Done box and
@@ -64,7 +64,7 @@
               </td>
               <td class="ps-check-what">
                 {#if v.kind.type === 'image'}<strong>Take a picture</strong>{#if v.label}: {v.label}{/if}
-                {:else}{v.label || 'Untitled'}{/if}
+                {:else}{checkName(v)}{/if}
                 {#if v.optional}<span class="ps-optional">optional</span>{/if}
                 {#if limits(v)}<div class="ps-limits">{limits(v)}</div>{/if}
               </td>

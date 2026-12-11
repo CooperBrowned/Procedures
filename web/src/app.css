@@ -297,6 +297,11 @@ code {
   margin: 10vh auto 0;
 }
 
+/* Settings pages sit where every other page does (not centred low like sign-in), just narrower. */
+.settings-page {
+  max-width: 640px;
+}
+
 .error,
 .field-error {
   color: var(--danger);
@@ -546,6 +551,16 @@ code {
   font-size: var(--fs-sm);
 }
 
+.menu-item.note-below {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
+}
+
+.menu-item.note-below .menu-note {
+  overflow-wrap: anywhere;
+}
+
 .menu-check {
   color: var(--accent);
   font-weight: 700;
@@ -747,6 +762,13 @@ code {
   cursor: pointer;
   text-align: left;
   min-height: 44px;
+}
+
+/* Inside a sentence, keep the 44px tap target without pushing the lines apart. */
+p .link-button {
+  min-height: 0;
+  padding-block: 12px;
+  margin-block: -12px;
 }
 
 .link-button:hover {
@@ -1144,6 +1166,8 @@ textarea.invalid {
 /* Toggle chips: list filters like "Show inactive" and "With issues". */
 .chip-toggle {
   position: relative;
+  /* In a column (Search) it would stretch full width and read as a text box. */
+  align-self: flex-start;
   flex-direction: row;
   align-items: center;
   gap: 6px;
@@ -1478,6 +1502,21 @@ textarea.invalid {
 .items.card {
   padding: 0;
   overflow: hidden;
+}
+
+/* A plain list in a card: .list's padding: 0 used to win over .card's, so rows sat on the card's
+   edge (Members, Search, Admin). Lists that pad their own rows are left alone. */
+.list.card:not(.stock-items, .stock-history, .bundle-parts, .count-list) {
+  padding: 4px 16px;
+  gap: 0;
+}
+
+.list.card:not(.stock-items, .stock-history, .bundle-parts, .count-list) > li {
+  padding: 10px 0;
+}
+
+.list.card:not(.stock-items, .stock-history, .bundle-parts, .count-list) > li + li {
+  border-top: 1px solid var(--separator);
 }
 
 .items > li {
@@ -2676,6 +2715,16 @@ input.short {
   overflow-x: auto;
 }
 
+.decoder-hint {
+  display: none;
+}
+
+@media (max-width: 699px) {
+  .decoder-hint {
+    display: block;
+  }
+}
+
 .decoder svg {
   display: block;
   width: 100%;
@@ -3836,12 +3885,16 @@ button.row-caret:hover {
     gap: 8px;
   }
 
+  /* Two lines before it's cut: "Run 3" at the end is what tells runs apart. */
   .run-page .page-title {
     font-size: 1.25rem;
     line-height: 1.3;
-    white-space: nowrap;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
     overflow: hidden;
-    text-overflow: ellipsis;
+    overflow-wrap: anywhere;
   }
 
   .run-page .page-status {

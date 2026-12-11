@@ -50,6 +50,7 @@
     <div class="stack">
       <h2>Starting something new?</h2>
       <div class="row"><button class="button" onclick={() => (creating = true)}>Create a workspace for a team</button></div>
+      <p class="small muted">Only if your team isn’t on Procedures yet. If it is, ask for an invite instead, so you don’t end up in an empty copy.</p>
       <details>
         <summary>Just for yourself?</summary>
         <p class="muted small">A personal workspace is private to you. Nobody else can join it.</p>

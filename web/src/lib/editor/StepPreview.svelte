@@ -4,7 +4,7 @@
   import Markdown from '../components/Markdown.svelte';
   import { DECIMAL, rangeState } from '../decimal';
   import { imageUrl } from '../markdown';
-  import { specText, type VerificationDef } from './content';
+  import { checkName, specText, type VerificationDef } from './content';
 
   // Try a step the way someone running it will see it: instructions, images and working
   // verifications. Nothing is saved, and it starts fresh each time. The definitions are live: if
@@ -60,9 +60,9 @@
   // The same rule as the run page (RUN-11).
   const satisfied = (v: VerificationDef) => {
     const t = get(v);
-    return v.kind.type === 'checkbox' ? t.checked : v.kind.type === 'number' ? DECIMAL.test(t.number.trim()) : v.kind.type === 'text' ? !!t.text.trim() : t.photos.length > 0;
+    return v.kind.type === 'checkbox' ? t.checked : v.kind.type === 'number' ? DECIMAL.test(t.number.trim()) : v.kind.type === 'text' ? !!t.text.trim() : v.kind.type === 'part' ? t.checked : t.photos.length > 0;
   };
-  const blockers = $derived(verifications.filter((v) => !v.optional && !satisfied(v)).map((v) => v.label || 'a required verification'));
+  const blockers = $derived(verifications.filter((v) => !v.optional && !satisfied(v)).map((v) => checkName(v)));
   const placed = $derived(images.filter((i) => instructions.includes(imageUrl(i.sha256))));
   const unplaced = $derived(images.filter((i) => !placed.includes(i)));
   // If the step changes so it can't be complete any more, the preview says so.
@@ -90,7 +90,7 @@
 
   {#each verifications as v (v.id)}
     {@const t = get(v)}
-    {@const label = v.label || 'Untitled'}
+    {@const label = checkName(v)}
     <div class="vinput" class:required={!v.optional}>
       {#if v.kind.type === 'checkbox'}
         <button class="check-row" role="checkbox" aria-checked={get(v).checked} aria-required={!v.optional} onclick={() => update(v, { checked: !get(v).checked })}>
@@ -118,6 +118,16 @@
             {:else if specText(kind)}<span class="muted">{specText(kind)}</span>{/if}
           </span>
         </label>
+      {:else if v.kind.type === 'part'}
+        <!-- The real check picks from this run's stock; a preview has none, so it only stands in. -->
+        <div class="stack-tight">
+          <span class="vlabel">{label}{#if v.optional}<span class="tag tag-muted">Optional</span>{/if}</span>
+          <p class="small muted">The person running picks which stock they used, from a list or by scanning its label.</p>
+          <button type="button" class="check-row" role="checkbox" aria-checked={t.checked} onclick={() => update(v, { checked: !t.checked })}>
+            <span class="check-box" aria-hidden="true">{t.checked ? '✓' : ''}</span>
+            <span class="grow">Pretend I picked it</span>
+          </button>
+        </div>
       {:else if v.kind.type === 'text'}
         <label class="stack-tight">
           <span class="vlabel">{label}{#if v.optional}<span class="tag tag-muted">Optional</span>{/if}</span>

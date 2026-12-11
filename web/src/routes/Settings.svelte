@@ -76,7 +76,7 @@
 </script>
 
 <section class="stack">
-  <PageHeader title="Settings" />
+  <PageHeader title="Account settings" />
   {#if session.me?.is_admin}
     <!-- The top bar hides Admin on narrow screens; it's always here. -->
     <a class="button" href="/admin" onclick={navigate}>Admin: organizations, admins and quotas</a>

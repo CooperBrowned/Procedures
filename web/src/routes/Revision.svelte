@@ -122,6 +122,9 @@
     }
   }
   let lockProblem = $state<string | null>(null);
+  let stepCount = $state(0);
+  // "Step 2 “…”: choose…" → a button that opens step 2.
+  const problemStep = $derived(lockProblem ? (/^Step (\d+(?:\.\d+)?)\b/.exec(lockProblem)?.[1] ?? null) : null);
 
   async function newRevision() {
     const res = await feedback.attempt(() => revisionApi.create(id));
@@ -256,7 +259,8 @@
           {#if rev!.inactive}<span class="muted small">Reactivate this draft to lock it</span>
           {:else if !connection.online}<span class="muted small">Reconnect to lock</span>{/if}
           <button class="button" onclick={openPreview} title="See and try this draft exactly as a run of it will look. Nothing is saved.">Preview run</button>
-          <button class="button primary" disabled={rev!.inactive || !connection.online} onclick={lock}>Lock Rev {rev!.letter}</button>
+          <!-- An empty draft's first job is a step, not locking: Lock isn't the loud button until there is one. -->
+          <button class="button" class:primary={stepCount > 0} disabled={rev!.inactive || !connection.online} onclick={lock}>Lock Rev {rev!.letter}</button>
         {:else if !isDraft && canEdit && !rev!.inactive}
           <button class="button primary" onclick={() => (startRun = true)}>Start run</button>
         {/if}
@@ -266,6 +270,7 @@
     {#if lockProblem}
       <div class="notice notice-error row wrap" role="alert">
         <span class="grow"><strong>Rev {rev?.letter} isn’t locked yet.</strong> {lockProblem}</span>
+        {#if problemStep}<button class="button" onclick={() => editor?.showStep(problemStep!)}>Go to step {problemStep}</button>{/if}
         <button class="button" onclick={() => (lockProblem = null)}>Dismiss</button>
       </div>
     {/if}
@@ -288,7 +293,7 @@
       <RevisionView content={rev.content} />
     {:else if isDraft && conn}
       {#key conn}
-        <Editor bind:this={editor} {conn} procedureId={proc.id} revisionId={rev.id} workspaceId={proc.workspace?.id ?? null} />
+        <Editor bind:this={editor} bind:stepCount {conn} procedureId={proc.id} revisionId={rev.id} workspaceId={proc.workspace?.id ?? null} />
       {/key}
     {:else}
       <section class="stack-tight" aria-labelledby="rev-runs-h">

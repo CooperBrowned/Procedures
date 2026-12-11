@@ -2,7 +2,7 @@
   import { onDestroy } from 'svelte';
   import ImageViewer from '../components/ImageViewer.svelte';
   import { DECIMAL, rangeState } from '../decimal';
-  import { specText, type VerificationDef } from '../editor/content';
+  import { checkName, specText, type VerificationDef } from '../editor/content';
   import { uploadImage } from '../images/upload';
   import { imageUrl } from '../markdown';
   import { confirmAction, feedback } from '../ui/feedback.svelte';
@@ -30,7 +30,7 @@
   } = $props();
 
   const vid = $derived(def.id);
-  const label = $derived(def.label || 'Untitled');
+  const label = $derived(checkName(def));
   const required = $derived(!def.optional);
 
   // ---- Number (RUN-16): exact decimal check as you type; out of range warns but never blocks.

@@ -83,6 +83,7 @@
   }
 </script>
 
+<p class="decoder-hint small muted">Wider than this screen: swipe it sideways, or download it.</p>
 <div class="decoder card">
   <svg bind:this={svg} xmlns="http://www.w3.org/2000/svg" viewBox={`0 0 ${width} ${height}`} role="img" aria-labelledby="decoder-title" font-family="system-ui, -apple-system, Segoe UI, sans-serif">
     <title id="decoder-title">How to read {workspaceName}’s part numbers, year {yy}</title>

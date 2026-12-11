@@ -243,7 +243,7 @@
       {#each shown as m (m.id)}
         <li class="row wrap">
           <div class="grow">
-            <div>{m.name ?? m.email}{#if m.user_id === session.me?.id}<span class="muted"> (you)</span>{/if}</div>
+            <div>{m.name ?? m.email}{#if m.user_id === session.me?.id}{' '}<span class="muted">(you)</span>{/if}</div>
             <div class="muted small">{m.user_id ? m.email : 'Hasn’t signed in yet'}</div>
           </div>
           {#if isAdmin && !(m.role === 'admin' && admins <= 1)}

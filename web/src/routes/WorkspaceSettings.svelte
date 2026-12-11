@@ -73,7 +73,7 @@
 </script>
 
 {#if ws && !error}
-  <section class="stack narrow">
+  <section class="stack settings-page">
     <PageHeader title="Workspace settings" />
 
     <div class="card stack">

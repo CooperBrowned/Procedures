@@ -82,6 +82,18 @@ export const verificationTypeLabel: Record<VerificationType, string> = {
   part: 'Part used',
 };
 
+/** What a check is called where people see it: its label, else its type ("Number", not "Untitled"). */
+export const checkName = (v: { label: string; kind: { type: VerificationType } }) => v.label.trim() || verificationTypeLabel[v.kind.type];
+
+/** Per type, so the example fits what the check records. */
+export const checkPlaceholder: Record<VerificationType, string> = {
+  checkbox: 'Name, e.g. Gloves on',
+  text: 'Name, e.g. Weld notes',
+  number: 'Name, e.g. Cell voltage',
+  image: 'Name, e.g. Finished weld',
+  part: 'Name, e.g. Cell used',
+};
+
 /** One-line description of a number verification's range, e.g. "1.0 – 2.5 Ω". */
 /**
  * What a number verification asks for, in words: "Min: 1 g · Target: 3.8 g · Max: 5 g", any of
