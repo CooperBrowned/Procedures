@@ -20,7 +20,7 @@
 {/snippet}
 
 {#snippet run(id: string)}
-  <a href={`/runs/${id}`} onclick={navigate}>the run</a>
+  <a href={`/r/${id}`} onclick={navigate}>the run</a>
 {/snippet}
 
 <div class="trace-node">

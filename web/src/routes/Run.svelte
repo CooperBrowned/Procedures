@@ -40,7 +40,7 @@
      * Show a draft exactly as a run of it will look, from the draft editor. Everything works as in
      * a real run (the same rules, in the browser), but nothing is saved or sent.
      */
-    preview?: PreviewSetup & { onexit: () => void; onrestart: () => void };
+    preview?: PreviewSetup & { onexit: () => void; onrestart: () => void; draft?: boolean };
   } = $props();
 
   // svelte-ignore state_referenced_locally
@@ -376,7 +376,8 @@
     { label: `Issues (${run?.issues.length ?? 0})`, onselect: () => (issuesOpen = true) },
     { label: runExtraName(summary ?? { procedure_title: '', letter: '', number: null }, run?.state.name) ? 'Rename run' : 'Name this run', hidden: !canAct || !!preview, onselect: () => (renameOpen = true) },
     { label: run?.state.deadline ? 'Change deadline' : 'Set deadline', hidden: !canAct || !!preview, onselect: openDeadline },
-    { label: 'Assign people', hidden: !canAct || !session.me?.org_id || !!preview, onselect: () => (assignOpen = true) },
+    // Assignees are the procedure's workspace members (WS-04); a personal workspace has only you.
+    { label: 'Assign people', hidden: !canAct || !proc?.workspace?.role || !!proc?.workspace?.personal || !!preview, onselect: () => (assignOpen = true) },
     { label: 'Complete run…', hidden: !canAct || (run?.remaining.length ?? 0) === 0, onselect: () => (remainingOpen = true) },
     { label: 'Export…', hidden: !conn.detail || !!preview, onselect: () => (exportOpen = true) },
     ...(preview ? [] : [keepOffline.item('runs', run ? id : undefined)]),
@@ -459,7 +460,7 @@
           Preview of Rev {summary!.letter}: how a run of it will look and behave. Nothing you do here is saved.
         {/snippet}
         {#snippet actions()}
-          <button class="button primary" onclick={preview!.onexit}>Back to editing</button>
+          <button class="button primary" onclick={preview!.onexit}>{preview!.draft ? 'Back to editing' : `Back to Rev ${summary!.letter}`}</button>
           <Menu items={menu} />
         {/snippet}
       </PageHeader>

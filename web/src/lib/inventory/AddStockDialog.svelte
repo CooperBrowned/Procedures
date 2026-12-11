@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import Dialog from '../components/Dialog.svelte';
+  import { connection } from '../connection.svelte';
   import { inventory, type Location, type Part } from './api';
   import LocationSelect from './LocationSelect.svelte';
 
@@ -97,7 +98,8 @@
       {#if mode === 'amount'}
         <div class="row">
           <label class="grow">Quantity <input bind:value={qty} inputmode="decimal" required placeholder={part.tracking === 'serial' ? 'Number of units' : ''} /></label>
-          {#if unit !== 'ea'}<label>Unit <input class="short" bind:value={qtyUnit} placeholder={unit} /></label>{/if}
+          <!-- Counted parts with a unit mass can be entered by weight in g (count-stock.md). -->
+          {#if unit !== 'ea' || part.factors?.unit_mass}<label>Unit <input class="short" bind:value={qtyUnit} placeholder={unit} title={unit === 'ea' ? 'ea, or g to enter it by weight' : undefined} /></label>{/if}
         </div>
       {:else}
         <div class="row wrap">
@@ -129,7 +131,7 @@
       {#if error}<p class="error" role="alert">{error}</p>{/if}
       <div class="row dialog-actions">
         <button type="button" class="button" onclick={() => (open = false)}>Cancel</button>
-        <button class="button primary" disabled={busy || !location}>Add stock</button>
+        <button class="button primary" disabled={!connection.online || busy || !location}>{connection.online ? 'Add stock' : 'Needs a connection'}</button>
       </div>
     </form>
   {/if}

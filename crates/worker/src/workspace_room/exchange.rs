@@ -114,7 +114,7 @@ impl WorkspaceRoom {
                 }
                 reply(&json!({ "lot": it.lot, "roots": nodes, "truncated": seen.len() >= MAX_NODES }), 200)
             }
-            (Method::Get, ["stock.csv"]) => self.stock_csv(query("location").as_deref()),
+            (Method::Get, ["stock.csv"]) => self.stock_csv(query("location").as_deref(), query("status").as_deref(), query("q").as_deref()),
             (Method::Get, ["parts", pid, "bundle"]) => {
                 let tree = query("tree").as_deref() == Some("1");
                 match self.export_bundle(settings, pid, tree)? {
@@ -366,7 +366,9 @@ impl WorkspaceRoom {
     }
 
     /// TRC-05: stock on hand, with value, optionally under one location.
-    fn stock_csv(&self, under: Option<&str>) -> Result<Response> {
+    /// TRC-05: stock on hand as CSV, with the Stock tab's filters: location (and inside it),
+    /// status, and the search box.
+    fn stock_csv(&self, under: Option<&str>, status: Option<&str>, q: Option<&str>) -> Result<Response> {
         let locs = self.locations()?;
         let inside = |l: &str| match under {
             None => true,
@@ -386,7 +388,22 @@ impl WorkspaceRoom {
                 false
             }
         };
-        let items = self.items_where("location_id IS NOT NULL AND status IN ('ok', 'damaged')", vec![], 60_000)?;
+        let mut clause = String::from("location_id IS NOT NULL");
+        let mut args: Vec<SqlStorageValue> = Vec::new();
+        match status.filter(|s| !s.is_empty()) {
+            Some(s) => {
+                clause += " AND status = ?";
+                args.push(s.into());
+            }
+            None => clause += " AND status IN ('ok', 'damaged')",
+        }
+        if let Some(q) = q.map(str::trim).filter(|q| !q.is_empty()) {
+            let like = format!("%{}%", q.to_lowercase().replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
+            clause += " AND (lower(coalesce(serial, '')) LIKE ? ESCAPE '\\' OR lower(coalesce(lot, '')) LIKE ? ESCAPE '\\'
+                         OR part_id IN (SELECT id FROM parts WHERE search LIKE ? ESCAPE '\\'))";
+            args.extend([like.clone().into(), like.clone().into(), like.into()]);
+        }
+        let items = self.items_where(&clause, args, 60_000)?;
         let mut parts: BTreeMap<String, Option<(Part, u64)>> = BTreeMap::new();
         let mut out = csv::row(
             &[

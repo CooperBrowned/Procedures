@@ -94,6 +94,30 @@ describe('workspaces (WS-01..04)', () => {
     expect(found.body.map((p: any) => p.id)).toContain(pid);
   });
 
+  it('SHR-04 access requests reach the workspace editors and admins, not its viewers', async () => {
+    const admin = await Client.login(email('umd.edu'));
+    const editorEmail = email('umd.edu');
+    const viewerEmail = email('umd.edu');
+    const editor = await Client.login(editorEmail);
+    const viewer = await Client.login(viewerEmail);
+    const outsider = await Client.login(email('umd.edu'));
+    const ws = await newWorkspace(admin);
+    await admin.post(`/api/workspaces/${ws}/members`, { email: editorEmail, role: 'editor' });
+    await admin.post(`/api/workspaces/${ws}/members`, { email: viewerEmail, role: 'viewer' });
+    const pid = (await admin.post('/api/procedures', { title: 'Igniter prep', workspace_id: ws })).body.id;
+
+    expect((await outsider.post('/api/access-requests', { resource_type: 'procedure', resource_id: pid })).status).toBe(200);
+    const mine = async (c: Client) => (await c.get('/api/notices')).body.filter((n: { resource_id: string }) => n.resource_id === pid);
+    expect(await mine(admin)).toHaveLength(1);
+    expect(await mine(viewer)).toEqual([]);
+    expect(await mine(outsider)).toEqual([]);
+    const [notice] = await mine(editor);
+    expect(notice).toBeDefined();
+    expect((await editor.post(`/api/access-requests/${notice.id}/resolve`, { action: 'grant_viewer' })).status).toBe(200);
+    expect(await roleOn(outsider, pid)).toBe('viewer');
+    expect(await mine(admin)).toEqual([]);
+  });
+
   it('WS-04 an item grant and a workspace role combine: the highest wins', async () => {
     const admin = await Client.login(email('umd.edu'));
     const vEmail = email('umd.edu');

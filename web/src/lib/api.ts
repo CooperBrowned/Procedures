@@ -109,6 +109,13 @@ export interface ListItem {
   updated_ms: number;
 }
 
+/** A search hit says where it lives (UI-07). Lists of a single folder leave these out. */
+export interface ListItem {
+  workspace_name?: string | null;
+  workspace_personal?: boolean;
+  folder_name?: string | null;
+}
+
 export interface Listing {
   folders: ListItem[];
   procedures: ListItem[];

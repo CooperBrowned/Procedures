@@ -1,7 +1,8 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import Dialog from '../components/Dialog.svelte';
-  import { inventory, itemName, type ItemView, type Location, type StockOpName } from './api';
+  import { connection } from '../connection.svelte';
+  import { inventory, itemName, type ItemView, type Location, type StockItem, type StockOpName } from './api';
   import LocationSelect from './LocationSelect.svelte';
   import PartPicker from './PartPicker.svelte';
 
@@ -13,7 +14,7 @@
     view,
     locations,
     ondone,
-  }: { op: StockOpName | 'scrap' | 'damaged' | 'ok' | null; workspaceId: string; view: ItemView; locations: Location[]; ondone: () => void } = $props();
+  }: { op: StockOpName | 'scrap' | 'damaged' | 'ok' | null; workspaceId: string; view: ItemView; locations: Location[]; ondone: (items: StockItem[]) => void } = $props();
 
   let open = $state(false);
   let qty = $state('');
@@ -61,33 +62,34 @@
     try {
       const q = qty.trim() ? { qty: qty.trim(), unit: unit.trim() } : {};
       const r = reason.trim() || undefined;
+      let res: { items: StockItem[] } = { items: [] };
       switch (op) {
         case 'move':
-          await api.stockOp(it.id, 'move', { ...q, to_location_id: to });
+          res = await api.stockOp(it.id, 'move', { ...q, to_location_id: to });
           break;
         case 'adjust':
         case 'split':
-          await api.stockOp(it.id, op, { ...q, reason: r });
+          res = await api.stockOp(it.id, op, { ...q, reason: r });
           break;
         case 'use-up':
-          await api.stockOp(it.id, 'use-up', { ...(serial ? {} : q), reason: r });
+          res = await api.stockOp(it.id, 'use-up', { ...(serial ? {} : q), reason: r });
           break;
         case 'install':
-          await api.stockOp(it.id, 'install', { parent_id: parent?.id });
+          res = await api.stockOp(it.id, 'install', { parent_id: parent?.id });
           break;
         case 'uninstall':
-          await api.stockOp(it.id, 'uninstall', { to_location_id: to });
+          res = await api.stockOp(it.id, 'uninstall', { to_location_id: to });
           break;
         case 'scrap':
-          await api.stockOp(it.id, 'status', { status: 'scrapped', reason: r });
+          res = await api.stockOp(it.id, 'status', { status: 'scrapped', reason: r });
           break;
         case 'damaged':
         case 'ok':
-          await api.stockOp(it.id, 'status', { status: op, reason: r });
+          res = await api.stockOp(it.id, 'status', { status: op, reason: r });
           break;
       }
       open = false;
-      ondone();
+      ondone(res.items);
     } catch (err) {
       error = err instanceof Error ? err.message : String(err);
     } finally {
@@ -105,7 +107,8 @@
             {op === 'adjust' ? 'Counted quantity' : op === 'move' ? 'How much (blank: all of it)' : op === 'split' ? 'How much to split off' : 'How much was used'}
             <input bind:value={qty} inputmode="decimal" required={op !== 'move'} />
           </label>
-          {#if u !== 'ea'}<label>Unit <input class="short" bind:value={unit} placeholder={u} /></label>{/if}
+          <!-- Counted parts can be entered by weight (g) when the part has a unit mass; the server converts. -->
+          {#if u !== 'ea' || view.part?.form === 'count'}<label>Unit <input class="short" bind:value={unit} placeholder={u} title={u === 'ea' ? 'ea, or g to enter it by weight (needs the part’s unit mass)' : undefined} /></label>{/if}
         </div>
         <p class="small muted">There’s {it.qty} {u} in this item.</p>
       {/if}
@@ -135,7 +138,7 @@
       {#if error}<p class="error" role="alert">{error}</p>{/if}
       <div class="row dialog-actions">
         <button type="button" class="button" onclick={() => (open = false)}>Cancel</button>
-        <button class="button primary" disabled={busy || ((op === 'move' || op === 'uninstall') && !to) || (op === 'install' && !parent)}>{TITLES[op]}</button>
+        <button class="button primary" disabled={!connection.online || busy || ((op === 'move' || op === 'uninstall') && !to) || (op === 'install' && !parent)}>{connection.online ? TITLES[op] : 'Needs a connection'}</button>
       </div>
     </form>
   {/if}

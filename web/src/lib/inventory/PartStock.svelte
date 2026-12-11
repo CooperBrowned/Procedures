@@ -50,7 +50,13 @@
     locations = (await api.locations()).locations.map((l) => l.location);
   }
   async function startAdd() {
-    await loadLocations();
+    // Offline the locations can't load: say so instead of doing nothing (add-stock-that-arrived.md).
+    try {
+      await loadLocations();
+    } catch {
+      feedback.toast('Adding stock needs a connection.', 'error');
+      return;
+    }
     adding = true;
   }
   async function openHistory() {

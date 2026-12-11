@@ -2,7 +2,7 @@
   import type { Member } from '../api';
   import { navigate } from '../router.svelte';
   import { formatTime } from '../time';
-  import { OP_LABEL, STATUS_LABEL, type HistView } from './api';
+  import { inventory, OP_LABEL, STATUS_LABEL, type HistView } from './api';
 
   // STK-12: stock history for an item, a part or a location, filterable by operation and
   // person, and exportable as CSV (TRC-04).
@@ -13,6 +13,15 @@
     showItem = true,
     filename = 'stock-history.csv',
   }: { workspaceId: string; rows: HistView[]; members?: Member[]; showItem?: boolean; filename?: string } = $props();
+
+  // STK-11: the workspace's ledger is hash-chained; say whether it checks out.
+  let verified = $state<{ ok: boolean; broken_at?: number } | null>(null);
+  $effect(() => {
+    inventory(workspaceId)
+      .verify()
+      .then((v) => (verified = v))
+      .catch(() => {});
+  });
 
   let op = $state('');
   let who = $state('');
@@ -42,6 +51,11 @@
 </script>
 
 <div class="stack-tight">
+  {#if verified?.ok}
+    <p class="small muted">✓ History verified: every recorded change is intact and in order.</p>
+  {:else if verified}
+    <p class="notice small" role="alert">The history failed its integrity check at entry {verified.broken_at}. Tell a workspace admin: a record may have been altered outside the app.</p>
+  {/if}
   <div class="row wrap">
     <select aria-label="Filter by operation" bind:value={op}>
       <option value="">Every operation</option>

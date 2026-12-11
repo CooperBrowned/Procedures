@@ -1,5 +1,6 @@
 import { logout } from './api';
 import { connection } from './connection.svelte';
+import { clearAllCopies } from './offline/cache';
 import { router } from './router.svelte';
 import { session } from './session.svelte';
 import { confirmAction, feedback } from './ui/feedback.svelte';
@@ -25,6 +26,8 @@ export async function signOut() {
     feedback.toast(connection.online ? 'Couldn’t sign out. Try again.' : 'Signing out needs a connection. You’re still signed in.');
     return;
   }
+  await clearAllCopies().catch(() => {});
+  localStorage.removeItem('procedures.lastWorkspace');
   session.me = null;
   // Signing straight back in starts from the top, not from the page you left (sign out).
   router.go('/', { replace: true });

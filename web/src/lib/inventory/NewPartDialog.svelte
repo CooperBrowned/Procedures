@@ -56,7 +56,7 @@
         category_id: categoryId,
         form,
         tracking,
-        is_mix: isMix,
+        is_mix: kind === 'designed' && isMix,
         source: source || null,
         manufacturer: kind === 'catalogue' ? manufacturer.trim() : '',
         mpn: kind === 'catalogue' ? mpn.trim() : '',
@@ -116,7 +116,10 @@
         </div>
       {/if}
 
-      <label class="row"><input type="checkbox" bind:checked={isMix} /> Mix (a phantom assembly: built as part of its parent, never stocked)</label>
+      {#if kind === 'designed'}
+        <!-- PART-03: only designed parts can be mixes. -->
+        <label class="row"><input type="checkbox" bind:checked={isMix} /> Mix (a phantom assembly: built as part of its parent, never stocked)</label>
+      {/if}
 
       <details>
         <summary>Tracking: {TRACKING.find((t) => t.value === tracking)?.label}{tracking === suggested ? ' (suggested)' : ''}</summary>

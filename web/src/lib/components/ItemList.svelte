@@ -21,7 +21,9 @@
               <span class="item-name">{item.name}</span>
               {#if item.inactive}<span class="tag">Inactive</span>{/if}
             </span>
-            <span class="item-meta">{item.kind === 'folder' ? 'Folder' : 'Procedure'} · {item.owner_name}</span>
+            <span class="item-meta"
+              >{#if item.workspace_name !== undefined}{item.workspace_personal ? 'Personal' : (item.workspace_name ?? 'Shared with me')}{item.folder_name ? ` › ${item.folder_name}` : ''}{:else}{item.kind === 'folder' ? 'Folder' : 'Procedure'}{/if} · {item.owner_name}</span
+            >
           </span>
           <span class="chevron"><Icon name="chevron" size={18} /></span>
         </a>

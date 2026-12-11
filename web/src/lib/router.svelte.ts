@@ -1,5 +1,7 @@
 // Minimal history-API router.
 
+import { confirmAction } from './ui/feedback.svelte';
+
 export { matchPath, type Params } from './paths';
 
 class Router {
@@ -7,12 +9,20 @@ class Router {
   search = $state(location.search);
   /** How many in-app pages are behind this one, so ‹ Back knows it won't leave the app. */
   depth = $state(0);
+  /**
+   * Set by a page with unsaved work: leaving it for another page asks first, and so does closing
+   * the tab. (The browser's own Back button isn't stopped.)
+   */
+  unsaved: string | null = null;
 
   constructor() {
     const idx = (history.state as { idx?: number } | null)?.idx;
     if (typeof idx === 'number') this.depth = idx;
     else history.replaceState({ idx: 0 }, '');
     addEventListener('popstate', () => this.sync());
+    addEventListener('beforeunload', (e) => {
+      if (this.unsaved) e.preventDefault();
+    });
   }
 
   private sync() {
@@ -26,6 +36,15 @@ class Router {
     const url = new URL(to, location.origin);
     if (url.pathname === this.path && url.search === this.search) return;
     const newPage = url.pathname !== this.path;
+    if (newPage && this.unsaved) {
+      const what = this.unsaved;
+      confirmAction({ title: 'Leave without saving?', message: what, confirmLabel: 'Leave', cancelLabel: 'Stay', danger: true }).then((ok) => {
+        if (!ok) return;
+        this.unsaved = null;
+        this.go(to, { replace });
+      });
+      return;
+    }
     if (replace) history.replaceState({ idx: this.depth }, '', url.pathname + url.search);
     else history.pushState({ idx: this.depth + 1 }, '', url.pathname + url.search);
     this.sync();

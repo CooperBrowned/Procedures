@@ -30,6 +30,11 @@
   const yearParam = $derived(router.param('year'));
   const isAdmin = $derived(ws?.role === 'admin' && !ws.archived);
   const editable = $derived(isAdmin && !!tree?.current);
+  // Unsaved edits ask before you leave (docs/ui-flows/parts/set-up-categories.md).
+  $effect(() => {
+    router.unsaved = dirty ? 'Your category changes aren’t saved yet.' : null;
+    return () => (router.unsaved = null);
+  });
   const dirty = $derived(!!tree && (JSON.stringify(cats) !== JSON.stringify(tree.tree.categories) || widths !== tree.tree.level_widths.join(', ')));
   const anyUsed = $derived(!!tree && Object.keys(tree.used).length > 0);
 
@@ -105,7 +110,11 @@
     }
   }
 
+  // Filled in with next year (a value, not a placeholder), so it's one tap.
   let newYear = $state('');
+  $effect(() => {
+    if (settings && !newYear) newYear = String(settings.year + 1);
+  });
   async function startYear(e: SubmitEvent) {
     e.preventDefault();
     if (!settings) return;
@@ -228,7 +237,7 @@
         <div class="row wrap">
           <label>Designed letter <input class="mono short" bind:value={scheme.designed_letter} maxlength="1" disabled={settings.parts > 0} /></label>
           <label>Catalogue letter <input class="mono short" bind:value={scheme.catalogue_letter} maxlength="1" disabled={settings.parts > 0} /></label>
-          <label>Number digits <input class="short" type="number" min="3" max="9" bind:value={scheme.number_width} disabled={settings.parts > 0} /></label>
+          <label>Number digits <input class="short" type="number" min="4" max="6" bind:value={scheme.number_width} disabled={settings.parts > 0} /></label>
         </div>
         {#if settings.parts > 0}<p class="small muted">Fixed once the first part exists.</p>{:else}<div class="row"><button class="button">Save format</button></div>{/if}
       </form>
@@ -237,7 +246,7 @@
       <form class="card stack" onsubmit={startYear}>
         <p class="small">New parts get <strong>{String(settings.year).padStart(2, '0')}</strong>. Start a new year when you want new part numbers to show it; the categories are copied over.</p>
         <div class="row wrap">
-          <label>New year <input class="short" type="number" min={settings.year + 1} max="99" bind:value={newYear} placeholder={String(settings.year + 1)} /></label>
+          <label>New year <input class="short" type="number" min={settings.year + 1} max="99" bind:value={newYear} /></label>
           <button class="button" disabled={!newYear || Number(newYear) <= settings.year}>Start new year</button>
         </div>
       </form>

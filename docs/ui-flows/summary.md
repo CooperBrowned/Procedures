@@ -35,6 +35,12 @@ These came up while mapping and change behaviour, not just layout, so they're yo
 
 ## Bugs found
 
+**Status (2026-12-11):** steps 1 and 2 fixed every row below except these, which belong to later
+steps: the build check in the Start dialog and scanning in part checks (step 4), copy-a-part
+creating instantly (step 5), image paste and **Keep full resolution** (step 6), and remembered label
+size and made-part location (step 3). The browser's own Back button doesn't ask about unsaved
+category edits (in-app links and closing the tab do).
+
 | Bug | Where | Flow |
 |---|---|---|
 | `/` shows an error for anyone without a personal workspace, and its New procedure, New folder and Import fail. The logo, the installed app, **Not now**, and every "Go to Personal" link lead there. | `Home.svelte`, `vite.config.ts` start_url, `NotFound`, `NoAccess`, `Run` | [first sign-in from invite](getting-in/first-sign-in-from-invite.md) |

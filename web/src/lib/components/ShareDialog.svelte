@@ -1,11 +1,22 @@
 <script lang="ts">
-  import { sharing, type Kind, type NewShare, type ShareEntry, type Shares } from '../api';
+  import { sharing, type Kind, type NewShare, type ShareEntry, type Shares, type WsInfo } from '../api';
+  import { navigate } from '../router.svelte';
+  import { current } from '../workspace/current.svelte';
   import { session } from '../session.svelte';
   import Dialog from './Dialog.svelte';
   import { confirmAction, toast } from '../ui/feedback.svelte';
 
-  let { open = $bindable(false), kind, id, name, onchange }: { open: boolean; kind: Kind; id: string; name: string; onchange?: () => void } =
-    $props();
+  let {
+    open = $bindable(false),
+    kind,
+    id,
+    name,
+    workspace = null,
+    onchange,
+  }: { open: boolean; kind: Kind; id: string; name: string; workspace?: WsInfo | null; onchange?: () => void } = $props();
+
+  // Who else can see it: everyone in its workspace, at their workspace role (WS-04).
+  const wsMembers = $derived(workspace ? current.list?.find((w) => w.id === workspace.id)?.members : undefined);
 
   let shares = $state<Shares | null>(null);
   let error = $state('');
@@ -121,6 +132,15 @@
         </div>
         <span class="muted small">Owner</span>
       </li>
+      {#if workspace && !workspace.personal}
+        <li class="row wrap">
+          <div class="grow">
+            <div>Everyone in {workspace.name}{wsMembers ? ` (${wsMembers} member${wsMembers === 1 ? '' : 's'})` : ''}</div>
+            <div class="muted small">Through the workspace, each at their workspace role.{#if workspace.role === 'admin'} <a href={`/w/${workspace.id}/members`} onclick={(e) => ((open = false), navigate(e))}>Manage members</a>{/if}</div>
+          </div>
+          <span class="muted small">Workspace</span>
+        </li>
+      {/if}
       {#each people as g (g.id)}
         <li class="row wrap">
           <div class="grow">

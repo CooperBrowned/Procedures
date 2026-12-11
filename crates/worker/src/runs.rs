@@ -411,6 +411,52 @@ pub async fn list(req: &Request, env: &Env, procedure_id: &str) -> Result<Respon
 }
 
 /// GET /api/assigned — RUN-04: open runs assigned to me that I can open.
+/// GET /api/runs/search?q= — UI-07: runs I can see whose serial ("Seal check Rev A Run 3") or own
+/// name contains the text. Newest first, at most 20.
+pub async fn search(req: &Request, env: &Env) -> Result<Response, ApiError> {
+    let user = require_user(req, env).await?;
+    let url = req.url()?;
+    let q = url.query_pairs().find(|(k, _)| k == "q").map(|(_, v)| v.trim().to_string()).unwrap_or_default();
+    if q.is_empty() {
+        return http::json(&Vec::<RunRow>::new());
+    }
+    if q.chars().count() > 200 {
+        return Err(ApiError::bad_request("search is too long"));
+    }
+    let like = format!("%{}%", q.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
+    let db = d1(env)?;
+    let rows: Vec<RunRow> = all(
+        &db,
+        &format!(
+            "{RUN_COLS} WHERE r.inactive = 0 AND p.inactive = 0
+               AND (r.name LIKE ?1 ESCAPE '\\' OR (p.title || ' Rev ' || v.letter || ' Run ' || COALESCE(r.number, '')) LIKE ?1 ESCAPE '\\')
+             ORDER BY r.created_ms DESC LIMIT 200"
+        ),
+        &[s(&like)],
+    )
+    .await?;
+    // Access is per procedure: check each once.
+    let mut seen: std::collections::BTreeMap<String, bool> = std::collections::BTreeMap::new();
+    let mut visible = Vec::new();
+    for r in rows {
+        let ok = match seen.get(&r.procedure_id) {
+            Some(ok) => *ok,
+            None => {
+                let ok = acl::resolve(&db, &user, Kind::Procedure, &r.procedure_id).await?.is_some();
+                seen.insert(r.procedure_id.clone(), ok);
+                ok
+            }
+        };
+        if ok {
+            visible.push(r);
+            if visible.len() == 20 {
+                break;
+            }
+        }
+    }
+    http::json(&visible)
+}
+
 pub async fn assigned(req: &Request, env: &Env) -> Result<Response, ApiError> {
     let user = require_user(req, env).await?;
     let db = d1(env)?;

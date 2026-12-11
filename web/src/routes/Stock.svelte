@@ -71,7 +71,7 @@
         {#if live.status !== 'online'}<span class="tag tag-warn">{live.status === 'connecting' ? 'Connecting…' : 'Offline: inventory needs a connection'}</span>{/if}
       {/snippet}
       {#snippet actions()}
-        <a class="button" href={inventory(id).stockCsvUrl()} download="stock-on-hand.csv">Export CSV</a>
+        <a class="button" href={inventory(id).stockCsvUrl({ location, status, q: q.trim() })} download="stock-on-hand.csv">{q || location || status ? 'Export these' : 'Export CSV'}</a>
         {#if canEdit}<button class="button" onclick={() => (scanMove = true)}>Scan to move</button>{/if}
       {/snippet}
     </PageHeader>
@@ -98,7 +98,14 @@
     {#if items === null}
       <LoadState {error} onretry={load} />
     {:else if items.length === 0}
-      <p class="card empty muted">{q || location || status ? 'Nothing matches.' : 'No stock yet. Add stock from a part’s page.'}</p>
+      <div class="card empty stack">
+        {#if q || location || status}
+          <p class="muted">Nothing matches.</p>
+        {:else}
+          <p class="muted">No stock yet. Stock is added to a part: open it and use <strong>Add stock</strong>.</p>
+          <div class="row"><a class="button" href={`/w/${id}/parts`} onclick={navigate}>Go to Parts</a></div>
+        {/if}
+      </div>
     {:else}
       <ul class="items card" aria-label="Stock items">
         {#each items as v (v.item.id)}

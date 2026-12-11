@@ -219,7 +219,7 @@
     {#key preview.key}
       <Run
         id={preview.key}
-        preview={{ content: preview.content, procedureId: proc.id, procedureTitle: proc.title, letter: rev.letter, onexit: exitPreview, onrestart: restartPreview }}
+        preview={{ content: preview.content, procedureId: proc.id, procedureTitle: proc.title, letter: rev.letter, draft: isDraft, onexit: exitPreview, onrestart: restartPreview }}
       />
     {/key}
   {/if}

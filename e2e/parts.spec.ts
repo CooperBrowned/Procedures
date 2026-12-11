@@ -55,7 +55,7 @@ test('part_22 categories, a designed part, live editing and locking', async ({ b
 
   // A designed part; the IPN is shown before it's created.
   await admin.goto(`/w/${wsId}/parts`);
-  await admin.getByRole('button', { name: 'New part' }).click();
+  await admin.getByRole('button', { name: 'New part' }).first().click();
   const dlg = admin.getByRole('dialog');
   await dlg.getByLabel('Name').fill('Flight computer');
   await dlg.getByRole('combobox', { name: 'Category', exact: true }).selectOption({ label: 'L · Launch vehicle' });
@@ -83,6 +83,7 @@ test('part_22 categories, a designed part, live editing and locking', async ({ b
   // Lock Rev A: final.
   await admin.getByRole('button', { name: 'Done editing' }).click();
   await admin.getByRole('button', { name: 'Lock Rev A' }).first().click();
+  await admin.getByRole('dialog').getByLabel('I understand Rev A can never be edited again').check();
   await admin.getByRole('dialog').getByRole('button', { name: 'Lock Rev A' }).click();
   await expect(admin.getByText('Locked', { exact: true })).toBeVisible();
   await expect(mate.getByText('Locked', { exact: true })).toBeVisible();
@@ -130,7 +131,7 @@ test('part_09 a catalogue part with a supplier; the part-number diagram (IPN-10,
 
   // Cascading category dropdowns: the second level appears after the first.
   await page.goto(`/w/${wsId}/parts`);
-  await page.getByRole('button', { name: 'New part' }).click();
+  await page.getByRole('button', { name: 'New part' }).first().click();
   const dlg = page.getByRole('dialog');
   await dlg.getByRole('button', { name: 'Catalogue' }).click();
   await dlg.getByLabel('Name').fill('Laminating epoxy');

@@ -5,7 +5,7 @@
   import Menu from '../lib/components/Menu.svelte';
   import LabelDialog from '../lib/labels/LabelDialog.svelte';
   import PageHeader from '../lib/components/PageHeader.svelte';
-  import { inventory, itemName, money, STATUS_LABEL, unitMoney, type ItemDetail, type ItemView, type Location, type StockOpName } from '../lib/inventory/api';
+  import { inventory, itemName, money, STATUS_LABEL, unitMoney, type ItemDetail, type ItemView, type Location, type StockItem, type StockOpName } from '../lib/inventory/api';
   import InvNav from '../lib/inventory/InvNav.svelte';
   import { InventoryLive } from '../lib/inventory/live.svelte';
   import LiveField from '../lib/inventory/LiveField.svelte';
@@ -13,7 +13,7 @@
   import StockHistory from '../lib/inventory/StockHistory.svelte';
   import Traceability from '../lib/exchange/Traceability.svelte';
   import StockOpDialog from '../lib/inventory/StockOpDialog.svelte';
-  import { navigate } from '../lib/router.svelte';
+  import { navigate, router } from '../lib/router.svelte';
   import { feedback } from '../lib/ui/feedback.svelte';
 
   // STK-02..12: one stock item: what it is, where, its contents (STK-10), every operation an
@@ -62,8 +62,11 @@
     await api.setItemField(itemId, field, value);
     await load();
   };
-  const done = () => {
-    feedback.toast('Done');
+  const done = (items: StockItem[]) => {
+    // A split makes a new item: say so, with a way to it (docs/ui-flows/stock/split-or-change-status.md).
+    const split = items.find((x) => x.id !== itemId && x.part_id === it?.part_id);
+    if (split) feedback.toast(`Split off ${split.qty}${u}`, 'info', { label: 'Open it', run: () => router.go(`/w/${id}/stock/${split.id}`) });
+    else feedback.toast('Done');
     load();
   };
   let labelOpen = $state(false);
@@ -104,7 +107,7 @@
           <button class="button primary" onclick={() => (op = 'move')}>Move</button>
           <Menu
             items={[
-              { label: 'Use up…', onselect: () => (op = 'use-up') },
+              { label: 'Use up…', onselect: () => (op = 'use-up'), hidden: it!.status === 'damaged' },
               { label: 'Correct the count…', onselect: () => (op = 'adjust'), hidden: it!.tracking === 'serial' },
               { label: 'Split…', onselect: () => (op = 'split'), hidden: it!.tracking === 'serial' },
               { label: 'Install into…', onselect: () => (op = 'install'), hidden: it!.tracking !== 'serial' || it!.status !== 'ok' },

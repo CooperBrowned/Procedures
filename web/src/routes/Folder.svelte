@@ -86,7 +86,7 @@
     <ItemList folders={folder.folders} procedures={folder.procedures} empty="This folder is empty." />
   </section>
 
-  <ShareDialog bind:open={dialogs.share} kind="folder" {id} name={folder.name} />
+  <ShareDialog bind:open={dialogs.share} kind="folder" {id} name={folder.name} workspace={folder.workspace} />
   <ImportDialog bind:open={dialogs.importing} folderId={id} />
   <MoveDialog bind:open={dialogs.move} kind="folder" {id} name={folder.name} workspace={folder.workspace} current={folder.breadcrumb.at(-1) ?? null} onmoved={load} />
   <NameDialog

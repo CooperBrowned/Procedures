@@ -13,8 +13,13 @@
 
   // AUTH-09: the server sends a refused sign-up back here. Drop the flag from the address so a
   // reload or a later visit doesn't repeat the message.
-  const inviteOnly = new URLSearchParams(location.search).get('signin') === 'invite-only';
-  if (inviteOnly) history.replaceState(history.state, '', location.pathname);
+  const query = new URLSearchParams(location.search);
+  const inviteOnly = query.get('signin') === 'invite-only';
+  // Where they were going (an invite link, a shared procedure), same rules as the server's.
+  const back = query.get('return');
+  const returnPath = back && back.startsWith('/') && !back.startsWith('//') && !back.includes('\\') ? back : router.path;
+  const fromInvite = returnPath.startsWith('/join/');
+  if (inviteOnly) history.replaceState(history.state, '', returnPath);
 </script>
 
 <section class="landing">
@@ -24,11 +29,16 @@
     <p class="landing-tagline">Write step-by-step procedures and run them with your team, online or offline.</p>
     {#if inviteOnly}
       <div class="notice landing-notice" role="alert">
-        <strong>This site is invite-only.</strong> That Google account isn't on the list, so no account was created. Ask someone who uses
-        Procedures here to share a procedure with your email address, then sign in again, or choose a different Google account.
+        {#if fromInvite}
+          <strong>That Google account can’t join.</strong> Your invite link is still good, but this site only creates accounts for certain
+          email addresses, and that one isn’t on the list. Sign in again with your school or team Google account.
+        {:else}
+          <strong>This site is invite-only.</strong> That Google account isn't on the list, so no account was created. Ask someone who uses
+          Procedures here to share a procedure with your email address, then sign in again, or choose a different Google account.
+        {/if}
       </div>
     {/if}
-    <a class="button primary landing-cta" href={signInUrl(router.path)}>Sign in with Google</a>
+    <a class="button primary landing-cta" href={signInUrl(returnPath)}>{inviteOnly ? 'Sign in with another account' : 'Sign in with Google'}</a>
     <p class="muted small">
       By signing in you agree to the <a href="/terms" onclick={navigate}>Terms of Service</a> and
       <a href="/privacy" onclick={navigate}>Privacy Policy</a>.

@@ -244,7 +244,7 @@
     </details>
   </section>
 
-  <ShareDialog bind:open={dialogs.share} kind="procedure" {id} name={proc.title} onchange={() => (activity = null)} />
+  <ShareDialog bind:open={dialogs.share} kind="procedure" {id} name={proc.title} workspace={proc.workspace} onchange={() => (activity = null)} />
   <MoveDialog bind:open={dialogs.move} kind="procedure" {id} name={proc.title} workspace={proc.workspace} current={proc.breadcrumb.at(-1) ?? null} onmoved={load} />
   <StartRunDialog bind:open={dialogs.startRun} procedure={proc} />
   <NameDialog

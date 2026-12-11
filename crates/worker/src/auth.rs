@@ -128,8 +128,14 @@ pub async fn callback(req: &Request, env: &Env) -> Result<Response, ApiError> {
     let domain = email_domain(&email).ok_or_else(|| ApiError::new(403, "unsupported email address"))?;
 
     let Some(user_id) = sign_in_user(&db, env, &identity.sub, &email, &domain, identity.name.as_deref(), now).await? else {
-        // AUTH-09: the sign-in page explains that this site is invite-only.
-        return http::redirect("/?signin=invite-only", &[http::clear_cookie(&oauth_name)]);
+        // AUTH-09: the sign-in page explains that this site is invite-only. It keeps where the
+        // person was going (an invite link, say), so signing in with another account still gets there.
+        let back = if ret == "/" {
+            String::new()
+        } else {
+            format!("&return={}", url::form_urlencoded::byte_serialize(ret.as_bytes()).collect::<String>())
+        };
+        return http::redirect(&format!("/?signin=invite-only{back}"), &[http::clear_cookie(&oauth_name)]);
     };
     let cookies = [create_session(&db, env, &user_id, now).await?, http::clear_cookie(&oauth_name)];
     http::redirect(&ret, &cookies)

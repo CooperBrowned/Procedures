@@ -39,8 +39,8 @@
 
 <form class="row" role="search" onsubmit={submit}>
   <label class="grow">
-    <span class="sr-only">Search procedures</span>
-    <input type="search" bind:this={input} bind:value={q} oninput={onInput} placeholder="Search procedures by title" />
+    <span class="sr-only">Search</span>
+    <input type="search" bind:this={input} bind:value={q} oninput={onInput} placeholder="Search procedures, runs, parts and stock" />
   </label>
   <button class="button">Search</button>
 </form>

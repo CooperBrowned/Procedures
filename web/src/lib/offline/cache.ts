@@ -138,6 +138,15 @@ export async function evict(now = Date.now()): Promise<number> {
   return removed;
 }
 
+/**
+ * Sign-out: remove every offline copy (procedures, runs, parts) from this device, kept or not, so the
+ * next person on a shared device doesn't see them. Changes waiting to sync stay; they're per user.
+ */
+export async function clearAllCopies(): Promise<void> {
+  const db = await openStore();
+  await db.clear('responses');
+}
+
 /** OFF-02d: clear everything that isn't kept forever or waiting to sync. */
 export async function clearCache(): Promise<number> {
   return evict(Number.MAX_SAFE_INTEGER);

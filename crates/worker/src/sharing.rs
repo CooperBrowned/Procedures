@@ -337,7 +337,8 @@ struct Notice {
     created_ms: f64,
 }
 
-/// GET /api/notices — open access requests on items I own (SHR-04 [ASSUMED] in-app notice).
+/// GET /api/notices — open access requests on items I own, or that sit in a workspace where I'm an
+/// editor or admin (they can answer them too: `resolve_request` needs Editor). SHR-04 in-app notice.
 pub async fn notices(req: &Request, env: &Env) -> Result<Response, ApiError> {
     let user = require_user(req, env).await?;
     let db = d1(env)?;
@@ -349,7 +350,10 @@ pub async fn notices(req: &Request, env: &Env) -> Result<Response, ApiError> {
          JOIN users u ON u.id = r.requester_id
          LEFT JOIN procedures p ON r.resource_type = 'procedure' AND p.id = r.resource_id
          LEFT JOIN folders f ON r.resource_type = 'folder' AND f.id = r.resource_id
-         WHERE r.resolved_ms IS NULL AND COALESCE(p.owner_id, f.owner_id) = ?1
+         WHERE r.resolved_ms IS NULL AND r.requester_id <> ?1
+           AND (COALESCE(p.owner_id, f.owner_id) = ?1
+                OR COALESCE(p.workspace_id, f.workspace_id) IN
+                   (SELECT workspace_id FROM workspace_members WHERE user_id = ?1 AND role IN ('editor', 'admin')))
          ORDER BY r.created_ms DESC LIMIT 100",
         &[s(&user.id)],
     )

@@ -640,7 +640,10 @@ export function inventory(ws: string) {
       p.set('format', 'csv');
       return `${base}/parts?${p}`;
     },
-    stockCsvUrl: (location?: string) => `${base}/stock.csv${location ? `?location=${enc(location)}` : ''}`,
+    stockCsvUrl: (f: { location?: string; status?: string; q?: string } = {}) => {
+      const s = new URLSearchParams(Object.entries(f).filter(([, v]) => !!v) as [string, string][]).toString();
+      return `${base}/stock.csv${s ? `?${s}` : ''}`;
+    },
     genealogy: (id: string) => call<GenNode>(`${base}/stock/${enc(id)}/genealogy`),
     trace: (id: string) => call<{ lot: string | null; roots: TraceNode[]; truncated: boolean }>(`${base}/stock/${enc(id)}/trace`),
     importRows: (body: { rows: Record<string, string>[]; apply?: boolean; categories?: Record<string, string>; category_id?: string; location_id?: string }) =>

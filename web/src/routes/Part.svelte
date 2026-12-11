@@ -9,7 +9,7 @@
   import { bundleZip } from '../lib/exchange/bundle';
   import { saveFile, toCsv } from '../lib/exchange/csv';
   import PageHeader from '../lib/components/PageHeader.svelte';
-  import { FORMS, inventory, money, pathOf, TRACKING, type LedgerEntry, type Parameter, type Part, type PartDetail, type PartSummary, type ProcRef, type Revision, type TreeResponse } from '../lib/inventory/api';
+  import { FORMS, inventory, money, pathOf, TRACKING, type ItemView, type LedgerEntry, type Parameter, type Part, type PartDetail, type PartSummary, type ProcRef, type Revision, type TreeResponse } from '../lib/inventory/api';
   import BomSection from '../lib/inventory/BomSection.svelte';
   import PartPhotos from '../lib/inventory/PartPhotos.svelte';
   import PartStock from '../lib/inventory/PartStock.svelte';
@@ -121,8 +121,12 @@
     if (!draft) return;
     const ok = await confirmAction({
       title: `Lock Rev ${draft.letter}?`,
-      message: `Rev ${draft.letter} (${draft.ipn}) becomes final: its description, BOM, form and parameters can never change again. Every part in its BOM must already be released. Later changes go in a new revision.`,
+      // PART-15: the REV-04 dialog, every time.
+      warning: 'THIS CANNOT BE UNDONE',
+      message: `Rev ${draft.letter} (${draft.ipn}) becomes final: its description, BOM, form and parameters can never change again. Every part in its BOM must already be locked. Later changes go in a new revision.`,
+      acknowledge: `I understand Rev ${draft.letter} can never be edited again`,
       confirmLabel: `Lock Rev ${draft.letter}`,
+      danger: true,
     });
     const d = draft;
     if (ok && (await act(() => api.lock(partId, d.id), `Rev ${d.letter} locked`))) {
@@ -140,6 +144,16 @@
       dialogs.revision = true;
       return;
     }
+    // PART-14 (the year dialog above says the same thing itself).
+    if (!category && latest) {
+      const next = String.fromCharCode(latest.letter.charCodeAt(0) + 1);
+      const ok = await confirmAction({
+        title: `Start Rev ${latest.letter.length === 1 && latest.letter < 'Z' ? next : 'a new revision'}?`,
+        message: `This makes a draft you can edit. Nothing that uses Rev ${latest.letter} changes until the new revision is locked, and an unwanted draft can be marked inactive.`,
+        confirmLabel: 'Start revision',
+      });
+      if (!ok) return;
+    }
     const r = await act(() => api.startRevision(partId, category));
     if (r) {
       dialogs.revision = false;
@@ -148,16 +162,23 @@
     }
   }
 
+  // Reversible, so no dialog: an Undo on the toast instead (docs/ui-flows/parts/retire-a-part.md).
   async function setObsolete(value: boolean) {
-    if (value) {
-      const ok = await confirmAction({
-        title: 'Mark obsolete?',
-        message: 'It’s hidden from lists and pickers, and existing BOMs that use it get a warning. You can undo this at any time.',
-        confirmLabel: 'Mark obsolete',
-      });
-      if (!ok) return;
-    }
-    await act(() => api.setObsolete(partId, value), value ? 'Marked obsolete' : 'No longer obsolete');
+    const r = await act(() => api.setObsolete(partId, value));
+    if (!r) return;
+    feedback.toast(value ? 'Marked obsolete. It’s hidden from lists and pickers.' : 'No longer obsolete', 'info', { label: 'Undo', run: () => setObsolete(!value) });
+  }
+
+  // PART-20: the void dialog lists the stock that would be left on it.
+  let voidStock = $state<ItemView[]>([]);
+  function openVoid() {
+    voidIpn = voidReason = voidError = '';
+    voidStock = [];
+    api
+      .stock({ part: partId })
+      .then((r) => (voidStock = r.filter((v) => v.item.status !== 'consumed' && v.item.status !== 'scrapped')))
+      .catch(() => {});
+    dialogs.void = true;
   }
 
   async function copy() {
@@ -342,7 +363,18 @@
             { label: 'History', onselect: () => ((dialogs.history = true), loadHistory()) },
             { label: 'Label…', onselect: () => (labelOpen = true) },
             { label: 'Export as a bundle…', onselect: () => (bundleOpen = true) },
-            { label: 'Void…', onselect: () => ((voidIpn = voidReason = voidError = ''), (dialogs.void = true)), hidden: !isAdmin || !!part!.void },
+            { label: 'Void…', onselect: openVoid, hidden: !isAdmin || !!part!.void },
+            {
+              label: 'Void…',
+              hidden: isAdmin || !canEdit || !!part!.void,
+              onselect: () =>
+                confirmAction({
+                  title: 'Only admins can void a part',
+                  message: 'Ask an admin of this workspace (see More › Members), or mark it obsolete instead: that hides it and can be undone.',
+                  confirmLabel: 'OK',
+                  cancelLabel: 'Close',
+                }),
+            },
           ]}
         />
       {/snippet}
@@ -623,6 +655,24 @@
             {#each usedIn as u (u.part.id)}<li><span class="mono">{u.part.ipn}</span> {u.part.name} (Rev {u.revisions.join(', ')})</li>{/each}
           </ul>
           <span class="small">Their BOMs will flag it as void.</span>
+        </div>
+      {/if}
+      {#if procs.length}
+        <div class="notice stack-tight">
+          <strong>{procs.length} procedure revision{procs.length === 1 ? ' uses' : 's use'} it</strong>
+          <ul class="small">
+            {#each procs as p (p.revision_id + p.role)}<li>{p.title} (Rev {p.letter}, {ROLE[p.role]})</li>{/each}
+          </ul>
+        </div>
+      {/if}
+      {#if voidStock.length}
+        <div class="notice stack-tight">
+          <strong>{voidStock.length} stock item{voidStock.length === 1 ? ' is' : 's are'} still on hand</strong>
+          <ul class="small">
+            {#each voidStock.slice(0, 8) as v (v.item.id)}<li>{v.item.qty}{v.unit ? ` ${v.unit}` : ''} in {v.location?.join(' › ') ?? 'no location'}{v.item.serial ? ` (SN ${v.item.serial})` : ''}</li>{/each}
+            {#if voidStock.length > 8}<li>and {voidStock.length - 8} more</li>{/if}
+          </ul>
+          <span class="small">They stay on record but can’t be used in builds.</span>
         </div>
       {/if}
       <label>Type <strong class="mono">{detail.summary.ipn}</strong> to confirm <input bind:value={voidIpn} autocomplete="off" /></label>

@@ -165,6 +165,8 @@ export const runsApi = {
     return api<RunSummary[]>(`/api/procedures/${seg(procedureId)}/runs?${q}`);
   },
   assigned: () => api<RunSummary[]>('/api/assigned'),
+  /** UI-07: runs by serial ("Seal check Rev A Run 3") or name. */
+  search: (q: string) => api<RunSummary[]>(`/api/runs/search?q=${encodeURIComponent(q)}`),
   /** MAKE-06/07: the build check and the pre-filled pick panel. */
   make: (id: string) => api<MakePlan>(`/api/runs/${seg(id)}/make`),
   /** MAKE-07/08: online-only completion; stock posting and completion together or not at all. */

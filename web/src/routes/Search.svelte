@@ -5,6 +5,9 @@
   import SearchBox from '../lib/components/SearchBox.svelte';
   import { itemName, searchInventory, type ItemView, type PartSummary } from '../lib/inventory/api';
   import { navigate, router } from '../lib/router.svelte';
+  import RunList from '../lib/components/RunList.svelte';
+  import { connection } from '../lib/connection.svelte';
+  import { runsApi, type RunSummary } from '../lib/run/api';
   import ScanDialog from '../lib/scan/ScanDialog.svelte';
 
   // UI-07, LBL-05: procedures by title, and parts and stock in each of my workspaces by name,
@@ -36,6 +39,19 @@
   });
   const many = $derived(inventoryHits.length > 1);
 
+  let runHits = $state<RunSummary[]>([]);
+  $effect(() => {
+    const term = q.trim();
+    runHits = [];
+    if (!term || !connection.online) return;
+    runsApi
+      .search(term)
+      .then((r) => {
+        if (q.trim() === term) runHits = r;
+      })
+      .catch(() => {});
+  });
+
   $effect(() => {
     const term = q;
     const inactive = showInactive;
@@ -66,12 +82,19 @@
   </label>
   {#if error}<p class="card error" role="alert">{error}</p>{/if}
   {#if !q.trim()}
-    <p class="muted">Type part of a procedure’s title, or a part’s name, IPN, MPN or SKU. Press <kbd>/</kbd> anywhere to come back here.</p>
+    <p class="muted">Type part of a procedure’s title, a run’s name or number, or a part’s name, IPN, MPN or SKU. Press <kbd>/</kbd> anywhere to come back here.</p>
   {:else if results}
-    {#if inventoryHits.length}
+    {#if !connection.online}
+      <p class="notice small">You’re offline, so only procedures saved on this device are searched. Runs, parts and stock need a connection.</p>
+    {/if}
+    {#if inventoryHits.length || runHits.length}
       <h2>Procedures</h2>
     {/if}
     <ItemList procedures={results} empty={`No procedures match "${q}".`} />
+    {#if runHits.length}
+      <h2>Runs</h2>
+      <RunList runs={runHits} showProcedure />
+    {/if}
     {#each inventoryHits as w (w.workspace.id)}
       {#if w.parts.length}
         <h2>Parts{many ? ` in ${w.workspace.name}` : ''}</h2>

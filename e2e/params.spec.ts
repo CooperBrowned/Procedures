@@ -46,7 +46,7 @@ test('part_06 parameter templates, filters and photos', async ({ browser }) => {
     ['100', '0402'],
   ]) {
     await page.goto(`/w/${ws}/parts?category=e-r`);
-    await page.getByRole('button', { name: 'New part' }).click();
+    await page.getByRole('button', { name: 'New part' }).first().click();
     const dlg = page.getByRole('dialog', { name: 'New part' });
     await dlg.getByRole('button', { name: 'Catalogue' }).click();
     await dlg.getByLabel('Name').fill(`${value} Ω ${pkg}`);

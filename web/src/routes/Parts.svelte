@@ -163,9 +163,27 @@
     {#if parts === null}
       <LoadState {error} onretry={loadParts} />
     {:else if parts.length === 0}
-      <p class="card empty muted">
-        {#if q || category || kind || paramFilters.length}No parts match.{:else if !tree.tree.categories.length}No parts yet. Set up categories first: every part number includes its category’s code.{:else}No parts yet.{/if}
-      </p>
+      <!-- Empty states lead somewhere (docs/ui-flows/parts/set-up-categories.md). -->
+      <div class="card empty stack">
+        {#if q || category || kind || paramFilters.length}
+          <p class="muted">No parts match.</p>
+        {:else if !tree.tree.categories.length}
+          <p class="muted">No parts yet. Every part number includes its category’s code, so categories come first.</p>
+          {#if ws!.role === 'admin' && !ws!.archived}
+            <div class="row"><a class="button primary" href={`/w/${id}/categories`} onclick={navigate}>Set up categories</a></div>
+          {:else}
+            <p class="muted small">An admin of this workspace sets them up.</p>
+          {/if}
+        {:else}
+          <p class="muted">No parts yet.</p>
+          {#if canEdit}
+            <div class="row wrap">
+              <button class="button primary" onclick={() => (creating = true)}>New part</button>
+              <button class="button" onclick={() => (importing = true)}>Import from CSV</button>
+            </div>
+          {/if}
+        {/if}
+      </div>
     {:else}
       <ul class="items card" aria-label="Parts">
         {#each parts as p (p.id)}

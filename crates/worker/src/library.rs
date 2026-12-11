@@ -124,6 +124,23 @@ pub async fn shared_with_me(req: &Request, env: &Env) -> Result<Response, ApiErr
 }
 
 /// GET /api/search?q=…&show_inactive=1 — UI-07: procedures I can access, by title.
+#[derive(Serialize, Deserialize)]
+struct SearchHit {
+    kind: Kind,
+    id: String,
+    name: String,
+    description: String,
+    owner_id: String,
+    owner_name: String,
+    #[serde(deserialize_with = "crate::db::int_bool")]
+    inactive: bool,
+    updated_ms: f64,
+    workspace_name: Option<String>,
+    #[serde(default, deserialize_with = "crate::db::int_bool")]
+    workspace_personal: bool,
+    folder_name: Option<String>,
+}
+
 pub async fn search(req: &Request, env: &Env) -> Result<Response, ApiError> {
     let user = require_user(req, env).await?;
     let url = req.url()?;
@@ -134,11 +151,16 @@ pub async fn search(req: &Request, env: &Env) -> Result<Response, ApiError> {
     let like = format!("%{}%", q.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
     let db = d1(env)?;
     let [a1, a2, a3] = me_args(&user);
-    let procedures: Vec<ListItem> = all(
+    // Each hit says where it lives (UI-07): its workspace and folder.
+    let procedures: Vec<SearchHit> = all(
         &db,
         &format!(
             "WITH RECURSIVE {cte}
-             {PROCEDURE_COLS}
+             SELECT 'procedure' AS kind, p.id, p.title AS name, p.description, p.owner_id, u.display_name AS owner_name, p.inactive, p.updated_ms,
+                    w.name AS workspace_name, w.personal_owner_id IS NOT NULL AS workspace_personal, fo.name AS folder_name
+             FROM procedures p JOIN users u ON u.id = p.owner_id
+             LEFT JOIN workspaces w ON w.id = p.workspace_id
+             LEFT JOIN folders fo ON fo.id = p.folder_id
              WHERE (p.owner_id = ?1
                     OR {IN_MY_WS_P}
                     OR p.folder_id IN (SELECT id FROM acc)
