@@ -1,99 +1,9 @@
-import * as Y from 'yjs';
 import { describe, expect, it } from 'vitest';
-import { DraftConnection } from '../web/src/lib/editor/connection';
-import type { MakeSpec } from '../web/src/lib/editor/content';
-import { addNode, addVerification, nodesOf, setMake, setVerificationField } from '../web/src/lib/editor/doc';
-import { uuidv7 } from '../web/src/lib/ids';
-import { Client, email, socketFactory, until, WS_BASE } from './client';
-import { device, submit } from './fixtures';
+import { sql } from './client';
+import { submit } from './fixtures';
+import { editMake, inv, line, procedure, spec, start, workspace } from './make-fixtures';
 
 // M16: procedures that make and use parts (MAKE-01..11, INV-02).
-
-const inv = (ws: string, path: string) => `/api/workspaces/${ws}/inv/${path}`;
-
-async function workspace() {
-  const c = await Client.login(email('umd.edu'), 'Maker');
-  const ws = (await c.post('/api/workspaces', { name: 'Build shop' })).body.id as string;
-  await c.put(inv(ws, 'tree'), {
-    level_widths: [1, 2],
-    categories: [
-      { id: 'e', parent_id: null, code: 'E', name: 'Electrical' },
-      { id: 'e-pw', parent_id: 'e', code: 'PW', name: 'Power' },
-    ],
-  });
-  const part = async (body: Record<string, unknown>) => {
-    const r = await c.post(inv(ws, 'parts'), { category_id: 'e-pw', form: 'count', ...body });
-    if (r.status !== 201) throw new Error(JSON.stringify(r.body));
-    return r.body.part;
-  };
-  const lock = async (p: any) => (await c.post(inv(ws, `parts/${p.id}/revisions/${p.revisions.at(-1).id}/lock`))).body.part ?? p;
-  const add = (body: Record<string, unknown>) => c.post(inv(ws, 'stock'), { location_id: 'root', ...body });
-  return { c, ws, part, lock, add };
-}
-
-interface Draft {
-  procedureId: string;
-  revisionId: string;
-  step: string;
-  partCheck?: string;
-  numberCheck?: string;
-}
-
-/** A procedure in `ws` with one step, optional part and number checks, and a make spec. */
-async function procedure(c: Client, ws: string, spec: MakeSpec, checks: { part?: string; number?: { input: string; unit: string } } = {}): Promise<Draft> {
-  const procedureId = (await c.post('/api/procedures', { title: 'Build a battery pack', workspace_id: ws })).body.id as string;
-  const revisionId = (await c.get(`/api/procedures/${procedureId}`)).body.revisions[0].id as string;
-  const conn = new DraftConnection(`${WS_BASE}/api/revisions/${revisionId}/ws`, new Y.Doc(), socketFactory(c));
-  try {
-    await until(() => conn.editable, 5000, 'editable');
-    const doc = conn.doc;
-    const step = addNode(doc, null);
-    const t = nodesOf(doc).get(step)!.get('title') as Y.Text;
-    doc.transact(() => t.insert(0, 'Assemble'));
-    let partCheck: string | undefined;
-    let numberCheck: string | undefined;
-    if (checks.part) {
-      partCheck = addVerification(doc, step, 'part')!;
-      setVerificationField(doc, step, partCheck, 'label', 'Cells used');
-      setVerificationField(doc, step, partCheck, 'input', checks.part);
-    }
-    if (checks.number) {
-      numberCheck = addVerification(doc, step, 'number')!;
-      setVerificationField(doc, step, numberCheck, 'label', 'Wire cut');
-      setVerificationField(doc, step, numberCheck, 'unit', checks.number.unit);
-      setVerificationField(doc, step, numberCheck, 'input', checks.number.input);
-    }
-    setMake(doc, spec);
-    await until(async () => !!(await c.get(`/api/revisions/${revisionId}`)).body.content.make, 5000, 'server content');
-    return { procedureId, revisionId, step, partCheck, numberCheck };
-  } finally {
-    conn.destroy();
-  }
-}
-
-async function editMake(c: Client, revisionId: string, spec: MakeSpec) {
-  const conn = new DraftConnection(`${WS_BASE}/api/revisions/${revisionId}/ws`, new Y.Doc(), socketFactory(c));
-  try {
-    await until(() => conn.editable, 5000, 'editable');
-    setMake(conn.doc, spec);
-    const want = JSON.stringify(spec.outputs.map((o) => o.part_id));
-    await until(async () => JSON.stringify(((await c.get(`/api/revisions/${revisionId}`)).body.content.make?.outputs ?? []).map((o: any) => o.part_id)) === want, 5000, 'make saved');
-  } finally {
-    conn.destroy();
-  }
-}
-
-const line = (p: any, qty: string, rev = true) => ({ part_id: p.id, revision_id: rev ? p.revisions.at(-1).id : null, qty, name: p.name, ipn: '' });
-const spec = (s: Partial<MakeSpec>): MakeSpec => ({ outputs: [], materials: [], installs: [], uninstalls: [], ...s });
-
-async function start(c: Client, revisionId: string, hash: string) {
-  const dev = device();
-  const runId = uuidv7();
-  const created = dev.make(runId, { type: 'run.created', payload: { revision_id: revisionId, content_hash: hash, name: 'Pack run', deadline: null, assignees: [] } });
-  const r = await c.post('/api/runs', { event: created });
-  expect(r.status, JSON.stringify(r.body)).toBe(201);
-  return { dev, runId };
-}
 
 describe('Make (MAKE-01..11)', () => {
   it('MAKE-01..08, INV-02: lock checks, part checks, pick panel, atomic and idempotent completion', async () => {
@@ -179,6 +89,8 @@ describe('Make (MAKE-01..11)', () => {
     expect(res.body.error).toMatch(/Not enough stock in 18650 cell L0001: 10 available, 20 needed/);
     expect((await c.get(inv(ws, `parts/${cell.id}/stock`))).body.available).toBe('10');
     expect((await c.get(`/api/runs/${runId}`)).body.run.state.completion).toBeNull();
+    // TRC-08: the refusal is audited.
+    expect(sql<{ details_json: string }>(`SELECT details_json FROM audit_log WHERE action = 'run.completion_refused' AND target_id = '${runId}'`)[0]?.details_json).toMatch(/Not enough stock/);
 
     // INV-02: a failure after the posting; the retry records the completion and posts nothing new.
     res = await c.req('POST', `/api/runs/${runId}/complete`, { event: done, completion: completion() }, { 'X-Test-Fail-After-Post': '1' });

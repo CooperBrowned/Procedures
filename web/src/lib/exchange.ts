@@ -214,7 +214,7 @@ export interface ImportResult {
   missing: number;
 }
 
-async function imageSize(blob: Blob): Promise<{ width: number; height: number }> {
+export async function imageSize(blob: Blob): Promise<{ width: number; height: number }> {
   try {
     const bmp = await createImageBitmap(blob);
     const size = { width: bmp.width, height: bmp.height };

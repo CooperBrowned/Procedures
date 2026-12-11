@@ -66,7 +66,7 @@ struct Json {
 /// STK-08: what Add stock takes.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct AddBody {
+pub(super) struct AddBody {
     part_id: String,
     #[serde(default)]
     revision_id: Option<String>,
@@ -93,6 +93,37 @@ struct AddBody {
     notes: String,
     #[serde(default)]
     photos: Vec<String>,
+}
+
+impl AddBody {
+    /// TRC-06: opening stock from an import row.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn import(
+        part_id: String,
+        qty: String,
+        unit: String,
+        total_paid: Option<String>,
+        supplier: Option<String>,
+        supplier_lot: Option<String>,
+        expiry: Option<String>,
+        location_id: String,
+    ) -> Self {
+        AddBody {
+            part_id,
+            revision_id: None,
+            qty: Some(qty),
+            unit,
+            listing_id: None,
+            packs: None,
+            total_paid,
+            supplier,
+            supplier_lot,
+            expiry,
+            location_id,
+            notes: String::new(),
+            photos: vec![],
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -188,6 +219,8 @@ impl WorkspaceRoom {
         )?;
         sql.exec("CREATE INDEX IF NOT EXISTS stock_hist_item ON stock_hist(item_id, seq)", None)?;
         sql.exec("CREATE INDEX IF NOT EXISTS stock_hist_part ON stock_hist(part_id, seq)", None)?;
+        // TRC-02/03: what a run used and made.
+        sql.exec("CREATE INDEX IF NOT EXISTS stock_hist_run ON stock_hist(run_id)", None)?;
         sql.exec("CREATE INDEX IF NOT EXISTS stock_hist_loc_a ON stock_hist(loc_after, seq)", None)?;
         sql.exec("CREATE INDEX IF NOT EXISTS stock_hist_loc_b ON stock_hist(loc_before, seq)", None)?;
         // STK-14: amounts used per part (positive), for the projection.
@@ -456,7 +489,7 @@ impl WorkspaceRoom {
     }
 
     /// An item with what the UI shows next to it.
-    fn item_view(
+    pub(super) fn item_view(
         &self,
         it: &StockItem,
         locs: &BTreeMap<String, Location>,
@@ -964,7 +997,7 @@ impl WorkspaceRoom {
 
     /// STK-08: add stock. Serial parts get one item per unit, lot parts one item with a new lot,
     /// untracked parts merge into what's already at the location.
-    fn add_stock(&self, settings: &Settings, caller: &Caller, b: AddBody) -> Result<Response> {
+    pub(super) fn add_stock(&self, settings: &Settings, caller: &Caller, b: AddBody) -> Result<Response> {
         let Some((p, _)) = self.load_part(&b.part_id)? else { return fail(404, "no such part") };
         if p.void.is_some() {
             return part_fail(PartError::Void);

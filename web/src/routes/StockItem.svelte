@@ -11,6 +11,7 @@
   import LiveField from '../lib/inventory/LiveField.svelte';
   import PartPhotos from '../lib/inventory/PartPhotos.svelte';
   import StockHistory from '../lib/inventory/StockHistory.svelte';
+  import Traceability from '../lib/exchange/Traceability.svelte';
   import StockOpDialog from '../lib/inventory/StockOpDialog.svelte';
   import { navigate } from '../lib/router.svelte';
   import { feedback } from '../lib/ui/feedback.svelte';
@@ -154,6 +155,9 @@
     {/if}
 
     <PartPhotos workspaceId={id} name={itemName(detail)} photos={it.photos} editable={canEdit} onsave={(list) => save('photos')(list)} />
+
+    <h2>Traceability</h2>
+    {#key itemId}<Traceability workspaceId={id} item={detail} />{/key}
 
     <h2>History</h2>
     <StockHistory workspaceId={id} rows={detail.history} {members} showItem={false} filename={`${itemName(detail)}-history.csv`} />

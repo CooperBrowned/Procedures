@@ -15,6 +15,7 @@
 //! `ping`. Server → client: `hello`, `part`, `parts`, `tree`, `presence`, `typing`,
 //! `lease_denied`, `pong`, `error`.
 
+mod exchange;
 mod make;
 mod stock;
 
@@ -592,9 +593,13 @@ impl WorkspaceRoom {
     }
 
     async fn audit(&self, actor: &str, action: &str, part_id: &str, details: Value) {
-        // TRC-08: also in the global audit log. Best effort: the ledger is the record of truth.
+        self.audit_on(actor, action, "part", part_id, details).await;
+    }
+
+    /// TRC-08: also in the global audit log. Best effort: the ledger is the record of truth.
+    pub(super) async fn audit_on(&self, actor: &str, action: &str, target_type: &str, target_id: &str, details: Value) {
         if let Ok(db) = d1(&self.env) {
-            if let Ok(st) = audit(&db, now(), Some(actor), action, "part", part_id, None, details) {
+            if let Ok(st) = audit(&db, now(), Some(actor), action, target_type, target_id, None, details) {
                 let _ = st.run().await;
             }
         }
@@ -736,6 +741,9 @@ impl DurableObject for WorkspaceRoom {
         if let Some(r) = self.make_route(&mut req, &settings, &caller, &segs, internal).await? {
             return Ok(r);
         }
+        if let Some(r) = self.exchange_route(&mut req, &settings, &caller, &segs, &url).await? {
+            return Ok(r);
+        }
         if let Some(r) = self.stock_route(&mut req, &settings, &caller, &segs, &url).await? {
             return Ok(r);
         }
@@ -808,6 +816,14 @@ impl DurableObject for WorkspaceRoom {
                     LedgerBody::SettingsChanged { what: "scheme".into(), old: json!(settings.scheme), new: json!(next.scheme) },
                 )?;
                 self.broadcast(&json!({ "type": "tree", "year": next.year }).to_string());
+                self.audit_on(
+                    &caller.user_id,
+                    "inventory.scheme_changed",
+                    "workspace",
+                    &settings.workspace_id,
+                    json!({ "old": settings.scheme, "new": next.scheme }),
+                )
+                .await;
                 reply(&json!({ "scheme": next.scheme }), 200)
             }
             (Method::Get, ["tree"]) => {
@@ -853,6 +869,14 @@ impl DurableObject for WorkspaceRoom {
                     LedgerBody::SettingsChanged { what: format!("tree.{}", settings.year), old: json!(old), new: json!(next) },
                 )?;
                 self.broadcast(&json!({ "type": "tree", "year": settings.year }).to_string());
+                self.audit_on(
+                    &caller.user_id,
+                    "inventory.categories_changed",
+                    "workspace",
+                    &settings.workspace_id,
+                    json!({ "year": settings.year, "categories": next.categories.len() }),
+                )
+                .await;
                 reply(&json!({ "tree": next }), 200)
             }
             (Method::Post, ["year"]) => {
@@ -884,6 +908,14 @@ impl DurableObject for WorkspaceRoom {
                     LedgerBody::SettingsChanged { what: "year".into(), old: json!(settings.year), new: json!(next.year) },
                 )?;
                 self.broadcast(&json!({ "type": "tree", "year": next.year }).to_string());
+                self.audit_on(
+                    &caller.user_id,
+                    "inventory.year_started",
+                    "workspace",
+                    &settings.workspace_id,
+                    json!({ "old": settings.year, "new": next.year }),
+                )
+                .await;
                 reply(&json!({ "year": next.year }), 200)
             }
 
@@ -934,7 +966,10 @@ impl DurableObject for WorkspaceRoom {
                     .filter(|(n, w)| !n.is_empty() && !w.is_empty())
                     .take(10)
                     .collect();
-                let limit = if filters.is_empty() { LIST_LIMIT } else { 5_000 };
+                // TRC-05: the same list as CSV.
+                let as_csv = query("format").as_deref() == Some("csv");
+                let cap = if as_csv { 10_000 } else { LIST_LIMIT };
+                let limit = if filters.is_empty() && !as_csv { LIST_LIMIT } else { 10_000 };
                 sql += &format!(" ORDER BY number DESC LIMIT {limit}");
                 #[derive(Deserialize)]
                 struct Row {
@@ -943,6 +978,7 @@ impl DurableObject for WorkspaceRoom {
                 }
                 let rows: Vec<Row> = self.sql().exec(&sql, args)?.to_array()?;
                 let mut out = Vec::with_capacity(rows.len().min(LIST_LIMIT as usize));
+                let mut full = Vec::new();
                 for r in rows {
                     let p: Part = serde_json::from_str(&r.json)?;
                     // A designed part is filtered on its newest revision's parameters.
@@ -951,11 +987,19 @@ impl DurableObject for WorkspaceRoom {
                         Kind::Catalogue => &p.parameters[..],
                     };
                     if filters.iter().all(|(n, w)| param_matches(params, n, w)) {
-                        out.push(summary(&p, r.updated_ms as u64));
-                        if out.len() >= LIST_LIMIT as usize {
+                        if as_csv {
+                            full.push((p, r.updated_ms as u64));
+                        } else {
+                            out.push(summary(&p, r.updated_ms as u64));
+                        }
+                        if out.len() + full.len() >= cap as usize {
                             break;
                         }
                     }
+                }
+                if as_csv {
+                    full.sort_by(|a, b| summary(&a.0, a.1).ipn.cmp(&summary(&b.0, b.1).ipn));
+                    return self.parts_csv(full);
                 }
                 reply(&out, 200)
             }

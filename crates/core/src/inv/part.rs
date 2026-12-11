@@ -33,6 +33,17 @@ pub struct Parameter {
     pub unit: Option<String>,
 }
 
+/// TRC-07: where an imported part came from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ImportedFrom {
+    pub workspace_id: String,
+    #[serde(default)]
+    pub workspace_name: String,
+    pub part_id: String,
+    pub ipn: String,
+}
+
 /// A catalogue part's place in a year's tree (IPN-09). The first is its original filing.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Filing {
@@ -146,6 +157,9 @@ pub struct Part {
     pub obsolete: bool,
     pub void: Option<Void>,
     pub copied_from: Option<String>,
+    /// TRC-07: the part in another workspace a bundle import copied.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub imported_from: Option<ImportedFrom>,
     /// Catalogue only.
     pub filings: Vec<Filing>,
     /// Designed only, oldest first.
@@ -339,6 +353,7 @@ pub fn create(
         obsolete: false,
         void: None,
         copied_from: new.copied_from,
+        imported_from: None,
         filings,
         revisions,
         description: if new.kind == Kind::Catalogue { new.description } else { String::new() },

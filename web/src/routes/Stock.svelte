@@ -76,6 +76,7 @@
         {#if live.status !== 'online'}<span class="tag tag-warn">{live.status === 'connecting' ? 'Connecting…' : 'Offline: inventory needs a connection'}</span>{/if}
       {/snippet}
       {#snippet actions()}
+        <a class="button" href={inventory(id).stockCsvUrl()} download="stock-on-hand.csv">Export CSV</a>
         {#if canEdit}<button class="button" onclick={() => (scanMove = true)}>Scan to move</button>{/if}
       {/snippet}
     </PageHeader>

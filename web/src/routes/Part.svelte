@@ -6,6 +6,8 @@
   import Markdown from '../lib/components/Markdown.svelte';
   import Menu from '../lib/components/Menu.svelte';
   import LabelDialog from '../lib/labels/LabelDialog.svelte';
+  import { bundleZip } from '../lib/exchange/bundle';
+  import { saveFile, toCsv } from '../lib/exchange/csv';
   import PageHeader from '../lib/components/PageHeader.svelte';
   import { FORMS, inventory, money, pathOf, TRACKING, type LedgerEntry, type Parameter, type Part, type PartDetail, type PartSummary, type ProcRef, type Revision, type TreeResponse } from '../lib/inventory/api';
   import BomSection from '../lib/inventory/BomSection.svelte';
@@ -263,6 +265,36 @@
     }
   }
   const show = (v: unknown) => (v === null || v === undefined || v === '' ? '—' : typeof v === 'string' ? v : JSON.stringify(v));
+
+  // TRC-04: the part's history as CSV.
+  function historyCsv() {
+    if (!history || !part) return;
+    const rows = [['When', 'Who', 'What', 'Before', 'After']];
+    for (const e of history) {
+      const p = e.payload as any;
+      rows.push([new Date(e.at_ms).toISOString(), who(e.actor_user_id), describe(e), e.type === 'part.field_set' ? show(p.old) : '', e.type === 'part.field_set' ? show(p.new) : '']);
+    }
+    saveFile(`${part.name}-history.csv`, toCsv(rows), 'text/csv');
+  }
+
+  // TRC-07: export as a bundle.
+  let bundleOpen = $state(false);
+  let bundleTree = $state(true);
+  let bundling = $state(false);
+  async function exportBundle() {
+    if (!part) return;
+    bundling = true;
+    try {
+      const z = await bundleZip(id, ws?.name ?? '', part.id, bundleTree);
+      saveFile(z.name, z.data as BlobPart, 'application/zip');
+      feedback.toast(`Exported ${z.parts} part${z.parts === 1 ? '' : 's'}${z.missing ? `; ${z.missing} photo${z.missing === 1 ? '' : 's'} couldn’t be read` : ''}.`);
+      bundleOpen = false;
+    } catch (e) {
+      feedback.toast(e instanceof Error ? e.message : String(e), 'error');
+    } finally {
+      bundling = false;
+    }
+  }
 </script>
 
 {#if noAccess}
@@ -289,6 +321,7 @@
         <span class="mono" data-testid="ipn">{rev ? rev.ipn : detail!.summary.ipn}</span>
         {#if detail!.ipns.length > 1}<span class="small muted"> · also {detail!.ipns.filter((i) => i !== (rev?.ipn ?? detail!.summary.ipn)).join(', ')}</span>{/if}
         {#if detail!.copied_from}<span class="small"> · copied from <a href={`/w/${id}/parts/${detail!.copied_from.id}`} onclick={navigate}>{detail!.copied_from.name}</a></span>{/if}
+        {#if part!.imported_from}<span class="small"> · imported from <span class="mono">{part!.imported_from.ipn}</span>{part!.imported_from.workspace_name ? ` in ${part!.imported_from.workspace_name}` : ''}</span>{/if}
         {#if live.presence.filter((p) => p.key !== live.myKey).length}
           <span class="small"> · also here: {[...new Set(live.presence.filter((p) => p.key !== live.myKey).map((p) => p.name))].join(', ')}</span>
         {/if}
@@ -309,6 +342,7 @@
             { label: 'Not obsolete', onselect: () => setObsolete(false), hidden: !canEdit || !part!.obsolete },
             { label: 'History', onselect: () => ((dialogs.history = true), loadHistory()) },
             { label: 'Label…', onselect: () => (labelOpen = true) },
+            { label: 'Export as a bundle…', onselect: () => (bundleOpen = true) },
             { label: 'Void…', onselect: () => ((voidIpn = voidReason = voidError = ''), (dialogs.void = true)), hidden: !isAdmin || !!part!.void },
           ]}
         />
@@ -554,6 +588,7 @@
     {#if history === null}
       <p class="muted">Loading…</p>
     {:else}
+      <div class="row"><button class="button small" onclick={historyCsv}>Export CSV</button></div>
       <ol class="list history">
         {#each history as e (e.id)}
           <li>
@@ -564,6 +599,19 @@
         {/each}
       </ol>
     {/if}
+  </Dialog>
+
+  <Dialog bind:open={bundleOpen} title="Export as a bundle">
+    <div class="stack">
+      <p>A bundle is a zip of this part’s details and photos that another workspace can import. It gets new numbers there and keeps a note that it came from here. Stock and history stay here.</p>
+      {#if (rev?.bom.length ?? 0) > 0}
+        <label class="chip-toggle"><input type="checkbox" bind:checked={bundleTree} /> Include every part in its BOM, all the way down</label>
+      {/if}
+      <div class="row dialog-actions">
+        <button type="button" class="button" onclick={() => (bundleOpen = false)}>Cancel</button>
+        <button type="button" class="button primary" disabled={bundling} onclick={exportBundle}>Download bundle</button>
+      </div>
+    </div>
   </Dialog>
 
   <Dialog bind:open={dialogs.void} title="Void this part?">

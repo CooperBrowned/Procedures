@@ -240,10 +240,37 @@ pub async fn complete(req: Request, env: &Env, id: &str) -> Result<Response, Api
     }
     let mut init = RequestInit::new();
     init.with_method(Method::Post).with_headers(headers).with_body(Some(JsValue::from_str(&payload.to_string())));
-    let resp = stub(env, id)?.fetch_with_request(Request::new_with_init("https://run/complete", &init)?).await?;
-    let out = relay(resp).await?;
-    // Keep the list row in step (RUN-08): the Run DO's own sync covers accepted events.
-    Ok(out)
+    let mut resp = stub(env, id)?.fetch_with_request(Request::new_with_init("https://run/complete", &init)?).await?;
+    let status = resp.status_code();
+    let text = resp.text().await?;
+    // TRC-08: a refused completion (short stock, wrong picks) is audited.
+    let refused = status >= 400
+        || serde_json::from_str::<serde_json::Value>(&text)
+            .ok()
+            .is_some_and(|v| v["results"][0]["status"].as_str().is_some_and(|s| s == "rejected" || s == "invalid"));
+    if refused && status != 403 {
+        let reason = serde_json::from_str::<serde_json::Value>(&text)
+            .ok()
+            .and_then(|v| v["error"].as_str().or(v["results"][0]["reason"].as_str()).map(String::from));
+        crate::db::audit(
+            &db,
+            now_ms(),
+            Some(&user.id),
+            "run.completion_refused",
+            "run",
+            id,
+            Some(&row.procedure_id),
+            serde_json::json!({ "status": status, "reason": reason }),
+        )?
+        .run()
+        .await?;
+    }
+    let headers = Headers::new();
+    headers.set("Content-Type", "application/json")?;
+    if status == 403 {
+        return Err(ApiError::no_access());
+    }
+    Ok(Response::ok(text)?.with_status(status).with_headers(headers))
 }
 
 /// GET /api/runs/{id} — the run with its frozen content and derived state (RUN-02).

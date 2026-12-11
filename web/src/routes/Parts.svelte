@@ -8,6 +8,8 @@
   import { InventoryLive } from '../lib/inventory/live.svelte';
   import InvNav from '../lib/inventory/InvNav.svelte';
   import NewPartDialog from '../lib/inventory/NewPartDialog.svelte';
+  import BundleImportDialog from '../lib/exchange/BundleImportDialog.svelte';
+  import ImportDialog from '../lib/exchange/ImportDialog.svelte';
   import { navigate, router } from '../lib/router.svelte';
   import { flag, setFlag, setParam } from '../lib/urlstate';
 
@@ -84,6 +86,19 @@
   );
   const catName = (p: PartSummary) => (tree && tree.tree.year === p.year ? (pathOf(tree.tree, p.category_id).at(-1)?.name ?? '') : '');
   const formIcon = (f: string) => FORMS.find((x) => x.value === f)?.icon ?? '#';
+
+  // TRC-05/06/07
+  let importing = $state(false);
+  let importingBundle = $state(false);
+  function exportCsv() {
+    const cats = category && tree ? leavesUnder(tree.tree, category) : undefined;
+    const a = document.createElement('a');
+    a.href = api.partsCsvUrl({ q: q.trim() || undefined, category: cats, kind: kind || undefined, obsolete: showObsolete, void: showVoid, params: paramFilters });
+    a.download = 'parts.csv';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
 </script>
 
 {#if noAccess}
@@ -106,10 +121,19 @@
       {/snippet}
       {#snippet actions()}
         {#if canEdit}<button class="button primary" onclick={() => (creating = true)}>New part</button>{/if}
-        <Menu items={[{ label: 'Categories & part numbers', onselect: () => router.go(`/w/${id}/categories`) }]} />
+        <Menu
+          items={[
+            { label: 'Categories & part numbers', onselect: () => router.go(`/w/${id}/categories`) },
+            { label: 'Export this list as CSV', onselect: exportCsv },
+            { label: 'Import from CSV…', onselect: () => (importing = true), hidden: !canEdit },
+            { label: 'Import a part bundle…', onselect: () => (importingBundle = true), hidden: !canEdit },
+          ]}
+        />
       {/snippet}
     </PageHeader>
     <InvNav workspaceId={id} current="parts" />
+    <ImportDialog bind:open={importing} workspaceId={id} tree={tree} ondone={loadParts} />
+    <BundleImportDialog bind:open={importingBundle} workspaceId={id} tree={tree} />
 
     <div class="row wrap">
       <input class="grow" type="search" aria-label="Search parts" placeholder="Name, part number, MPN…" value={q} oninput={(e) => setParam('q', (e.currentTarget as HTMLInputElement).value || null)} />

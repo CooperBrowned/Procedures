@@ -138,6 +138,8 @@ export interface Part {
   obsolete: boolean;
   void: { by: string; at_ms: number; reason: string } | null;
   copied_from: string | null;
+  /** TRC-07 */
+  imported_from?: { workspace_id: string; workspace_name: string; part_id: string; ipn: string } | null;
   filings: Filing[];
   revisions: Revision[];
   description: string;
@@ -520,6 +522,89 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 const enc = encodeURIComponent;
 
+/** A request whose refusal carries details (import errors): never throws on an HTTP status. */
+async function send<T>(path: string, body: unknown): Promise<{ ok: boolean; status: number; body: T & { error?: string } }> {
+  const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), credentials: 'same-origin' });
+  const json = res.headers.get('Content-Type')?.includes('application/json') ? await res.json() : { error: res.statusText };
+  return { ok: res.ok, status: res.status, body: json };
+}
+
+// ---- §28 traceability and exchange ----------------------------------------------------------
+
+/** MAKE-09: a mix batch record. */
+export interface BatchRecord {
+  id: string;
+  number: string;
+  part_id: string;
+  part_name?: string | null;
+  run_id: string;
+  mixed: string;
+  waste: string;
+  used: string;
+}
+
+/** TRC-02: an item, what's installed in it, and what its run used up. */
+export interface GenNode extends ItemView {
+  run_id?: string | null;
+  consumed?: { qty: string; node: GenNode }[];
+  batches?: BatchRecord[];
+  installed?: GenNode[];
+}
+
+/** TRC-03: an item, the runs it went into, what they made, and what it's installed in. */
+export interface TraceNode extends ItemView {
+  used_in?: { run_id: string; qty: string; batches: BatchRecord[]; made: TraceNode[] }[];
+  installed_in?: TraceNode | null;
+}
+
+export interface ImportPlanRow {
+  row: number;
+  part: { id?: string; ipn?: string; name: string; existing: boolean; category_id?: string | null };
+  qty: string | null;
+  unit: string;
+  location: string | null;
+}
+
+export interface ImportResult {
+  ok: boolean;
+  errors?: { row: number; error: string }[];
+  rows: ImportPlanRow[];
+  created?: number;
+  stocked?: number;
+}
+
+/** TRC-07: the JSON inside a part bundle (procedures-core `inv::bundle`). */
+export interface Bundle {
+  format: string;
+  version: number;
+  source: { workspace_id: string; workspace_name: string; exported_ms: number };
+  root: string;
+  parts: { id: string; ipn: string; kind: Kind; name: string; mpn: string; photos: string[]; category: string[]; bom: { child: string }[] }[];
+}
+
+export interface BundlePlan {
+  ok: boolean;
+  error?: string | null;
+  source: Bundle['source'];
+  parts: { id: string; ipn: string; name: string; kind: Kind; category: string[]; reuse: { id: string; ipn: string; name: string } | null; suggested_category_id: string | null; category_id: string | null }[];
+  created?: number;
+  reused?: number;
+  root?: string;
+}
+
+type PartsQuery = { q?: string; category?: string[]; kind?: Kind; obsolete?: boolean; void?: boolean; params?: [string, string][] };
+
+function partsParams(q: PartsQuery): URLSearchParams {
+  const p = new URLSearchParams();
+  if (q.q) p.set('q', q.q);
+  if (q.category?.length) p.set('category', q.category.join(','));
+  if (q.kind) p.set('kind', q.kind);
+  if (q.obsolete) p.set('obsolete', '1');
+  if (q.void) p.set('void', '1');
+  for (const [name, value] of q.params ?? []) p.append('param', `${name}=${value}`);
+  return p;
+}
+
 /** LBL-01: where a scanned label points (members of its workspace only). */
 export const resolveCode = (code: string) => call<{ workspace_id: string; kind: 'part' | 'item' | 'location'; id: string }>(`/api/q/${enc(code)}`);
 
@@ -545,17 +630,23 @@ export function inventory(ws: string) {
     tree: (year?: number) => call<TreeResponse>(`${base}/tree${year ? `?year=${year}` : ''}`),
     saveTree: (t: { level_widths: number[]; categories: Category[] }) => call<{ tree: YearTree }>(`${base}/tree`, { method: 'PUT', body: JSON.stringify(t) }),
     newYear: (year: number) => call<{ year: number }>(`${base}/year`, post({ year })),
-    parts: (q: { q?: string; category?: string[]; kind?: Kind; obsolete?: boolean; void?: boolean; params?: [string, string][] } = {}) => {
-      const p = new URLSearchParams();
-      if (q.q) p.set('q', q.q);
-      if (q.category?.length) p.set('category', q.category.join(','));
-      if (q.kind) p.set('kind', q.kind);
-      if (q.obsolete) p.set('obsolete', '1');
-      if (q.void) p.set('void', '1');
-      for (const [name, value] of q.params ?? []) p.append('param', `${name}=${value}`);
-      const s = p.toString();
+    parts: (q: PartsQuery = {}) => {
+      const s = partsParams(q).toString();
       return call<PartSummary[]>(`${base}/parts${s ? `?${s}` : ''}`);
     },
+    // TRC-05: the same list as CSV, and stock on hand.
+    partsCsvUrl: (q: PartsQuery = {}) => {
+      const p = partsParams(q);
+      p.set('format', 'csv');
+      return `${base}/parts?${p}`;
+    },
+    stockCsvUrl: (location?: string) => `${base}/stock.csv${location ? `?location=${enc(location)}` : ''}`,
+    genealogy: (id: string) => call<GenNode>(`${base}/stock/${enc(id)}/genealogy`),
+    trace: (id: string) => call<{ lot: string | null; roots: TraceNode[]; truncated: boolean }>(`${base}/stock/${enc(id)}/trace`),
+    importRows: (body: { rows: Record<string, string>[]; apply?: boolean; categories?: Record<string, string>; category_id?: string; location_id?: string }) =>
+      send<ImportResult>(`${base}/import`, body),
+    bundle: (id: string, tree: boolean) => call<Bundle>(`${part(id)}/bundle${tree ? '?tree=1' : ''}`),
+    importBundle: (body: { bundle: Bundle; apply?: boolean; categories?: Record<string, string> }) => send<BundlePlan>(`${base}/bundle`, body),
     create: (p: NewPart) => call<{ part: Part; summary: PartSummary }>(`${base}/parts`, post(p)),
     byIpn: (ipn: string) => call<{ part_id: string }>(`${base}/ipn/${enc(ipn)}`),
     part: (id: string) => call<PartDetail>(part(id)),

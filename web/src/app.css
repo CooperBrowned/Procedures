@@ -4192,3 +4192,43 @@ input.short {
 .search-row {
   align-items: center;
 }
+
+/* ---- Traceability and exchange (M18) ------------------------------------------------------- */
+.trace {
+  padding: 10px 14px;
+}
+
+.trace summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.trace-node {
+  margin: 6px 0;
+}
+
+.trace-list {
+  list-style: none;
+  margin: 4px 0 0;
+  padding-left: 16px;
+  border-left: 2px solid var(--border);
+}
+
+.trace-batches {
+  margin: 2px 0;
+  padding-left: 18px;
+}
+
+.import-map select {
+  width: 100%;
+}
+
+.import-errors {
+  max-height: 14rem;
+  overflow: auto;
+  margin: 0;
+}
+
+.bundle-parts li {
+  padding: 8px 12px;
+}
