@@ -9,6 +9,7 @@
   import { FORMS, inventory, money, pathOf, TRACKING, type LedgerEntry, type Parameter, type Part, type PartDetail, type PartSummary, type Revision, type TreeResponse } from '../lib/inventory/api';
   import BomSection from '../lib/inventory/BomSection.svelte';
   import PartPhotos from '../lib/inventory/PartPhotos.svelte';
+  import PartStock from '../lib/inventory/PartStock.svelte';
   import { InventoryLive } from '../lib/inventory/live.svelte';
   import CategoryPicker from '../lib/inventory/CategoryPicker.svelte';
   import LiveField from '../lib/inventory/LiveField.svelte';
@@ -445,6 +446,8 @@
     {:else}
       <p class="muted small">None.</p>
     {/if}
+
+    <PartStock {live} workspaceId={id} {part} unit={formInfo?.unit ?? 'ea'} canEdit={canEdit} {members} />
 
     {#if designed ? rev : part}
       <PartPhotos

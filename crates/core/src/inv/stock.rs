@@ -54,6 +54,95 @@ pub struct StockItem {
     /// The run that made this item (MAKE-10) and the mix batch it came from (MAKE-09).
     pub made_by_run: Option<String>,
     pub batch_id: Option<String>,
+    /// Measured mass in grams (serial items, STK-02).
+    #[serde(default)]
+    pub mass: Option<Qty>,
+    #[serde(default)]
+    pub supplier: Option<String>,
+    #[serde(default)]
+    pub notes: String,
+    #[serde(default)]
+    pub photos: Vec<String>,
+    /// When it was added (server ms), for "oldest first" picking (MAKE-07).
+    #[serde(default)]
+    pub created_ms: u64,
+}
+
+pub const MAX_ITEM_NOTES: usize = 10_000;
+
+impl StockItem {
+    /// STK-02: edit an item's descriptive fields (not its quantity, place or status, which only
+    /// change through operations). Returns the old value for the ledger.
+    pub fn apply_field(&mut self, field: &str, value: serde_json::Value) -> Result<serde_json::Value, StockError> {
+        use serde_json::{to_value, Value};
+        let text = |v: &Value, max: usize| -> Result<Option<String>, StockError> {
+            match v {
+                Value::Null => Ok(None),
+                Value::String(s) if s.trim().is_empty() => Ok(None),
+                Value::String(s) if s.chars().count() <= max => Ok(Some(s.trim().to_string())),
+                _ => Err(StockError::BadField(field.to_string())),
+            }
+        };
+        let old = match field {
+            "notes" => {
+                let v = text(&value, MAX_ITEM_NOTES)?.unwrap_or_default();
+                to_value(std::mem::replace(&mut self.notes, v))
+            }
+            "supplier" => {
+                let v = text(&value, 200)?;
+                to_value(std::mem::replace(&mut self.supplier, v))
+            }
+            "supplier_lot" => {
+                let v = text(&value, 200)?;
+                to_value(std::mem::replace(&mut self.supplier_lot, v))
+            }
+            "expiry" => {
+                let v = text(&value, 10)?;
+                if v.as_deref().is_some_and(|d| !is_iso_date(d)) {
+                    return Err(StockError::BadField(field.into()));
+                }
+                to_value(std::mem::replace(&mut self.expiry, v))
+            }
+            "mass" => {
+                let v = match text(&value, 40)? {
+                    None => None,
+                    Some(s) => Some(Qty::parse(&s).filter(|q| q.is_positive()).ok_or_else(|| StockError::BadField(field.into()))?),
+                };
+                to_value(std::mem::replace(&mut self.mass, v))
+            }
+            "unit_price" => {
+                let v = match text(&value, 40)? {
+                    None => None,
+                    Some(s) => Some(Qty::parse(&s).filter(|q| !q.is_negative()).ok_or_else(|| StockError::BadField(field.into()))?),
+                };
+                to_value(std::mem::replace(&mut self.unit_price, v))
+            }
+            "photos" => {
+                let v: Vec<String> = serde_json::from_value(value).map_err(|_| StockError::BadField(field.into()))?;
+                super::part::check_photos(&v).map_err(|_| StockError::BadField(field.into()))?;
+                to_value(std::mem::replace(&mut self.photos, v))
+            }
+            _ => return Err(StockError::BadField(field.to_string())),
+        };
+        old.map_err(|_| StockError::BadField(field.to_string()))
+    }
+}
+
+/// `YYYY-MM-DD` with a real month and day.
+pub fn is_iso_date(s: &str) -> bool {
+    let b = s.as_bytes();
+    if b.len() != 10 || b[4] != b'-' || b[7] != b'-' {
+        return false;
+    }
+    let num = |r: std::ops::Range<usize>| s.get(r).filter(|x| x.bytes().all(|c| c.is_ascii_digit())).and_then(|x| x.parse::<u32>().ok());
+    match (num(0..4), num(5..7), num(8..10)) {
+        (Some(y), Some(m), Some(d)) => {
+            let leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+            let days = [31, if leap { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+            (1..=12).contains(&m) && d >= 1 && d <= days[m as usize - 1]
+        }
+        _ => false,
+    }
 }
 
 /// What a use-up went into, for reverse traces (TRC-03).
@@ -72,10 +161,13 @@ pub enum StockOp {
     Add {
         item: Box<StockItem>,
     },
-    /// Add more to an untracked item (STK-03 merge).
+    /// Add more to an untracked item (STK-03 merge). `unit_price` is the item's new
+    /// (quantity-weighted) price, when the added stock had one.
     AddTo {
         item_id: String,
         qty: Qty,
+        #[serde(default)]
+        unit_price: Option<Qty>,
     },
     /// Move all of an item, or split off `qty` into `new_item_id` at the destination.
     Move {
@@ -188,6 +280,8 @@ pub enum StockError {
     NotWhole,
     #[error("moving part of an item needs an id for the new item")]
     MissingNewId,
+    #[error("can't set {0} to that")]
+    BadField(String),
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -222,6 +316,17 @@ impl StockState {
             .values()
             .filter(|i| i.part_id == part_id && (revision_id.is_none() || i.revision_id.as_deref() == revision_id) && Self::is_available(i))
             .fold(Qty::ZERO, |a, i| a.checked_add(i.qty).unwrap_or(a))
+    }
+
+    /// Available quantity per (part, revision) over the items held, for usage history
+    /// (STK-14): the difference before and after a batch is what it used or added.
+    pub fn available_by_part(&self) -> BTreeMap<(String, Option<String>), Qty> {
+        let mut out: BTreeMap<(String, Option<String>), Qty> = BTreeMap::new();
+        for i in self.items.values().filter(|i| Self::is_available(i)) {
+            let e = out.entry((i.part_id.clone(), i.revision_id.clone())).or_default();
+            *e = e.checked_add(i.qty).unwrap_or(*e);
+        }
+        out
     }
 
     /// Items installed directly in `parent` (STK-10 contents tree is built from this).
@@ -272,7 +377,7 @@ impl StockState {
                 self.check_new(item)?;
                 self.items.insert(item.id.clone(), (**item).clone());
             }
-            StockOp::AddTo { item_id, qty } => {
+            StockOp::AddTo { item_id, qty, unit_price } => {
                 if !qty.is_positive() {
                     return Err(StockError::NotPositive);
                 }
@@ -284,6 +389,9 @@ impl StockState {
                     return Err(StockError::WrongStatus(it.status));
                 }
                 it.qty = it.qty.checked_add(*qty).ok_or(StockError::NotPositive)?;
+                if unit_price.is_some() {
+                    it.unit_price = *unit_price;
+                }
             }
             StockOp::Move { item_id, to_location_id, qty, new_item_id } => {
                 let it = self.get(item_id)?;
@@ -486,6 +594,11 @@ pub(crate) mod tests {
             supplier_lot: None,
             made_by_run: None,
             batch_id: None,
+            mass: None,
+            supplier: None,
+            notes: String::new(),
+            photos: vec![],
+            created_ms: 0,
         }
     }
 
@@ -545,7 +658,10 @@ pub(crate) mod tests {
             StockError::MissingIdentity
         );
         let s = state(vec![item("lot", "p", Tracking::Lot, "5")]);
-        assert_eq!(apply_batch(&s, &[StockOp::AddTo { item_id: "lot".into(), qty: q("1") }]).unwrap_err().1, StockError::NotUntracked);
+        assert_eq!(
+            apply_batch(&s, &[StockOp::AddTo { item_id: "lot".into(), qty: q("1"), unit_price: None }]).unwrap_err().1,
+            StockError::NotUntracked
+        );
     }
 
     #[test]
@@ -631,5 +747,35 @@ pub(crate) mod tests {
             apply_batch(&s, &[StockOp::SetStatus { item_id: "x".into(), status: Status::Installed, reason: None }]).unwrap_err().1,
             StockError::WrongStatus(Status::Scrapped)
         );
+    }
+
+    #[test]
+    fn stk_02_item_fields() {
+        let mut it = item("s", "p", Tracking::Serial, "1");
+        assert_eq!(it.apply_field("mass", serde_json::json!("412.5")).unwrap(), serde_json::Value::Null);
+        assert_eq!(it.mass, Some(q("412.5")));
+        assert!(it.apply_field("mass", serde_json::json!("-1")).is_err());
+        it.apply_field("expiry", serde_json::json!("2027-02-28")).unwrap();
+        assert!(it.apply_field("expiry", serde_json::json!("2027-02-29")).is_err());
+        assert!(it.apply_field("expiry", serde_json::json!("2028-02-29")).is_ok());
+        it.apply_field("notes", serde_json::json!("  scuffed  ")).unwrap();
+        assert_eq!(it.notes, "scuffed");
+        assert!(it.apply_field("qty", serde_json::json!("5")).is_err(), "quantities change only through operations");
+        assert!(it.apply_field("photos", serde_json::json!(["nope"])).is_err());
+        // Old items without the newer fields still load.
+        let old = r#"{"id":"x","part_id":"p","revision_id":null,"tracking":"none","qty":"1","location_id":"l","status":"ok","serial":null,"lot":null,"installed_in":null,"unit_price":null,"expiry":null,"supplier_lot":null,"made_by_run":null,"batch_id":null}"#;
+        assert!(serde_json::from_str::<StockItem>(old).is_ok());
+    }
+
+    #[test]
+    fn stk_14_available_by_part_tracks_use() {
+        let s = state(vec![item("a", "p", Tracking::None, "10"), item("b", "p", Tracking::None, "5"), item("c", "r", Tracking::Lot, "2")]);
+        let before = s.available_by_part();
+        let after = apply_batch(&s, &[use_up("a", "3"), StockOp::SetStatus { item_id: "c".into(), status: Status::Damaged, reason: None }])
+            .unwrap()
+            .available_by_part();
+        assert_eq!(before[&("p".to_string(), None)], q("15"));
+        assert_eq!(after[&("p".to_string(), None)], q("12"));
+        assert!(!after.contains_key(&("r".to_string(), None)), "damaged stock isn't available");
     }
 }

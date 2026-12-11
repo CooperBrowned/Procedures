@@ -1,4 +1,5 @@
 <script lang="ts">
+  import BuildCheck from './BuildCheck.svelte';
   import { onDestroy } from 'svelte';
   import { navigate } from '../router.svelte';
   import { feedback } from '../ui/feedback.svelte';
@@ -274,7 +275,7 @@
         <PartPicker {workspaceId} label="Add a part to the BOM" exclude={[part.id]} onpick={add} />
       </div>
     {/if}
-  {/if}
+  {/if}  {#if view?.lines.length && !part.is_mix}<BuildCheck {live} {workspaceId} partId={part.id} revId={rev.id} />{/if}
 </section>
 
 {#if canWrite}

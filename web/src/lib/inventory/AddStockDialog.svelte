@@ -1,0 +1,136 @@
+<script lang="ts">
+  import { untrack } from 'svelte';
+  import Dialog from '../components/Dialog.svelte';
+  import { inventory, type Location, type Part } from './api';
+  import LocationSelect from './LocationSelect.svelte';
+
+  // STK-08: add stock — an amount in any unit the part takes, or packs of a supplier listing;
+  // the total paid gives the unit price. Serial and lot numbers are assigned by the server
+  // (STK-09) and shown before adding.
+  let {
+    open = $bindable(false),
+    workspaceId,
+    part,
+    unit,
+    next,
+    locations,
+    onadded,
+  }: { open: boolean; workspaceId: string; part: Part; unit: string; next: string | null; locations: Location[]; onadded: (n: number) => void } = $props();
+
+  const locked = $derived(part.revisions.filter((r) => r.locked));
+  let revision = $state('');
+  let mode = $state<'amount' | 'packs'>('amount');
+  let qty = $state('');
+  let qtyUnit = $state('');
+  let listing = $state('');
+  let packs = $state('');
+  let total = $state('');
+  let supplier = $state('');
+  let supplierLot = $state('');
+  let expiry = $state('');
+  let location = $state('');
+  let notes = $state('');
+  let error = $state('');
+  let busy = $state(false);
+
+  // Reset when the dialog opens (and only then: untrack keeps the fields from resetting each other).
+  $effect(() => {
+    if (open) untrack(reset);
+  });
+  function reset() {
+    {
+      revision = locked.at(-1)?.id ?? '';
+      mode = 'amount';
+      qty = packs = total = supplier = supplierLot = expiry = notes = error = '';
+      qtyUnit = '';
+      listing = part.suppliers.find((s) => s.preferred)?.id ?? part.suppliers[0]?.id ?? '';
+      location = location || 'root';
+    }
+  }
+
+  async function submit(e: SubmitEvent) {
+    e.preventDefault();
+    busy = true;
+    error = '';
+    try {
+      const r = await inventory(workspaceId).addStock({
+        part_id: part.id,
+        revision_id: part.kind === 'designed' ? revision : null,
+        ...(mode === 'amount' ? { qty: qty.trim(), unit: qtyUnit.trim() } : { listing_id: listing, packs: packs.trim() }),
+        total_paid: total.trim() || undefined,
+        supplier: supplier.trim() || undefined,
+        supplier_lot: supplierLot.trim() || undefined,
+        expiry: expiry || undefined,
+        location_id: location,
+        notes: notes.trim() || undefined,
+      });
+      open = false;
+      onadded(r.items.length);
+    } catch (err) {
+      error = err instanceof Error ? err.message : String(err);
+    } finally {
+      busy = false;
+    }
+  }
+</script>
+
+<Dialog bind:open title={`Add stock: ${part.name}`}>
+  {#if part.kind === 'designed' && !locked.length}
+    <p>Only locked revisions can be stocked. Lock Rev {part.revisions.at(-1)?.letter} first.</p>
+    <div class="row dialog-actions"><button class="button" onclick={() => (open = false)}>Close</button></div>
+  {:else}
+    <form class="stack" onsubmit={submit}>
+      {#if part.kind === 'designed'}
+        <label>
+          Revision
+          <select bind:value={revision}>
+            {#each locked as r (r.id)}<option value={r.id}>Rev {r.letter} ({r.ipn})</option>{/each}
+          </select>
+        </label>
+      {/if}
+      {#if part.suppliers.length}
+        <div class="seg" role="group" aria-label="How much">
+          <button type="button" class="seg-btn" aria-pressed={mode === 'amount'} onclick={() => (mode = 'amount')}>Amount</button>
+          <button type="button" class="seg-btn" aria-pressed={mode === 'packs'} onclick={() => (mode = 'packs')}>Packs</button>
+        </div>
+      {/if}
+      {#if mode === 'amount'}
+        <div class="row">
+          <label class="grow">Quantity <input bind:value={qty} inputmode="decimal" required placeholder={part.tracking === 'serial' ? 'Number of units' : ''} /></label>
+          {#if unit !== 'ea'}<label>Unit <input class="short" bind:value={qtyUnit} placeholder={unit} /></label>{/if}
+        </div>
+      {:else}
+        <div class="row wrap">
+          <label class="grow">
+            Listing
+            <select bind:value={listing}>
+              {#each part.suppliers as s (s.id)}<option value={s.id}>{s.supplier}{s.sku ? ` ${s.sku}` : ''}: {s.pack_amount} {s.pack_unit} per pack</option>{/each}
+            </select>
+          </label>
+          <label>Packs <input class="short" bind:value={packs} inputmode="decimal" required /></label>
+        </div>
+      {/if}
+      {#if next}
+        <p class="small muted">
+          {#if part.tracking === 'serial'}Serial numbers start at <strong class="mono">{next}</strong>. They continue across revisions and never restart.{:else}This becomes lot <strong class="mono">{next}</strong>.{/if}
+        </p>
+      {/if}
+      <label>Total paid (USD) <input bind:value={total} inputmode="decimal" placeholder="Optional: gives the unit price" /></label>
+      <LocationSelect {locations} bind:value={location} />
+      <details>
+        <summary>Supplier, lot and expiry</summary>
+        <div class="stack-tight">
+          <label>Supplier <input bind:value={supplier} maxlength="200" /></label>
+          <label>Supplier’s lot or serial <input bind:value={supplierLot} maxlength="200" /></label>
+          <label>Expires <input type="date" bind:value={expiry} /></label>
+          <label>Notes <textarea bind:value={notes} maxlength="10000" rows="2"></textarea></label>
+        </div>
+      </details>
+      {#if error}<p class="error" role="alert">{error}</p>{/if}
+      <div class="row dialog-actions">
+        <button type="button" class="button" onclick={() => (open = false)}>Cancel</button>
+        <button class="button primary" disabled={busy || !location}>Add stock</button>
+      </div>
+    </form>
+  {/if}
+</Dialog>

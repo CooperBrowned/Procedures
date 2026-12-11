@@ -11,7 +11,14 @@ export interface Presence {
   field: string | null;
 }
 
-type Listener = { part?: (p: Part, s: PartSummary) => void; parts?: () => void; tree?: (year: number) => void };
+type Listener = {
+  part?: (p: Part, s: PartSummary) => void;
+  parts?: () => void;
+  tree?: (year: number) => void;
+  /** STK-13: stock changed for these parts and items. */
+  stock?: (parts: string[], items: string[]) => void;
+  locations?: () => void;
+};
 
 export class InventoryLive {
   status = $state<'connecting' | 'online' | 'offline'>('connecting');
@@ -112,6 +119,12 @@ export class InventoryLive {
         break;
       case 'tree':
         for (const l of this.listeners) l.tree?.(msg.year as number);
+        break;
+      case 'stock':
+        for (const l of this.listeners) l.stock?.(msg.parts as string[], msg.items as string[]);
+        break;
+      case 'locations':
+        for (const l of this.listeners) l.locations?.();
         break;
       case 'presence':
         if (msg.part_id === this.viewing) {

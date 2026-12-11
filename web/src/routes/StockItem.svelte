@@ -1,0 +1,154 @@
+<script lang="ts">
+  import { onDestroy } from 'svelte';
+  import { isNoAccess, workspaces, type Member, type WorkspaceDetail } from '../lib/api';
+  import LoadState from '../lib/components/LoadState.svelte';
+  import Menu from '../lib/components/Menu.svelte';
+  import PageHeader from '../lib/components/PageHeader.svelte';
+  import { inventory, itemName, money, STATUS_LABEL, unitMoney, type ItemDetail, type ItemView, type Location, type StockOpName } from '../lib/inventory/api';
+  import InvNav from '../lib/inventory/InvNav.svelte';
+  import { InventoryLive } from '../lib/inventory/live.svelte';
+  import LiveField from '../lib/inventory/LiveField.svelte';
+  import PartPhotos from '../lib/inventory/PartPhotos.svelte';
+  import StockHistory from '../lib/inventory/StockHistory.svelte';
+  import StockOpDialog from '../lib/inventory/StockOpDialog.svelte';
+  import { navigate } from '../lib/router.svelte';
+  import { feedback } from '../lib/ui/feedback.svelte';
+
+  // STK-02..12: one stock item: what it is, where, its contents (STK-10), every operation an
+  // editor can do, and its history.
+  let { id, itemId }: { id: string; itemId: string } = $props();
+
+  let ws = $state<WorkspaceDetail | null>(null);
+  let detail = $state<ItemDetail | null>(null);
+  let locations = $state<Location[]>([]);
+  let members = $state<Member[]>([]);
+  let error = $state('');
+  let noAccess = $state(false);
+  let op = $state<StockOpName | 'scrap' | 'damaged' | 'ok' | null>(null);
+
+  // svelte-ignore state_referenced_locally
+  const live = new InventoryLive(id);
+  // svelte-ignore state_referenced_locally
+  const api = inventory(id);
+  onDestroy(() => live.close());
+  // svelte-ignore state_referenced_locally
+  live.view(itemId);
+
+  async function load() {
+    try {
+      const [w, d, l] = await Promise.all([workspaces.get(id), api.item(itemId), api.locations()]);
+      ws = w;
+      detail = d;
+      locations = l.locations.map((x) => x.location);
+      error = '';
+      workspaces.members(id).then((m) => (members = m)).catch(() => {});
+    } catch (e) {
+      if (isNoAccess(e)) noAccess = true;
+      else error = e instanceof Error ? e.message : String(e);
+    }
+  }
+  load();
+  const off = live.on({ stock: (_, items) => detail && (items.includes(itemId) || detail.contents.some((c) => items.includes(c.item.id))) && load(), locations: load });
+  onDestroy(off);
+
+  const canEdit = $derived(!!ws && !ws.archived && (ws.role === 'editor' || ws.role === 'admin'));
+  const it = $derived(detail?.item);
+  const live_ = $derived(it && (it.status === 'ok' || it.status === 'damaged') && it.location_id);
+  const u = $derived(detail?.unit && detail.unit !== 'ea' ? ` ${detail.unit}` : '');
+
+  const save = (field: string) => async (value: unknown) => {
+    await api.setItemField(itemId, field, value);
+    await load();
+  };
+  const done = () => {
+    feedback.toast('Done');
+    load();
+  };
+</script>
+
+{#snippet tree(list: ItemView[])}
+  <ul class="contents-tree">
+    {#each list as c (c.item.id)}
+      <li>
+        <a href={`/w/${id}/stock/${c.item.id}`} onclick={navigate}>{itemName(c)}</a> <span class="mono small muted">{c.ipn}</span>
+        {#if c.contents?.length}{@render tree(c.contents)}{/if}
+      </li>
+    {/each}
+  </ul>
+{/snippet}
+
+{#if noAccess}
+  <section class="stack"><PageHeader title="No access" /><p>You’re not a member of this workspace, or it doesn’t exist.</p></section>
+{:else if !detail || !it}
+  <section class="stack"><LoadState {error} onretry={load} /></section>
+{:else}
+  <section class="stack">
+    <PageHeader title={itemName(detail)}>
+      {#snippet crumbs()}
+        <nav class="crumbs small" aria-label="Location">
+          <a href={`/w/${id}/stock`} onclick={navigate}>Stock</a> <span aria-hidden="true">›</span>
+          {#if detail!.part}<a href={`/w/${id}/parts/${detail!.part.id}`} onclick={navigate}>{detail!.part.name}</a>{/if}
+        </nav>
+      {/snippet}
+      {#snippet meta()}
+        <span class="mono">{detail!.ipn}</span>
+        {#if it!.status !== 'ok'}<span class="tag" class:tag-warn={it!.status === 'damaged'}>{STATUS_LABEL[it!.status]}</span>{/if}
+        {#if it!.serial}<span class="small muted">Serial numbers continue across revisions and never restart.</span>{/if}
+      {/snippet}
+      {#snippet actions()}
+        {#if canEdit && live_}
+          <button class="button primary" onclick={() => (op = 'move')}>Move</button>
+          <Menu
+            items={[
+              { label: 'Use up…', onselect: () => (op = 'use-up') },
+              { label: 'Correct the count…', onselect: () => (op = 'adjust'), hidden: it!.tracking === 'serial' },
+              { label: 'Split…', onselect: () => (op = 'split'), hidden: it!.tracking === 'serial' },
+              { label: 'Install into…', onselect: () => (op = 'install'), hidden: it!.tracking !== 'serial' || it!.status !== 'ok' },
+              { label: 'Mark damaged…', onselect: () => (op = 'damaged'), hidden: it!.status === 'damaged' },
+              { label: 'Mark OK', onselect: () => (op = 'ok'), hidden: it!.status !== 'damaged' },
+              { label: 'Scrap…', onselect: () => (op = 'scrap') },
+            ]}
+          />
+        {:else if canEdit && it!.status === 'installed'}
+          <button class="button primary" onclick={() => (op = 'uninstall')}>Remove</button>
+        {/if}
+      {/snippet}
+    </PageHeader>
+    <InvNav workspaceId={id} current="stock" />
+
+    <dl class="kv card">
+      <dt>Quantity</dt><dd data-testid="item-qty">{it.qty}{u}</dd>
+      <dt>Where</dt>
+      <dd>
+        {#if it.location_id}{detail.location?.join(' › ')}
+        {:else if it.status === 'installed' && detail.installed_chain[0]}Installed in <a href={`/w/${id}/stock/${detail.installed_chain[0].item.id}`} onclick={navigate}>{itemName(detail.installed_chain[0])}</a> (removable)
+        {:else if it.status === 'consumed'}Used up
+        {:else}—{/if}
+      </dd>
+      {#if detail.letter}<dt>Revision</dt><dd>Rev {detail.letter}</dd>{/if}
+      {#if it.unit_price}<dt>Unit price</dt><dd>{unitMoney(it.unit_price)} per {detail.unit ?? 'ea'} · {money(String(Number(it.unit_price) * Number(it.qty)))} in all</dd>{/if}
+      {#if it.made_by_run}<dt>Made by</dt><dd><a href={`/r/${it.made_by_run}`} onclick={navigate}>Run</a></dd>{/if}
+    </dl>
+
+    <div class="field-grid part-fields">
+      <LiveField {live} partId={itemId} field="item:supplier" label="Supplier" value={it.supplier ?? ''} editable={canEdit} onsave={(v) => save('supplier')(v)} />
+      <LiveField {live} partId={itemId} field="item:supplier_lot" label="Supplier’s lot or serial" value={it.supplier_lot ?? ''} editable={canEdit} onsave={(v) => save('supplier_lot')(v)} />
+      <LiveField {live} partId={itemId} field="item:expiry" label="Expires (YYYY-MM-DD)" value={it.expiry ?? ''} editable={canEdit} onsave={(v) => save('expiry')(v)} />
+      {#if it.tracking === 'serial'}<LiveField {live} partId={itemId} field="item:mass" label="Measured mass (g)" value={it.mass ?? ''} editable={canEdit} inputmode="decimal" onsave={(v) => save('mass')(v)} />{/if}
+      <LiveField {live} partId={itemId} field="item:unit_price" label="Unit price (USD)" value={it.unit_price ?? ''} editable={canEdit} inputmode="decimal" onsave={(v) => save('unit_price')(v)} />
+    </div>
+    <LiveField {live} partId={itemId} field="item:notes" label="Notes" value={it.notes} editable={canEdit} multiline maxlength={10000} onsave={(v) => save('notes')(v)} />
+
+    {#if it.tracking === 'serial'}
+      <h2>Contents</h2>
+      {#if detail.contents.length}{@render tree(detail.contents)}{:else}<p class="muted small">Nothing installed in it.</p>{/if}
+    {/if}
+
+    <PartPhotos workspaceId={id} name={itemName(detail)} photos={it.photos} editable={canEdit} onsave={(list) => save('photos')(list)} />
+
+    <h2>History</h2>
+    <StockHistory workspaceId={id} rows={detail.history} {members} showItem={false} filename={`${itemName(detail)}-history.csv`} />
+  </section>
+
+  <StockOpDialog bind:op workspaceId={id} view={detail} {locations} ondone={done} />
+{/if}

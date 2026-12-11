@@ -15,6 +15,8 @@
 //! `ping`. Server → client: `hello`, `part`, `parts`, `tree`, `presence`, `typing`,
 //! `lease_denied`, `pong`, `error`.
 
+mod stock;
+
 use crate::db::{audit, d1, first, s, User, USER_COLUMNS};
 use crate::util::new_id;
 use procedures_core::inv::bom::{line_flags, rollup, BomLine, Catalog, Key, MemCatalog, MAX_LINES};
@@ -244,6 +246,7 @@ impl WorkspaceRoom {
             "CREATE TABLE IF NOT EXISTS mpns (mpn TEXT NOT NULL COLLATE NOCASE, part_id TEXT NOT NULL, PRIMARY KEY (mpn, part_id))",
             None,
         )?;
+        self.init_stock_schema()?;
         Ok(())
     }
 
@@ -371,6 +374,7 @@ impl WorkspaceRoom {
                 }
             }
         }
+        self.save_minimum(p)?;
         sql.exec("DELETE FROM mpns WHERE part_id = ?", vec![p.id.as_str().into()])?;
         if p.kind == Kind::Catalogue {
             for mpn in std::iter::once(&p.mpn).chain(p.alternates.iter().map(|a| &a.mpn)).filter(|m| !m.trim().is_empty()) {
@@ -511,9 +515,9 @@ impl WorkspaceRoom {
         Ok(rows.into_iter().next().map(|r| r.id))
     }
 
-    /// M15 adds stock; until then no part has any (PART-05 tracking guard).
-    fn has_stock(&self, _part_id: &str) -> Result<bool> {
-        Ok(false)
+    /// PART-05: tracking can't change once a part has stock.
+    fn has_stock(&self, part_id: &str) -> Result<bool> {
+        self.part_has_stock(part_id)
     }
 
     // ---- Live updates ------------------------------------------------------------------------
@@ -721,6 +725,9 @@ impl DurableObject for WorkspaceRoom {
         let write = !matches!(method, Method::Get);
         if write && !caller.at_least(WsRole::Editor) {
             return fail(403, "workspace editor access required");
+        }
+        if let Some(r) = self.stock_route(&mut req, &settings, &caller, &segs, &url).await? {
+            return Ok(r);
         }
 
         match (method, segs.as_slice()) {

@@ -1,0 +1,64 @@
+<script lang="ts">
+  import { onDestroy } from 'svelte';
+  import { inventory, type BuildCheckView } from './api';
+  import type { InventoryLive } from './live.svelte';
+
+  // BOM-06: can we build N of this revision from available stock? Per line: needed, on hand,
+  // short; plus the most that can be built. Mixes are expanded into their ingredients.
+  let { live, workspaceId, partId, revId }: { live: InventoryLive; workspaceId: string; partId: string; revId: string } = $props();
+
+  let qty = $state('1');
+  let check = $state<BuildCheckView | null>(null);
+  let error = $state('');
+  let open = $state(false);
+
+  async function run() {
+    try {
+      check = await inventory(workspaceId).buildCheck(partId, revId, qty.trim() || '1');
+      error = '';
+    } catch (e) {
+      error = e instanceof Error ? e.message : String(e);
+    }
+  }
+  $effect(() => {
+    if (!open) return;
+    void [qty, revId];
+    const t = setTimeout(run, 250);
+    return () => clearTimeout(t);
+  });
+  // svelte-ignore state_referenced_locally
+  const off = live.on({ stock: () => open && run() });
+  onDestroy(off);
+  const shortLines = $derived(check?.lines.filter((l) => l.need.short !== '0') ?? []);
+</script>
+
+<details class="build-check" bind:open>
+  <summary>Can we build it?</summary>
+  <div class="stack-tight">
+    <label class="row">Build <input class="short" bind:value={qty} inputmode="numeric" aria-label="How many to build" /> from stock</label>
+    {#if error}<p class="error" role="alert">{error}</p>{/if}
+    {#if check}
+      <p data-testid="max-buildable">
+        <strong>{check.max_buildable}</strong> can be built from available stock.
+        {#if shortLines.length}<span class="low-note">Short of {shortLines.length} {shortLines.length === 1 ? 'part' : 'parts'} for {check.qty}.</span>{:else if check.lines.length}Everything’s here for {check.qty}.{/if}
+      </p>
+      {#if check.lines.length}
+        <div class="table-wrap">
+          <table class="bom-table">
+            <thead><tr><th>Part</th><th>Needed</th><th>Available</th><th>Short</th></tr></thead>
+            <tbody>
+              {#each check.lines as l (`${l.need.part_id}-${l.need.revision_id}`)}
+                <tr class:short-row={l.need.short !== '0'}>
+                  <td data-label="Part"><span class="mono small">{l.ipn}</span> {l.name}</td>
+                  <td data-label="Needed">{l.need.need}{l.unit && l.unit !== 'ea' ? ` ${l.unit}` : ''}</td>
+                  <td data-label="Available">{l.need.have}{l.unit && l.unit !== 'ea' ? ` ${l.unit}` : ''}</td>
+                  <td data-label="Short">{l.need.short === '0' ? '—' : `${l.need.short}${l.unit && l.unit !== 'ea' ? ` ${l.unit}` : ''}`}</td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+      {/if}
+    {/if}
+  </div>
+</details>

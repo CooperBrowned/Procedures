@@ -1,0 +1,1102 @@
+//! Locations and stock in the Workspace DO (§24, STK-01..14, BOM-06).
+//!
+//! Every stock change goes through [`WorkspaceRoom::post`]: it loads only the items the
+//! operations touch (PLAT-03), applies them with `procedures_core::inv::stock::apply_batch`
+//! (all or nothing, never negative: STK-06), then writes the items, one hash-chained ledger
+//! entry (STK-11), the derived history rows (STK-12) and usage rows (STK-14), with no `await`
+//! in between, and tells everyone watching (STK-13).
+
+use super::{fail, id, now, part_fail, reply, summary, Caller, Settings, WorkspaceRoom};
+use procedures_core::inv::bom::build_check;
+use procedures_core::inv::ipn::Kind;
+use procedures_core::inv::ledger::LedgerBody;
+use procedures_core::inv::location::{self, Location, LocationError, ROOT_ID};
+use procedures_core::inv::part::{Part, PartError};
+use procedures_core::inv::qty::Qty;
+use procedures_core::inv::serials::{project, Projection, Series};
+use procedures_core::inv::stock::{apply_batch, Status, StockError, StockItem, StockOp, StockState, Tracking};
+use procedures_core::inv::units::to_canonical;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, BTreeSet};
+use worker::*;
+
+/// STK-14: the usage window for the projection.
+const USAGE_WINDOW_MS: u64 = 90 * 86_400_000;
+/// Items per list.
+const ITEM_LIMIT: i64 = 500;
+/// Serial items one Add can create.
+const MAX_SERIALS_PER_ADD: i128 = 500;
+
+/// Exact division rounded to six places (prices per canonical unit).
+fn div(a: Qty, b: Qty) -> Option<Qty> {
+    a.as_ratio().checked_div(b.as_ratio())?.to_qty()
+}
+
+fn micro(q: Qty) -> i64 {
+    q.micro().clamp(i64::MIN as i128, i64::MAX as i128) as i64
+}
+
+fn stock_fail(e: StockError, label: &dyn Fn(&str) -> String) -> Result<Response> {
+    match e {
+        StockError::Short { item, have, need } => {
+            fail(409, format!("Not enough stock in {}: {have} available, {need} needed.", label(&item)))
+        }
+        StockError::NoItem(i) => fail(404, format!("No stock item {}", label(&i))),
+        other => fail(400, other.to_string()),
+    }
+}
+
+fn loc_fail(e: LocationError) -> Result<Response> {
+    let status = match e {
+        LocationError::Unknown => 404,
+        LocationError::NotEmpty | LocationError::Root | LocationError::Inactive => 409,
+        _ => 400,
+    };
+    fail(status, e.to_string())
+}
+
+#[derive(Deserialize)]
+struct Json {
+    json: String,
+}
+
+/// STK-08: what Add stock takes.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AddBody {
+    part_id: String,
+    #[serde(default)]
+    revision_id: Option<String>,
+    /// Amount in `unit` (any unit the part accepts), or a count of packs of `listing_id`.
+    #[serde(default)]
+    qty: Option<String>,
+    #[serde(default)]
+    unit: String,
+    #[serde(default)]
+    listing_id: Option<String>,
+    #[serde(default)]
+    packs: Option<String>,
+    /// Total paid, USD (→ unit price = total ÷ canonical quantity).
+    #[serde(default)]
+    total_paid: Option<String>,
+    #[serde(default)]
+    supplier: Option<String>,
+    #[serde(default)]
+    supplier_lot: Option<String>,
+    #[serde(default)]
+    expiry: Option<String>,
+    location_id: String,
+    #[serde(default)]
+    notes: String,
+    #[serde(default)]
+    photos: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OpBody {
+    #[serde(default)]
+    qty: Option<String>,
+    #[serde(default)]
+    unit: String,
+    #[serde(default)]
+    to_location_id: Option<String>,
+    #[serde(default)]
+    parent_id: Option<String>,
+    #[serde(default)]
+    status: Option<Status>,
+    #[serde(default)]
+    reason: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MoveMany {
+    item_ids: Vec<String>,
+    to_location_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LocationBody {
+    #[serde(default)]
+    parent_id: Option<String>,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    inactive: Option<bool>,
+    #[serde(default)]
+    notes: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ItemField {
+    field: String,
+    value: Value,
+}
+
+/// One row of a history view (STK-12): an item's change in one ledger entry.
+#[derive(Debug, Serialize, Deserialize)]
+pub(super) struct HistRow {
+    seq: i64,
+    item_id: String,
+    part_id: String,
+    loc_before: Option<String>,
+    loc_after: Option<String>,
+    ops: String,
+    before_q: Option<String>,
+    after_q: Option<String>,
+    status: String,
+    actor: String,
+    ms: i64,
+    run_id: Option<String>,
+    note: Option<String>,
+}
+
+/// The outcome of a posting.
+pub(super) struct Posted {
+    pub items: Vec<StockItem>,
+    pub seq: u64,
+}
+
+impl WorkspaceRoom {
+    pub(super) fn init_stock_schema(&self) -> Result<()> {
+        let sql = self.sql();
+        sql.exec(
+            "CREATE TABLE IF NOT EXISTS locations (id TEXT PRIMARY KEY, parent_id TEXT, name TEXT NOT NULL, inactive INTEGER NOT NULL DEFAULT 0, json TEXT NOT NULL)",
+            None,
+        )?;
+        sql.exec(
+            "CREATE TABLE IF NOT EXISTS items (id TEXT PRIMARY KEY, part_id TEXT NOT NULL, revision_id TEXT, location_id TEXT, status TEXT NOT NULL,
+               serial TEXT, lot TEXT, installed_in TEXT, qty INTEGER NOT NULL, expiry TEXT, created_ms INTEGER NOT NULL, json TEXT NOT NULL)",
+            None,
+        )?;
+        sql.exec("CREATE INDEX IF NOT EXISTS items_part ON items(part_id, status)", None)?;
+        sql.exec("CREATE INDEX IF NOT EXISTS items_location ON items(location_id)", None)?;
+        sql.exec("CREATE INDEX IF NOT EXISTS items_parent ON items(installed_in)", None)?;
+        sql.exec("CREATE INDEX IF NOT EXISTS items_lot ON items(lot)", None)?;
+        // STK-12: derived from the ledger, one row per item per entry.
+        sql.exec(
+            "CREATE TABLE IF NOT EXISTS stock_hist (seq INTEGER NOT NULL, item_id TEXT NOT NULL, part_id TEXT NOT NULL, loc_before TEXT, loc_after TEXT,
+               ops TEXT NOT NULL, before_q TEXT, after_q TEXT, status TEXT NOT NULL, actor TEXT NOT NULL, ms INTEGER NOT NULL, run_id TEXT, note TEXT,
+               PRIMARY KEY (seq, item_id))",
+            None,
+        )?;
+        sql.exec("CREATE INDEX IF NOT EXISTS stock_hist_item ON stock_hist(item_id, seq)", None)?;
+        sql.exec("CREATE INDEX IF NOT EXISTS stock_hist_part ON stock_hist(part_id, seq)", None)?;
+        sql.exec("CREATE INDEX IF NOT EXISTS stock_hist_loc_a ON stock_hist(loc_after, seq)", None)?;
+        sql.exec("CREATE INDEX IF NOT EXISTS stock_hist_loc_b ON stock_hist(loc_before, seq)", None)?;
+        // STK-14: amounts used per part (positive), for the projection.
+        sql.exec("CREATE TABLE IF NOT EXISTS usage (part_id TEXT NOT NULL, ms INTEGER NOT NULL, qty INTEGER NOT NULL)", None)?;
+        sql.exec("CREATE INDEX IF NOT EXISTS usage_part ON usage(part_id, ms)", None)?;
+        // STK-14: parts with a minimum quantity (derived from the part's JSON on save).
+        sql.exec("CREATE TABLE IF NOT EXISTS minimums (part_id TEXT PRIMARY KEY, min INTEGER NOT NULL)", None)?;
+        // STK-01: the root location every workspace starts with.
+        let root = Location { id: ROOT_ID.into(), parent_id: None, name: "Storage".into(), inactive: false, notes: String::new() };
+        sql.exec(
+            "INSERT OR IGNORE INTO locations (id, parent_id, name, inactive, json) VALUES (?, NULL, ?, 0, ?)",
+            vec![ROOT_ID.into(), root.name.as_str().into(), serde_json::to_string(&root)?.into()],
+        )?;
+        Ok(())
+    }
+
+    /// Keep the minimums index in step with a saved part (called from `save_part`).
+    pub(super) fn save_minimum(&self, p: &Part) -> Result<()> {
+        match p.min_qty {
+            Some(m) if p.void.is_none() => self
+                .sql()
+                .exec("INSERT OR REPLACE INTO minimums (part_id, min) VALUES (?, ?)", vec![p.id.as_str().into(), micro(m).into()])?,
+            _ => self.sql().exec("DELETE FROM minimums WHERE part_id = ?", vec![p.id.as_str().into()])?,
+        };
+        Ok(())
+    }
+
+    pub(super) fn part_has_stock(&self, part_id: &str) -> Result<bool> {
+        #[derive(Deserialize)]
+        struct N {
+            n: i64,
+        }
+        let r: Vec<N> = self.sql().exec("SELECT COUNT(*) AS n FROM items WHERE part_id = ?", vec![part_id.into()])?.to_array()?;
+        Ok(r.first().is_some_and(|n| n.n > 0))
+    }
+
+    fn locations(&self) -> Result<BTreeMap<String, Location>> {
+        let rows: Vec<Json> = self.sql().exec("SELECT json FROM locations", None)?.to_array()?;
+        let mut out = BTreeMap::new();
+        for r in rows {
+            let l: Location = serde_json::from_str(&r.json)?;
+            out.insert(l.id.clone(), l);
+        }
+        Ok(out)
+    }
+
+    fn save_location(&self, l: &Location) -> Result<()> {
+        self.sql().exec(
+            "INSERT OR REPLACE INTO locations (id, parent_id, name, inactive, json) VALUES (?, ?, ?, ?, ?)",
+            vec![
+                l.id.as_str().into(),
+                l.parent_id.as_deref().map_or(SqlStorageValue::Null, |p| p.into()),
+                l.name.as_str().into(),
+                (l.inactive as i64).into(),
+                serde_json::to_string(l)?.into(),
+            ],
+        )?;
+        Ok(())
+    }
+
+    fn load_item(&self, id: &str) -> Result<Option<StockItem>> {
+        let rows: Vec<Json> = self.sql().exec("SELECT json FROM items WHERE id = ?", vec![id.into()])?.to_array()?;
+        Ok(match rows.into_iter().next() {
+            Some(r) => Some(serde_json::from_str(&r.json)?),
+            None => None,
+        })
+    }
+
+    fn items_where(&self, clause: &str, args: Vec<SqlStorageValue>, limit: i64) -> Result<Vec<StockItem>> {
+        let rows: Vec<Json> = self.sql().exec(&format!("SELECT json FROM items WHERE {clause} LIMIT {limit}"), args)?.to_array()?;
+        rows.into_iter().map(|r| serde_json::from_str(&r.json).map_err(Into::into)).collect()
+    }
+
+    fn save_item(&self, i: &StockItem) -> Result<()> {
+        let status = serde_json::to_value(i.status)?.as_str().unwrap_or("ok").to_string();
+        let opt = |v: &Option<String>| v.as_deref().map_or(SqlStorageValue::Null, SqlStorageValue::from);
+        self.sql().exec(
+            "INSERT OR REPLACE INTO items (id, part_id, revision_id, location_id, status, serial, lot, installed_in, qty, expiry, created_ms, json)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            vec![
+                i.id.as_str().into(),
+                i.part_id.as_str().into(),
+                opt(&i.revision_id),
+                opt(&i.location_id),
+                status.into(),
+                opt(&i.serial),
+                opt(&i.lot),
+                opt(&i.installed_in),
+                micro(i.qty).into(),
+                opt(&i.expiry),
+                (i.created_ms as i64).into(),
+                serde_json::to_string(i)?.into(),
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// STK-07: available quantity of a part (revision).
+    pub(super) fn available(&self, part_id: &str, revision_id: Option<&str>) -> Result<Qty> {
+        #[derive(Deserialize)]
+        struct S {
+            q: Option<i64>,
+        }
+        let (sql, args): (&str, Vec<SqlStorageValue>) = match revision_id {
+            Some(r) => (
+                "SELECT SUM(qty) AS q FROM items WHERE part_id = ? AND revision_id = ? AND status = 'ok' AND location_id IS NOT NULL AND installed_in IS NULL",
+                vec![part_id.into(), r.into()],
+            ),
+            None => (
+                "SELECT SUM(qty) AS q FROM items WHERE part_id = ? AND status = 'ok' AND location_id IS NOT NULL AND installed_in IS NULL",
+                vec![part_id.into()],
+            ),
+        };
+        let r: Vec<S> = self.sql().exec(sql, args)?.to_array()?;
+        Ok(Qty::from_micro(r.first().and_then(|s| s.q).unwrap_or(0) as i128))
+    }
+
+    /// The items a batch touches, plus every item above an install target (cycle check).
+    fn state_for(&self, ops: &[StockOp]) -> Result<StockState> {
+        let mut st = StockState::default();
+        let mut want: Vec<String> = ops.iter().flat_map(|o| o.item_ids().into_iter().map(String::from)).collect();
+        while let Some(id) = want.pop() {
+            if st.items.contains_key(&id) || st.items.len() > 5_000 {
+                continue;
+            }
+            if let Some(it) = self.load_item(&id)? {
+                if let Some(p) = &it.installed_in {
+                    want.push(p.clone());
+                }
+                st.items.insert(id, it);
+            }
+        }
+        Ok(st)
+    }
+
+    /// A readable name for an item in messages: "Part name SN004" / "Part name L0002".
+    fn item_label(&self, st: &StockState, item_id: &str) -> String {
+        let Some(it) = st.items.get(item_id) else { return item_id.to_string() };
+        let name = self.load_part(&it.part_id).ok().flatten().map(|(p, _)| p.name).unwrap_or_default();
+        match (&it.serial, &it.lot) {
+            (Some(s), _) => format!("{name} {s}"),
+            (_, Some(l)) => format!("{name} {l}"),
+            _ => name,
+        }
+    }
+
+    /// Apply `ops` atomically and record them. `Err` carries the refusal (nothing written).
+    pub(super) fn post(
+        &self,
+        settings: &Settings,
+        actor: &str,
+        ops: Vec<StockOp>,
+        run_id: Option<String>,
+        note: Option<String>,
+    ) -> Result<std::result::Result<Posted, Response>> {
+        // Locations named by the ops must exist and be active.
+        let locs = self.locations()?;
+        for op in &ops {
+            let to = match op {
+                StockOp::Add { item } => item.location_id.as_deref(),
+                StockOp::Move { to_location_id, .. } | StockOp::Uninstall { to_location_id, .. } => Some(to_location_id.as_str()),
+                _ => None,
+            };
+            if let Some(l) = to {
+                match locs.get(l) {
+                    None => return Ok(Err(loc_fail(LocationError::Unknown)?)),
+                    Some(x) if x.inactive => return Ok(Err(loc_fail(LocationError::Inactive)?)),
+                    _ => {}
+                }
+            }
+        }
+        let before = self.state_for(&ops)?;
+        let after = match apply_batch(&before, &ops) {
+            Ok(s) => s,
+            Err((_, e)) => {
+                let label = |i: &str| self.item_label(&before, i);
+                return Ok(Err(stock_fail(e, &label)?));
+            }
+        };
+        let t = now();
+        let mut changed: Vec<StockItem> = Vec::new();
+        // In the order the operations name them (new serials come back SN001, SN002…).
+        let mut order: Vec<&str> = Vec::new();
+        for o in &ops {
+            for i in o.item_ids() {
+                if !order.contains(&i) {
+                    order.push(i);
+                }
+            }
+        }
+        for iid in order {
+            if let Some(it) = after.items.get(iid) {
+                if before.items.get(iid) != Some(it) {
+                    self.save_item(it)?;
+                    changed.push(it.clone());
+                }
+            }
+        }
+        let entry =
+            self.append(settings, actor, t, LedgerBody::StockBatch { ops: ops.clone(), run_id: run_id.clone(), note: note.clone() })?;
+        for it in &changed {
+            let b = before.items.get(&it.id);
+            let names: BTreeSet<&str> = ops.iter().filter(|o| o.item_ids().contains(&it.id.as_str())).map(|o| o.name()).collect();
+            let status = serde_json::to_value(it.status)?.as_str().unwrap_or("ok").to_string();
+            let opt = |v: Option<&String>| v.map_or(SqlStorageValue::Null, |s| s.as_str().into());
+            self.sql().exec(
+                "INSERT OR REPLACE INTO stock_hist (seq, item_id, part_id, loc_before, loc_after, ops, before_q, after_q, status, actor, ms, run_id, note)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                vec![
+                    (entry.seq as i64).into(),
+                    it.id.as_str().into(),
+                    it.part_id.as_str().into(),
+                    opt(b.and_then(|b| b.location_id.as_ref())),
+                    opt(it.location_id.as_ref()),
+                    names.into_iter().collect::<Vec<_>>().join(",").into(),
+                    b.map_or(SqlStorageValue::Null, |b| b.qty.to_string().into()),
+                    it.qty.to_string().into(),
+                    status.into(),
+                    actor.into(),
+                    (t as i64).into(),
+                    opt(run_id.as_ref()),
+                    opt(note.as_ref()),
+                ],
+            )?;
+        }
+        // STK-14: what this batch used, per part.
+        let (a, b) = (before.available_by_part(), after.available_by_part());
+        let mut per_part: BTreeMap<&str, i128> = BTreeMap::new();
+        for (k, q) in &a {
+            let left = b.get(k).copied().unwrap_or_default();
+            *per_part.entry(k.0.as_str()).or_default() += q.micro() - left.micro();
+        }
+        for (k, q) in &b {
+            if !a.contains_key(k) {
+                *per_part.entry(k.0.as_str()).or_default() -= q.micro();
+            }
+        }
+        let is_use = ops.iter().any(|o| {
+            matches!(
+                o,
+                StockOp::UseUp { .. }
+                    | StockOp::SetStatus { status: Status::Scrapped, .. }
+                    | StockOp::Adjust { .. }
+                    | StockOp::Install { .. }
+            )
+        });
+        if is_use {
+            for (pid, used) in per_part.iter().filter(|(_, u)| **u > 0) {
+                self.sql().exec(
+                    "INSERT INTO usage (part_id, ms, qty) VALUES (?, ?, ?)",
+                    vec![(*pid).into(), (t as i64).into(), (i64::try_from(*used).unwrap_or(i64::MAX)).into()],
+                )?;
+            }
+        }
+        let parts: BTreeSet<&str> = changed.iter().map(|i| i.part_id.as_str()).collect();
+        self.broadcast(&json!({ "type": "stock", "parts": parts, "items": changed.iter().map(|i| &i.id).collect::<Vec<_>>() }).to_string());
+        Ok(Ok(Posted { items: changed, seq: entry.seq }))
+    }
+
+    /// An item with what the UI shows next to it.
+    fn item_view(
+        &self,
+        it: &StockItem,
+        locs: &BTreeMap<String, Location>,
+        parts: &mut BTreeMap<String, Option<(Part, u64)>>,
+    ) -> Result<Value> {
+        if !parts.contains_key(&it.part_id) {
+            parts.insert(it.part_id.clone(), self.load_part(&it.part_id)?);
+        }
+        let p = parts.get(&it.part_id).and_then(|x| x.as_ref());
+        let rev = p.and_then(|(p, _)| it.revision_id.as_deref().and_then(|r| p.revision(r)));
+        Ok(json!({
+            "item": it,
+            "part": p.map(|(p, u)| summary(p, *u)),
+            "ipn": rev.map_or_else(|| p.map(|(p, _)| p.current_ipn().to_string()).unwrap_or_default(), |r| r.ipn.clone()),
+            "letter": rev.map(|r| r.letter.clone()),
+            "unit": p.map(|(p, _)| p.effective_form().0.canonical_unit()),
+            "location": it.location_id.as_deref().map(|l| location::path(locs, l)),
+            "available": StockState::is_available(it),
+        }))
+    }
+
+    fn hist(&self, clause: &str, args: Vec<SqlStorageValue>, limit: i64) -> Result<Vec<HistRow>> {
+        self.sql().exec(&format!("SELECT * FROM stock_hist WHERE {clause} ORDER BY seq DESC LIMIT {limit}"), args)?.to_array()
+    }
+
+    /// STK-12: history rows, with item and location names, filtered by op and user.
+    fn hist_view(&self, rows: Vec<HistRow>, op: Option<&str>, user: Option<&str>) -> Result<Value> {
+        let locs = self.locations()?;
+        let mut names: BTreeMap<String, String> = BTreeMap::new();
+        let mut out = Vec::new();
+        for r in rows {
+            if op.is_some_and(|o| !r.ops.split(',').any(|x| x == o)) || user.is_some_and(|u| r.actor != u) {
+                continue;
+            }
+            if !names.contains_key(&r.part_id) {
+                let n = self.load_part(&r.part_id)?.map(|(p, _)| format!("{} · {}", p.current_ipn(), p.name)).unwrap_or_default();
+                names.insert(r.part_id.clone(), n);
+            }
+            let item = self.load_item(&r.item_id)?;
+            out.push(json!({
+                "row": r,
+                "part": names[&r.part_id],
+                "serial": item.as_ref().and_then(|i| i.serial.clone().or(i.lot.clone())),
+                "from": r.loc_before.as_deref().map(|l| location::path(&locs, l).join(" › ")),
+                "to": r.loc_after.as_deref().map(|l| location::path(&locs, l).join(" › ")),
+            }));
+        }
+        Ok(json!(out))
+    }
+
+    /// STK-10: what's installed in `id`, recursively.
+    fn contents(
+        &self,
+        id: &str,
+        depth: usize,
+        locs: &BTreeMap<String, Location>,
+        parts: &mut BTreeMap<String, Option<(Part, u64)>>,
+    ) -> Result<Vec<Value>> {
+        if depth > 16 {
+            return Ok(vec![]);
+        }
+        let mut out = Vec::new();
+        for c in self.items_where("installed_in = ?", vec![id.into()], ITEM_LIMIT)? {
+            let mut v = self.item_view(&c, locs, parts)?;
+            v["contents"] = json!(self.contents(&c.id, depth + 1, locs, parts)?);
+            out.push(v);
+        }
+        Ok(out)
+    }
+
+    /// STK-14: the projection for one part.
+    fn projection(&self, part_id: &str, min: Qty, on_hand: Qty) -> Result<Value> {
+        #[derive(Deserialize)]
+        struct U {
+            ms: i64,
+            qty: i64,
+        }
+        let since = now().saturating_sub(USAGE_WINDOW_MS) as i64;
+        let uses: Vec<U> = self
+            .sql()
+            .exec("SELECT ms, qty FROM usage WHERE part_id = ? AND ms >= ? ORDER BY ms", vec![part_id.into(), since.into()])?
+            .to_array()?;
+        let uses: Vec<(u64, Qty)> = uses.into_iter().map(|u| (u.ms as u64, Qty::from_micro(u.qty as i128))).collect();
+        Ok(match project(&uses, on_hand, min) {
+            Projection::NotEnoughHistory => json!({ "kind": "not_enough_history" }),
+            Projection::NotDecreasing => json!({ "kind": "not_decreasing" }),
+            Projection::AlreadyBelow => json!({ "kind": "below" }),
+            Projection::Days(d) => json!({ "kind": "days", "days": d, "date_ms": now() as f64 + d * 86_400_000.0 }),
+        })
+    }
+
+    /// Stock, locations, low stock and the build check. `None`: not a stock route.
+    pub(super) async fn stock_route(
+        &self,
+        req: &mut Request,
+        settings: &Settings,
+        caller: &Caller,
+        segs: &[&str],
+        url: &Url,
+    ) -> Result<Option<Response>> {
+        let query = |k: &str| url.query_pairs().find(|(n, _)| n == k).map(|(_, v)| v.into_owned()).filter(|v| !v.is_empty());
+        let method = req.method();
+        let r = match (method, segs) {
+            // ---- Locations (STK-01) -----------------------------------------------------------
+            (Method::Get, ["locations"]) => {
+                #[derive(Deserialize)]
+                struct C {
+                    location_id: String,
+                    n: i64,
+                }
+                let counts: Vec<C> = self
+                    .sql()
+                    .exec("SELECT location_id, COUNT(*) AS n FROM items WHERE location_id IS NOT NULL GROUP BY location_id", None)?
+                    .to_array()?;
+                let counts: BTreeMap<String, i64> = counts.into_iter().map(|c| (c.location_id, c.n)).collect();
+                let locs = self.locations()?;
+                let list: Vec<Value> =
+                    locs.values().map(|l| json!({ "location": l, "items": counts.get(&l.id).copied().unwrap_or(0) })).collect();
+                reply(&json!({ "root": ROOT_ID, "locations": list }), 200)
+            }
+            (Method::Post, ["locations"]) => {
+                let b: LocationBody = match req.json().await {
+                    Ok(b) => b,
+                    Err(e) => return Ok(Some(fail(400, format!("bad location: {e}"))?)),
+                };
+                let locs = self.locations()?;
+                let parent = b.parent_id.unwrap_or_else(|| ROOT_ID.to_string());
+                let name = match b.name.as_deref().map(location::check_name) {
+                    Some(Ok(n)) => n,
+                    Some(Err(e)) => return Ok(Some(loc_fail(e)?)),
+                    None => return Ok(Some(loc_fail(LocationError::BadName)?)),
+                };
+                if let Err(e) = location::check_add(&locs, &parent) {
+                    return Ok(Some(loc_fail(e)?));
+                }
+                let l = Location {
+                    id: id()?,
+                    parent_id: Some(parent),
+                    name,
+                    inactive: false,
+                    notes: b.notes.unwrap_or_default().chars().take(2_000).collect(),
+                };
+                self.save_location(&l)?;
+                self.append(
+                    settings,
+                    &caller.user_id,
+                    now(),
+                    LedgerBody::LocationChanged { location_id: l.id.clone(), old: Value::Null, new: json!(l) },
+                )?;
+                self.broadcast(&json!({ "type": "locations" }).to_string());
+                reply(&json!({ "location": l }), 201)
+            }
+            (Method::Patch, ["locations", lid]) => {
+                let b: LocationBody = match req.json().await {
+                    Ok(b) => b,
+                    Err(e) => return Ok(Some(fail(400, format!("bad location: {e}"))?)),
+                };
+                let locs = self.locations()?;
+                let Some(old) = locs.get(*lid).cloned() else { return Ok(Some(loc_fail(LocationError::Unknown)?)) };
+                let mut l = old.clone();
+                if let Some(n) = b.name.as_deref() {
+                    l.name = match location::check_name(n) {
+                        Ok(n) => n,
+                        Err(e) => return Ok(Some(loc_fail(e)?)),
+                    };
+                }
+                if let Some(n) = b.notes {
+                    l.notes = n.chars().take(2_000).collect();
+                }
+                if let Some(p) = b.parent_id.filter(|p| Some(p) != old.parent_id.as_ref()) {
+                    if let Err(e) = location::check_move(&locs, lid, &p) {
+                        return Ok(Some(loc_fail(e)?));
+                    }
+                    l.parent_id = Some(p);
+                }
+                if let Some(off) = b.inactive {
+                    if off && old.parent_id.is_none() {
+                        return Ok(Some(loc_fail(LocationError::Root)?));
+                    }
+                    if off {
+                        let held = !self.items_where("location_id = ?", vec![(*lid).into()], 1)?.is_empty();
+                        let kids = locs.values().any(|c| c.parent_id.as_deref() == Some(*lid) && !c.inactive);
+                        if held || kids {
+                            return Ok(Some(loc_fail(LocationError::NotEmpty)?));
+                        }
+                    }
+                    l.inactive = off;
+                }
+                if l != old {
+                    self.save_location(&l)?;
+                    self.append(
+                        settings,
+                        &caller.user_id,
+                        now(),
+                        LedgerBody::LocationChanged { location_id: l.id.clone(), old: json!(old), new: json!(l) },
+                    )?;
+                    self.broadcast(&json!({ "type": "locations" }).to_string());
+                }
+                reply(&json!({ "location": l }), 200)
+            }
+            (Method::Get, ["locations", lid]) => {
+                let locs = self.locations()?;
+                let Some(l) = locs.get(*lid) else { return Ok(Some(loc_fail(LocationError::Unknown)?)) };
+                let ids = if query("deep").is_some() { location::subtree(&locs, lid) } else { vec![lid.to_string()] };
+                let ph = vec!["?"; ids.len().min(500)].join(",");
+                let items = self.items_where(
+                    &format!("location_id IN ({ph}) ORDER BY part_id, serial, lot"),
+                    ids.iter().take(500).map(|s| s.as_str().into()).collect(),
+                    ITEM_LIMIT,
+                )?;
+                let mut parts = BTreeMap::new();
+                let views: Vec<Value> = items.iter().map(|i| self.item_view(i, &locs, &mut parts)).collect::<Result<_>>()?;
+                let children: Vec<&Location> = locs.values().filter(|c| c.parent_id.as_deref() == Some(*lid)).collect();
+                reply(&json!({ "location": l, "path": location::path(&locs, lid), "children": children, "items": views }), 200)
+            }
+            (Method::Get, ["locations", lid, "history"]) => {
+                let rows = self.hist("loc_after = ? OR loc_before = ?", vec![(*lid).into(), (*lid).into()], 500)?;
+                reply(&self.hist_view(rows, query("op").as_deref(), query("user").as_deref())?, 200)
+            }
+
+            // ---- Stock items (STK-02..12) -----------------------------------------------------
+            (Method::Get, ["stock"]) => {
+                let mut clause = String::from("1 = 1");
+                let mut args: Vec<SqlStorageValue> = Vec::new();
+                if let Some(p) = query("part") {
+                    clause += " AND part_id = ?";
+                    args.push(p.into());
+                }
+                if let Some(l) = query("location") {
+                    clause += " AND location_id = ?";
+                    args.push(l.into());
+                }
+                match query("status").as_deref() {
+                    Some("all") => {}
+                    Some(s) => {
+                        clause += " AND status = ?";
+                        args.push(s.into());
+                    }
+                    None => clause += " AND status IN ('ok', 'damaged', 'installed')",
+                }
+                if let Some(q) = query("q") {
+                    let like = format!("%{}%", q.trim().to_lowercase().replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
+                    clause += " AND (lower(coalesce(serial, '')) LIKE ? ESCAPE '\\' OR lower(coalesce(lot, '')) LIKE ? ESCAPE '\\'
+                                 OR part_id IN (SELECT id FROM parts WHERE search LIKE ? ESCAPE '\\'))";
+                    args.extend([like.clone().into(), like.clone().into(), like.into()]);
+                }
+                clause += " ORDER BY created_ms DESC";
+                let items = self.items_where(&clause, args, ITEM_LIMIT)?;
+                let locs = self.locations()?;
+                let mut parts = BTreeMap::new();
+                let views: Vec<Value> = items.iter().map(|i| self.item_view(i, &locs, &mut parts)).collect::<Result<_>>()?;
+                reply(&views, 200)
+            }
+            (Method::Post, ["stock"]) => {
+                let b: AddBody = match req.json().await {
+                    Ok(b) => b,
+                    Err(e) => return Ok(Some(fail(400, format!("bad stock: {e}"))?)),
+                };
+                return Ok(Some(self.add_stock(settings, caller, b)?));
+            }
+            (Method::Post, ["stock", "move"]) => {
+                // LBL-04 scan-to-move: several whole items to one location.
+                let b: MoveMany = match req.json().await {
+                    Ok(b) => b,
+                    Err(e) => return Ok(Some(fail(400, format!("bad move: {e}"))?)),
+                };
+                if b.item_ids.is_empty() || b.item_ids.len() > 200 {
+                    return Ok(Some(fail(400, "move 1–200 items at a time")?));
+                }
+                let ops = b
+                    .item_ids
+                    .iter()
+                    .map(|i| StockOp::Move { item_id: i.clone(), to_location_id: b.to_location_id.clone(), qty: None, new_item_id: None })
+                    .collect();
+                match self.post(settings, &caller.user_id, ops, None, None)? {
+                    Ok(p) => reply(&json!({ "items": p.items }), 200),
+                    Err(r) => Ok(r),
+                }
+            }
+            (Method::Get, ["stock", iid]) => {
+                let Some(it) = self.load_item(iid)? else { return Ok(Some(fail(404, "no such stock item")?)) };
+                let locs = self.locations()?;
+                let mut parts = BTreeMap::new();
+                let mut v = self.item_view(&it, &locs, &mut parts)?;
+                v["contents"] = json!(self.contents(iid, 0, &locs, &mut parts)?);
+                // Where it's installed, up to the top.
+                let mut chain = Vec::new();
+                let mut cur = it.installed_in.clone();
+                while let Some(pid) = cur {
+                    let Some(p) = self.load_item(&pid)? else { break };
+                    cur = p.installed_in.clone();
+                    chain.push(self.item_view(&p, &locs, &mut parts)?);
+                    if chain.len() > 16 {
+                        break;
+                    }
+                }
+                v["installed_chain"] = json!(chain);
+                let rows = self.hist("item_id = ?", vec![(*iid).into()], 200)?;
+                v["history"] = self.hist_view(rows, None, None)?;
+                reply(&v, 200)
+            }
+            (Method::Get, ["stock", iid, "history"]) => {
+                let rows = self.hist("item_id = ?", vec![(*iid).into()], 1_000)?;
+                reply(&self.hist_view(rows, query("op").as_deref(), query("user").as_deref())?, 200)
+            }
+            (Method::Patch, ["stock", iid]) => {
+                let b: ItemField = match req.json().await {
+                    Ok(b) => b,
+                    Err(e) => return Ok(Some(fail(400, format!("bad change: {e}"))?)),
+                };
+                let Some(mut it) = self.load_item(iid)? else { return Ok(Some(fail(404, "no such stock item")?)) };
+                let old = match it.apply_field(&b.field, b.value) {
+                    Ok(o) => o,
+                    Err(e) => return Ok(Some(fail(400, e.to_string())?)),
+                };
+                let new = serde_json::to_value(&it)?.get(&b.field).cloned().unwrap_or(Value::Null);
+                if old != new {
+                    self.save_item(&it)?;
+                    self.append(
+                        settings,
+                        &caller.user_id,
+                        now(),
+                        LedgerBody::StockItemEdited { item_id: it.id.clone(), field: b.field, old, new },
+                    )?;
+                    self.broadcast(&json!({ "type": "stock", "parts": [it.part_id], "items": [it.id] }).to_string());
+                }
+                reply(&json!({ "item": it }), 200)
+            }
+            (Method::Post, ["stock", iid, op]) => {
+                let b: OpBody = match req.json().await {
+                    Ok(b) => b,
+                    Err(e) => return Ok(Some(fail(400, format!("bad operation: {e}"))?)),
+                };
+                let Some(it) = self.load_item(iid)? else { return Ok(Some(fail(404, "no such stock item")?)) };
+                // Quantities in any unit the part accepts (UNIT-02).
+                let qty = match &b.qty {
+                    None => None,
+                    Some(q) => {
+                        let Some((p, _)) = self.load_part(&it.part_id)? else { return Ok(Some(fail(404, "no such part")?)) };
+                        let (form, factors) = p.effective_form();
+                        match to_canonical(form, factors, q.trim(), &b.unit) {
+                            Ok(q) => Some(q),
+                            Err(e) => return Ok(Some(fail(400, e.to_string())?)),
+                        }
+                    }
+                };
+                let reason = b.reason.clone().filter(|r| !r.trim().is_empty());
+                let need_qty = || qty.ok_or(());
+                let ops = match *op {
+                    "move" => {
+                        let Some(to) = b.to_location_id.clone() else { return Ok(Some(fail(400, "choose where to move it")?)) };
+                        let split = qty.filter(|q| *q != it.qty);
+                        vec![StockOp::Move {
+                            item_id: it.id.clone(),
+                            to_location_id: to,
+                            qty: split,
+                            new_item_id: if split.is_some() { Some(id()?) } else { None },
+                        }]
+                    }
+                    "adjust" => {
+                        let Ok(q) = need_qty() else { return Ok(Some(fail(400, "enter the counted quantity")?)) };
+                        vec![StockOp::Adjust { item_id: it.id.clone(), qty: q, reason: reason.clone().unwrap_or_default() }]
+                    }
+                    "split" => {
+                        let Ok(q) = need_qty() else { return Ok(Some(fail(400, "enter how much to split off")?)) };
+                        vec![StockOp::Split { item_id: it.id.clone(), new_item_id: id()?, qty: q }]
+                    }
+                    "status" => {
+                        let Some(s) = b.status else { return Ok(Some(fail(400, "choose a status")?)) };
+                        vec![StockOp::SetStatus { item_id: it.id.clone(), status: s, reason: reason.clone() }]
+                    }
+                    "use-up" => {
+                        let q = if it.tracking == Tracking::Serial {
+                            Qty::whole(1)
+                        } else {
+                            match need_qty() {
+                                Ok(q) => q,
+                                Err(()) => return Ok(Some(fail(400, "enter how much was used")?)),
+                            }
+                        };
+                        vec![StockOp::UseUp { item_id: it.id.clone(), qty: q, reason: reason.clone(), used_for: None }]
+                    }
+                    "install" => {
+                        let Some(parent) = b.parent_id.clone() else { return Ok(Some(fail(400, "choose what to install it in")?)) };
+                        vec![StockOp::Install { item_id: it.id.clone(), parent_id: parent }]
+                    }
+                    "uninstall" => {
+                        let Some(to) = b.to_location_id.clone() else { return Ok(Some(fail(400, "choose where it goes")?)) };
+                        vec![StockOp::Uninstall { item_id: it.id.clone(), to_location_id: to }]
+                    }
+                    _ => return Ok(Some(fail(404, "not found")?)),
+                };
+                match self.post(settings, &caller.user_id, ops, None, reason)? {
+                    Ok(p) => reply(&json!({ "items": p.items, "seq": p.seq }), 200),
+                    Err(r) => Ok(r),
+                }
+            }
+
+            // ---- Per part: stock, history, low stock, build check -----------------------------
+            (Method::Get, ["parts", pid, "stock"]) => {
+                let Some((p, _)) = self.load_part(pid)? else { return Ok(Some(fail(404, "no such part")?)) };
+                let items = self.items_where(
+                    "part_id = ? AND status IN ('ok', 'damaged', 'installed') ORDER BY location_id, serial, lot",
+                    vec![(*pid).into()],
+                    ITEM_LIMIT,
+                )?;
+                let locs = self.locations()?;
+                let mut parts = BTreeMap::new();
+                let views: Vec<Value> = items.iter().map(|i| self.item_view(i, &locs, &mut parts)).collect::<Result<_>>()?;
+                let available = self.available(pid, None)?;
+                let value = items.iter().filter(|i| StockState::is_available(i)).try_fold(Qty::ZERO, |a, i| match i.unit_price {
+                    Some(u) => u.checked_mul(i.qty).and_then(|v| a.checked_add(v)),
+                    None => Some(a),
+                });
+                let projection = match p.min_qty {
+                    Some(m) => Some(self.projection(pid, m, available)?),
+                    None => None,
+                };
+                let next_serial = match p.tracking {
+                    Tracking::Serial => Some(self.next_number(pid, Series::Serial)?),
+                    Tracking::Lot => Some(self.next_number(pid, Series::Lot)?),
+                    Tracking::None => None,
+                };
+                reply(
+                    &json!({ "available": available, "value": value, "min_qty": p.min_qty, "projection": projection, "items": views, "next": next_serial }),
+                    200,
+                )
+            }
+            (Method::Get, ["parts", pid, "stock-history"]) => {
+                let rows = self.hist("part_id = ?", vec![(*pid).into()], 1_000)?;
+                reply(&self.hist_view(rows, query("op").as_deref(), query("user").as_deref())?, 200)
+            }
+            (Method::Get, ["low-stock"]) => {
+                #[derive(Deserialize)]
+                struct M {
+                    part_id: String,
+                    min: i64,
+                }
+                let mins: Vec<M> = self.sql().exec("SELECT part_id, min FROM minimums LIMIT 10000", None)?.to_array()?;
+                let mut low = Vec::new();
+                let mut watch = Vec::new();
+                for m in mins {
+                    let min = Qty::from_micro(m.min as i128);
+                    let avail = self.available(&m.part_id, None)?;
+                    let Some((p, u)) = self.load_part(&m.part_id)? else { continue };
+                    if p.obsolete {
+                        continue;
+                    }
+                    let row = json!({ "part": summary(&p, u), "available": avail, "min_qty": min, "projection": self.projection(&m.part_id, min, avail)? });
+                    if avail <= min {
+                        low.push(row);
+                    } else {
+                        watch.push(row);
+                    }
+                }
+                reply(&json!({ "low": low, "watch": watch }), 200)
+            }
+            (Method::Get, ["parts", pid, "revisions", rid, "build-check"]) => {
+                let Some((p, _)) = self.load_part(pid)? else { return Ok(Some(fail(404, "no such part")?)) };
+                if p.revision(rid).is_none() {
+                    return Ok(Some(fail(404, "no such revision")?));
+                }
+                let n = query("qty").and_then(|q| Qty::parse(&q)).filter(|q| q.is_positive()).unwrap_or(Qty::whole(1));
+                let (cat, parts) = self.catalog_for(vec![p.clone()], &[])?;
+                let avail = |part: &str, rev: Option<&str>| self.available(part, rev).unwrap_or_default();
+                let check = build_check(&cat, &(p.id.clone(), Some(rid.to_string())), n, &avail);
+                let lines: Vec<Value> = check
+                    .lines
+                    .iter()
+                    .map(|l| {
+                        let c = parts.get(&l.part_id);
+                        let rev = c.and_then(|c| l.revision_id.as_deref().and_then(|r| c.revision(r)));
+                        json!({
+                            "need": l,
+                            "name": c.map(|c| c.name.clone()),
+                            "ipn": rev.map_or_else(|| c.map(|c| c.current_ipn().to_string()).unwrap_or_default(), |r| r.ipn.clone()),
+                            "unit": c.map(|c| c.effective_form().0.canonical_unit()),
+                        })
+                    })
+                    .collect();
+                reply(&json!({ "qty": n, "max_buildable": check.max_buildable.to_string(), "lines": lines }), 200)
+            }
+            _ => return Ok(None),
+        };
+        r.map(Some)
+    }
+
+    /// STK-09: the next serial or lot number for a part (across all its revisions).
+    fn next_number(&self, part_id: &str, series: Series) -> Result<String> {
+        #[derive(Deserialize)]
+        struct N {
+            n: Option<String>,
+        }
+        let col = match series {
+            Series::Serial => "serial",
+            Series::Lot => "lot",
+            Series::Batch => "lot",
+        };
+        let rows: Vec<N> = self
+            .sql()
+            .exec(&format!("SELECT DISTINCT {col} AS n FROM items WHERE part_id = ? AND {col} IS NOT NULL"), vec![part_id.into()])?
+            .to_array()?;
+        Ok(series.next(rows.iter().filter_map(|r| r.n.as_deref())))
+    }
+
+    /// STK-08: add stock. Serial parts get one item per unit, lot parts one item with a new lot,
+    /// untracked parts merge into what's already at the location.
+    fn add_stock(&self, settings: &Settings, caller: &Caller, b: AddBody) -> Result<Response> {
+        let Some((p, _)) = self.load_part(&b.part_id)? else { return fail(404, "no such part") };
+        if p.void.is_some() {
+            return part_fail(PartError::Void);
+        }
+        if p.is_mix {
+            return fail(400, "a mix is made inside its parent and never stocked");
+        }
+        let revision_id = match p.kind {
+            Kind::Catalogue => None,
+            Kind::Designed => {
+                let r = match &b.revision_id {
+                    Some(r) => p.revision(r),
+                    None => p.latest_locked(),
+                };
+                match r {
+                    Some(r) if r.locked => Some(r.id.clone()),
+                    Some(r) => return fail(409, format!("Rev {} is a draft. Only locked revisions can be stocked.", r.letter)),
+                    None => return fail(409, "lock a revision first: only locked revisions can be stocked"),
+                }
+            }
+        };
+        let (form, factors) = p.effective_form();
+        let listing = match &b.listing_id {
+            Some(l) => match p.suppliers.iter().find(|s| &s.id == l) {
+                Some(s) => Some(s),
+                None => return fail(400, "no such supplier listing"),
+            },
+            None => None,
+        };
+        let qty = match (&b.qty, listing, &b.packs) {
+            (Some(q), None, _) => to_canonical(form, factors, q.trim(), &b.unit),
+            (None, Some(l), Some(n)) => {
+                let per = to_canonical(form, factors, &l.pack_amount.to_string(), &l.pack_unit);
+                match (per, Qty::parse(n.trim())) {
+                    (Ok(per), Some(n)) => Ok(per.checked_mul(n).unwrap_or_default()),
+                    (Err(e), _) => Err(e),
+                    (_, None) => return fail(400, "enter how many packs"),
+                }
+            }
+            _ => return fail(400, "enter a quantity, or a number of packs of one supplier listing"),
+        };
+        let qty = match qty {
+            Ok(q) if q.is_positive() => q,
+            Ok(_) => return fail(400, StockError::NotPositive.to_string()),
+            Err(e) => return fail(400, e.to_string()),
+        };
+        let unit_price = match b.total_paid.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
+            None => None,
+            Some(t) => match Qty::parse(t).filter(|t| !t.is_negative()) {
+                Some(total) => div(total, qty),
+                None => return fail(400, "the total paid must be a number of dollars"),
+            },
+        };
+        let expiry = b.expiry.filter(|e| !e.trim().is_empty());
+        if expiry.as_deref().is_some_and(|e| !procedures_core::inv::stock::is_iso_date(e)) {
+            return fail(400, "expiry dates are YYYY-MM-DD");
+        }
+        if let Err(e) = procedures_core::inv::part::check_photos(&b.photos) {
+            return part_fail(e);
+        }
+        let t = now();
+        let supplier =
+            b.supplier.or(listing.map(|l| l.supplier.clone())).filter(|s| !s.trim().is_empty()).map(|s| s.chars().take(200).collect());
+        let base = StockItem {
+            id: String::new(),
+            part_id: p.id.clone(),
+            revision_id,
+            tracking: p.tracking,
+            qty,
+            location_id: Some(b.location_id.clone()),
+            status: Status::Ok,
+            serial: None,
+            lot: None,
+            installed_in: None,
+            unit_price,
+            expiry,
+            supplier_lot: b.supplier_lot.filter(|s| !s.trim().is_empty()).map(|s| s.chars().take(200).collect()),
+            made_by_run: None,
+            batch_id: None,
+            mass: None,
+            supplier,
+            notes: b.notes.chars().take(10_000).collect(),
+            photos: b.photos,
+            created_ms: t,
+        };
+        let mut ops = Vec::new();
+        match p.tracking {
+            Tracking::Serial => {
+                if !qty.is_whole() || qty.micro() / 1_000_000 > MAX_SERIALS_PER_ADD {
+                    return fail(
+                        400,
+                        format!("serial parts are added as a whole number of units, at most {MAX_SERIALS_PER_ADD} at a time"),
+                    );
+                }
+                let first = Series::Serial.parse(&self.next_number(&p.id, Series::Serial)?).unwrap_or(1);
+                for k in 0..(qty.micro() / 1_000_000) as u32 {
+                    let mut it = base.clone();
+                    it.id = id()?;
+                    it.qty = Qty::whole(1);
+                    it.serial = Some(Series::Serial.format(first + k));
+                    ops.push(StockOp::Add { item: Box::new(it) });
+                }
+            }
+            Tracking::Lot => {
+                let mut it = base.clone();
+                it.id = id()?;
+                it.lot = Some(self.next_number(&p.id, Series::Lot)?);
+                ops.push(StockOp::Add { item: Box::new(it) });
+            }
+            Tracking::None => {
+                let existing = self
+                    .items_where(
+                        "part_id = ? AND coalesce(revision_id, '') = ? AND location_id = ? AND status = 'ok' AND installed_in IS NULL ORDER BY created_ms",
+                        vec![p.id.as_str().into(), base.revision_id.clone().unwrap_or_default().into(), b.location_id.as_str().into()],
+                        1,
+                    )?
+                    .into_iter()
+                    .next();
+                match existing {
+                    Some(e) => {
+                        // A quantity-weighted price when both sides have one.
+                        let price = match (e.unit_price, unit_price) {
+                            (Some(a), Some(n)) => a
+                                .checked_mul(e.qty)
+                                .and_then(|x| n.checked_mul(qty).and_then(|y| x.checked_add(y)))
+                                .and_then(|tot| e.qty.checked_add(qty).and_then(|all| div(tot, all))),
+                            (None, n) => n,
+                            (a, None) => a,
+                        };
+                        ops.push(StockOp::AddTo { item_id: e.id, qty, unit_price: price });
+                    }
+                    None => {
+                        let mut it = base.clone();
+                        it.id = id()?;
+                        ops.push(StockOp::Add { item: Box::new(it) });
+                    }
+                }
+            }
+        }
+        match self.post(settings, &caller.user_id, ops, None, None)? {
+            Ok(posted) => reply(&json!({ "items": posted.items, "seq": posted.seq }), 201),
+            Err(r) => Ok(r),
+        }
+    }
+}

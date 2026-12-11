@@ -21,6 +21,10 @@
   import Part from './routes/Part.svelte';
   import Parts from './routes/Parts.svelte';
   import Categories from './routes/Categories.svelte';
+  import Locations from './routes/Locations.svelte';
+  import LowStock from './routes/LowStock.svelte';
+  import Stock from './routes/Stock.svelte';
+  import StockItem from './routes/StockItem.svelte';
   import Procedure from './routes/Procedure.svelte';
   import Revision from './routes/Revision.svelte';
   import Run from './routes/Run.svelte';
@@ -74,6 +78,10 @@
     ['/w/:id/parts', Parts],
     ['/w/:id/parts/:partId', Part],
     ['/w/:id/categories', Categories],
+    ['/w/:id/stock', Stock],
+    ['/w/:id/stock/:itemId', StockItem],
+    ['/w/:id/locations', Locations],
+    ['/w/:id/low-stock', LowStock],
     ['/join/:token', Join],
     ['/search', Search],
     ['/f/:id', Folder],

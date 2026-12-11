@@ -275,6 +275,203 @@ export interface KicadPreview {
   to_create: number;
 }
 
+// ---- Stock (§24) ------------------------------------------------------------------------------
+
+export type Status = 'ok' | 'damaged' | 'scrapped' | 'consumed' | 'installed';
+
+export interface Location {
+  id: string;
+  parent_id: string | null;
+  name: string;
+  inactive: boolean;
+  notes: string;
+}
+
+export interface StockItem {
+  id: string;
+  part_id: string;
+  revision_id: string | null;
+  tracking: Tracking;
+  qty: string;
+  location_id: string | null;
+  status: Status;
+  serial: string | null;
+  lot: string | null;
+  installed_in: string | null;
+  unit_price: string | null;
+  expiry: string | null;
+  supplier_lot: string | null;
+  made_by_run: string | null;
+  batch_id: string | null;
+  mass: string | null;
+  supplier: string | null;
+  notes: string;
+  photos: string[];
+  created_ms: number;
+}
+
+/** An item with what lists show next to it. */
+export interface ItemView {
+  item: StockItem;
+  part: PartSummary | null;
+  ipn: string;
+  letter: string | null;
+  unit: string | null;
+  location: string[] | null;
+  available: boolean;
+  contents?: ItemView[];
+}
+
+export interface HistView {
+  row: {
+    seq: number;
+    item_id: string;
+    part_id: string;
+    loc_before: string | null;
+    loc_after: string | null;
+    ops: string;
+    before_q: string | null;
+    after_q: string | null;
+    status: Status;
+    actor: string;
+    ms: number;
+    run_id: string | null;
+    note: string | null;
+  };
+  part: string;
+  serial: string | null;
+  from: string | null;
+  to: string | null;
+}
+
+export interface ItemDetail extends ItemView {
+  contents: ItemView[];
+  installed_chain: ItemView[];
+  history: HistView[];
+}
+
+export type Projection = { kind: 'not_enough_history' | 'not_decreasing' | 'below' } | { kind: 'days'; days: number; date_ms: number };
+
+export interface PartStock {
+  available: string;
+  value: string | null;
+  min_qty: string | null;
+  projection: Projection | null;
+  items: ItemView[];
+  next: string | null;
+}
+
+export interface LowStockRow {
+  part: PartSummary;
+  available: string;
+  min_qty: string;
+  projection: Projection;
+}
+
+export interface BuildCheckView {
+  qty: string;
+  max_buildable: string;
+  lines: { need: { part_id: string; revision_id: string | null; per_unit: string; need: string; have: string; short: string }; name: string | null; ipn: string; unit: string | null }[];
+}
+
+export interface AddStock {
+  part_id: string;
+  revision_id?: string | null;
+  qty?: string;
+  unit?: string;
+  listing_id?: string;
+  packs?: string;
+  total_paid?: string;
+  supplier?: string;
+  supplier_lot?: string;
+  expiry?: string;
+  location_id: string;
+  notes?: string;
+  photos?: string[];
+}
+
+export type StockOpName = 'move' | 'adjust' | 'split' | 'status' | 'use-up' | 'install' | 'uninstall';
+
+export interface StockOpBody {
+  qty?: string;
+  unit?: string;
+  to_location_id?: string;
+  parent_id?: string;
+  status?: Status;
+  reason?: string;
+}
+
+/** STK-04: the two "used" states worded so they can't be confused. */
+export const STATUS_LABEL: Record<Status, string> = {
+  ok: 'OK',
+  damaged: 'Damaged',
+  scrapped: 'Scrapped',
+  consumed: 'Used up',
+  installed: 'Installed (removable)',
+};
+
+export const OP_LABEL: Record<string, string> = {
+  add: 'Added',
+  add_to: 'Added',
+  move: 'Moved',
+  transfer: 'Transferred',
+  adjust: 'Count corrected',
+  split: 'Split',
+  set_status: 'Status changed',
+  use_up: 'Used up',
+  install: 'Installed',
+  uninstall: 'Removed',
+};
+
+/** Location tree helpers. */
+export function locationChildren(all: Location[], parent: string | null): Location[] {
+  return all.filter((l) => l.parent_id === parent).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export function locationPath(all: Location[], id: string): string[] {
+  const by = new Map(all.map((l) => [l.id, l]));
+  const out: string[] = [];
+  let cur = by.get(id);
+  while (cur && out.length < 20) {
+    out.unshift(cur.name);
+    cur = cur.parent_id ? by.get(cur.parent_id) : undefined;
+  }
+  return out;
+}
+
+/** Every location as "Storage › Shop › Shelf A", tree order, for pickers. */
+export function locationOptions(all: Location[], includeInactive = false): { id: string; label: string; depth: number }[] {
+  const out: { id: string; label: string; depth: number }[] = [];
+  const walk = (parent: string | null, depth: number) => {
+    for (const l of locationChildren(all, parent)) {
+      if (l.inactive && !includeInactive) continue;
+      out.push({ id: l.id, label: locationPath(all, l.id).join(' › '), depth });
+      if (depth < 17) walk(l.id, depth + 1);
+    }
+  };
+  walk(null, 0);
+  return out;
+}
+
+export function itemName(v: ItemView): string {
+  const id = v.item.serial ?? v.item.lot;
+  return `${v.part?.name ?? 'Part'}${id ? ` ${id}` : ''}`;
+}
+
+export function projectionText(p: Projection | null): string {
+  if (!p) return '';
+  switch (p.kind) {
+    case 'not_enough_history':
+      return 'Not enough history to project (fewer than 3 uses in 90 days)';
+    case 'not_decreasing':
+      return 'Not being used up';
+    case 'below':
+      return 'At or below the minimum';
+    case 'days':
+      return `Reaches the minimum around ${new Date(p.date_ms).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })} (${Math.max(0, Math.round(p.days))} days)`;
+  }
+}
+
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   if (init.body !== undefined) headers.set('Content-Type', 'application/json');
@@ -329,6 +526,29 @@ export function inventory(ws: string) {
     kicadApply: (id: string, rev: string, csv: string, category_id: string | null) =>
       call<{ part: Part; summary: PartSummary; created: number }>(`${part(id)}/revisions/${enc(rev)}/bom/kicad`, post({ csv, apply: true, ...(category_id ? { category_id } : {}) })),
     whereUsed: (id: string) => call<{ part: PartSummary; revisions: string[] }[]>(`${part(id)}/where-used`),
+    locations: () => call<{ root: string; locations: { location: Location; items: number }[] }>(`${base}/locations`),
+    addLocation: (name: string, parent_id: string | null) => call<{ location: Location }>(`${base}/locations`, post({ name, parent_id })),
+    updateLocation: (id: string, change: Partial<Pick<Location, 'name' | 'parent_id' | 'inactive' | 'notes'>>) =>
+      call<{ location: Location }>(`${base}/locations/${enc(id)}`, { method: 'PATCH', body: JSON.stringify(change) }),
+    location: (id: string, deep = false) =>
+      call<{ location: Location; path: string[]; children: Location[]; items: ItemView[] }>(`${base}/locations/${enc(id)}${deep ? '?deep=1' : ''}`),
+    locationHistory: (id: string, op?: string) => call<HistView[]>(`${base}/locations/${enc(id)}/history${op ? `?op=${enc(op)}` : ''}`),
+    stock: (q: { part?: string; location?: string; status?: string; q?: string } = {}) => {
+      const p = new URLSearchParams(Object.entries(q).filter(([, v]) => v) as [string, string][]);
+      const s = p.toString();
+      return call<ItemView[]>(`${base}/stock${s ? `?${s}` : ''}`);
+    },
+    addStock: (b: AddStock) => call<{ items: StockItem[] }>(`${base}/stock`, post(b)),
+    item: (id: string) => call<ItemDetail>(`${base}/stock/${enc(id)}`),
+    itemHistory: (id: string, op?: string) => call<HistView[]>(`${base}/stock/${enc(id)}/history${op ? `?op=${enc(op)}` : ''}`),
+    setItemField: (id: string, field: string, value: unknown) =>
+      call<{ item: StockItem }>(`${base}/stock/${enc(id)}`, { method: 'PATCH', body: JSON.stringify({ field, value }) }),
+    stockOp: (id: string, op: StockOpName, body: StockOpBody) => call<{ items: StockItem[] }>(`${base}/stock/${enc(id)}/${op}`, post(body)),
+    moveMany: (item_ids: string[], to_location_id: string) => call<{ items: StockItem[] }>(`${base}/stock/move`, post({ item_ids, to_location_id })),
+    partStock: (id: string) => call<PartStock>(`${part(id)}/stock`),
+    partStockHistory: (id: string, op?: string) => call<HistView[]>(`${part(id)}/stock-history${op ? `?op=${enc(op)}` : ''}`),
+    lowStock: () => call<{ low: LowStockRow[]; watch: LowStockRow[] }>(`${base}/low-stock`),
+    buildCheck: (id: string, rev: string, qty: string) => call<BuildCheckView>(`${part(id)}/revisions/${enc(rev)}/build-check?qty=${enc(qty)}`),
     verify: () => call<{ ok: boolean; entries?: number; broken_at?: number }>(`${base}/ledger/verify`),
   };
 }

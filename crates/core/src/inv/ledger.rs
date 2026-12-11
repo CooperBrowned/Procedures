@@ -35,6 +35,9 @@ pub enum LedgerBody {
     SettingsChanged { what: String, old: Value, new: Value },
     #[serde(rename = "location.changed")]
     LocationChanged { location_id: String, old: Value, new: Value },
+    /// A stock item's descriptive field (notes, expiry, mass…), not its quantity (STK-02).
+    #[serde(rename = "stock.item_edited")]
+    StockItemEdited { item_id: String, field: String, old: Value, new: Value },
 }
 
 impl LedgerBody {
@@ -51,6 +54,7 @@ impl LedgerBody {
             LedgerBody::PartRefiled { .. } => "part.refiled",
             LedgerBody::SettingsChanged { .. } => "settings.changed",
             LedgerBody::LocationChanged { .. } => "location.changed",
+            LedgerBody::StockItemEdited { .. } => "stock.item_edited",
         }
     }
 

@@ -6,6 +6,7 @@
   import PageHeader from '../lib/components/PageHeader.svelte';
   import { FORMS, inventory, leavesUnder, paramTemplates, pathOf, type ParamTemplate, type PartSummary, type TreeResponse } from '../lib/inventory/api';
   import { InventoryLive } from '../lib/inventory/live.svelte';
+  import InvNav from '../lib/inventory/InvNav.svelte';
   import NewPartDialog from '../lib/inventory/NewPartDialog.svelte';
   import { navigate, router } from '../lib/router.svelte';
   import { flag, setFlag, setParam } from '../lib/urlstate';
@@ -108,6 +109,7 @@
         <Menu items={[{ label: 'Categories & part numbers', onselect: () => router.go(`/w/${id}/categories`) }]} />
       {/snippet}
     </PageHeader>
+    <InvNav workspaceId={id} current="parts" />
 
     <div class="row wrap">
       <input class="grow" type="search" aria-label="Search parts" placeholder="Name, part number, MPN…" value={q} oninput={(e) => setParam('q', (e.currentTarget as HTMLInputElement).value || null)} />
