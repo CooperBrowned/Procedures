@@ -72,6 +72,8 @@ test('part_06 parameter templates, filters and photos', async ({ browser }) => {
   await page.getByLabel('Add photos of 100 Ω 0402').setInputFiles({ name: 'r.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(jpeg) });
   const thumb = page.getByRole('button', { name: 'View photo 1 of 100 Ω 0402' });
   await expect(thumb).toBeVisible();
+  // Lazy-loaded: WebKit fetches it only once it is near the screen.
+  await thumb.scrollIntoViewIfNeeded();
   await expect.poll(() => thumb.locator('img').evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(64);
   await axe(page);
 

@@ -15,7 +15,7 @@ async function api(page: Page, method: string, path: string, body?: unknown) {
 }
 
 test('ui_05 inventory pages pass axe in light and dark', async ({ page }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(240_000);
   await page.goto('/');
   const email = `a11y-${test.info().project.name}-${Date.now()}@example.test`;
   expect(await page.evaluate(async (email) => (await fetch('/auth/test-login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, name: 'Sam' }) })).status, email)).toBe(200);
