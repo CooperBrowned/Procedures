@@ -2057,8 +2057,14 @@ details.card > summary {
   padding-left: 1.4em;
 }
 
+/* Up to the text's width, and no taller than 3/4 of the screen so a tall photo still fits with
+   the step around it. svh is the screen without the phone's browser bars, so the cap doesn't
+   change as they slide away; vh is the fallback. Tapping opens the full image. */
 .markdown img {
   max-width: 100%;
+  max-height: 75vh;
+  max-height: 75svh;
+  width: auto;
   height: auto;
   border-radius: 10px;
   cursor: zoom-in;
