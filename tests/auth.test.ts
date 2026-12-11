@@ -66,6 +66,21 @@ describe('sessions and profile', () => {
     expect(res.headers.get('x-content-type-options')).toBe('nosniff');
   });
 
+  // A missing built file must not come back as the app's page with 200: a service worker would
+  // cache that as the app's code and the app would stay blank.
+  it('a missing built file is a 404, an existing one is served with its type', async () => {
+    const missing = await fetch(`${BASE}/assets/index-missing.js`);
+    expect(missing.status).toBe(404);
+    const page = await (await fetch(`${BASE}/`)).text();
+    const js = page.match(/\/assets\/index-[\w-]+\.js/)?.[0];
+    expect(js).toBeTruthy();
+    const found = await fetch(`${BASE}${js}`);
+    expect(found.status).toBe(200);
+    expect(found.headers.get('content-type')).toContain('javascript');
+    expect(found.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(found.headers.get('cache-control')).toContain('must-revalidate');
+  });
+
   it('sign-in start hops to APP_ORIGIN host first', async () => {
     const res = await fetch('http://127.0.0.1:8799/auth/google/start?return=/settings', { redirect: 'manual' });
     expect(res.status).toBe(302);

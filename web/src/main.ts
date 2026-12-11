@@ -7,4 +7,11 @@ import { applyTheme, loadThemePreference } from './lib/theme';
 applyTheme(loadThemePreference());
 appUpdate.start();
 
-export default mount(App, { target: document.getElementById('app')! });
+const app = mount(App, { target: document.getElementById('app')! });
+// The app started, so public/recover.js may act again if a later load fails.
+try {
+  sessionStorage.removeItem('procedures-recovered');
+} catch {
+  // Storage blocked: nothing to clear.
+}
+export default app;

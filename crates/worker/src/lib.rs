@@ -165,6 +165,31 @@ async fn route(req: Request, env: &Env) -> std::result::Result<Response, ApiErro
         (Method::Get, ["api", "images", sha, "metadata"]) => images::metadata(&req, env, sha).await,
         (Method::Post, ["api", "images", sha, "refs"]) => images::add_ref(req, env, sha).await,
 
+        (Method::Get | Method::Head, ["assets", ..]) => built_file(req, env).await,
+
         _ => Err(ApiError::not_found()),
     }
+}
+
+/// The app's built files (`/assets/*`, hashed names). The static-asset handler answers a name it
+/// doesn't have with the app's HTML page and 200 (single-page fallback). A service worker
+/// installing while names change (a deploy) would cache that HTML as the app's code and leave the
+/// app blank, so a missing built file is a plain 404 here.
+async fn built_file(req: Request, env: &Env) -> std::result::Result<Response, ApiError> {
+    let mut resp = env.assets("ASSETS")?.fetch_request(req).await?;
+    let html = resp.headers().get("Content-Type")?.is_some_and(|t| t.starts_with("text/html"));
+    if html {
+        return Err(ApiError::not_found());
+    }
+    // The handler's headers are read-only; copy them so the security headers can be added.
+    let headers = worker::Headers::new();
+    for (k, v) in resp.headers().entries() {
+        headers.set(&k, &v)?;
+    }
+    let status = resp.status_code();
+    let out = match resp.body() {
+        worker::ResponseBody::Stream(_) => Response::from_stream(resp.stream()?)?,
+        _ => Response::empty()?,
+    };
+    Ok(out.with_status(status).with_headers(headers))
 }
