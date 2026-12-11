@@ -12,6 +12,7 @@ mod exchange;
 mod http;
 mod images;
 mod inventory;
+mod labels;
 mod library;
 mod quota;
 mod revisions;
@@ -101,6 +102,9 @@ async fn route(req: Request, env: &Env) -> std::result::Result<Response, ApiErro
         (Method::Get, ["api", "library"]) => library::my_root(&req, env).await,
         (Method::Get, ["api", "shared"]) => library::shared_with_me(&req, env).await,
         (Method::Get, ["api", "search"]) => library::search(&req, env).await,
+        (Method::Get, ["api", "search", "inventory"]) => labels::search(&req, env).await,
+        (Method::Post, ["api", "workspaces", id, "qr"]) => labels::codes(req, env, id).await,
+        (Method::Get, ["api", "q", code]) => labels::resolve(&req, env, code).await,
         (Method::Get, ["api", "offline", "manifest"]) => library::offline_manifest(&req, env).await,
         (Method::Post, ["api", "folders"]) => library::create_folder(req, env).await,
         (Method::Get, ["api", "folders", id]) => library::folder(&req, env, id).await,

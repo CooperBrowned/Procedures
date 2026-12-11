@@ -519,6 +519,21 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 const enc = encodeURIComponent;
+
+/** LBL-01: where a scanned label points (members of its workspace only). */
+export const resolveCode = (code: string) => call<{ workspace_id: string; kind: 'part' | 'item' | 'location'; id: string }>(`/api/q/${enc(code)}`);
+
+/** LBL-05: parts and stock matching `q` in each of my workspaces. */
+export const searchInventory = (q: string) =>
+  call<{ workspace: { id: string; name: string }; parts: PartSummary[]; items: ItemView[] }[]>(`/api/search/inventory?q=${enc(q)}`);
+
+/** The page a label's record lives on. */
+export function recordPath(r: { workspace_id: string; kind: 'part' | 'item' | 'location'; id: string }): string {
+  const ws = `/w/${enc(r.workspace_id)}`;
+  if (r.kind === 'part') return `${ws}/parts/${enc(r.id)}`;
+  if (r.kind === 'item') return `${ws}/stock/${enc(r.id)}`;
+  return `${ws}/locations?at=${enc(r.id)}`;
+}
 const post = (body: unknown = {}): RequestInit => ({ method: 'POST', body: JSON.stringify(body) });
 
 export function inventory(ws: string) {
@@ -566,6 +581,9 @@ export function inventory(ws: string) {
     deriveMake: (spec: MakeSpec, verification_inputs: string[] = []) => call<MakeDerived>(`${base}/make/derive`, post({ spec, verification_inputs })),
     /** MAKE-03 prompt: locked procedures that make or use this part. */
     procedures: (id: string) => call<ProcRef[]>(`${part(id)}/procedures`),
+    /** LBL-01: the QR short code for each record, made on first use. */
+    qrCodes: (records: { kind: 'part' | 'item' | 'location'; id: string }[]) =>
+      call<{ kind: string; id: string; code: string }[]>(`/api/workspaces/${enc(ws)}/qr`, post({ records })),
     whereUsed: (id: string) => call<{ part: PartSummary; revisions: string[] }[]>(`${part(id)}/where-used`),
     locations: () => call<{ root: string; locations: { location: Location; items: number }[] }>(`${base}/locations`),
     addLocation: (name: string, parent_id: string | null) => call<{ location: Location }>(`${base}/locations`, post({ name, parent_id })),

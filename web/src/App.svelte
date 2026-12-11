@@ -29,6 +29,7 @@
   import Revision from './routes/Revision.svelte';
   import Run from './routes/Run.svelte';
   import Search from './routes/Search.svelte';
+  import QCode from './routes/QCode.svelte';
   import Settings from './routes/Settings.svelte';
   import Shared from './routes/Shared.svelte';
   import Privacy from './routes/Privacy.svelte';
@@ -84,6 +85,7 @@
     ['/w/:id/low-stock', LowStock],
     ['/join/:token', Join],
     ['/search', Search],
+    ['/q/:code', QCode],
     ['/f/:id', Folder],
     ['/p/:id', Procedure],
     ['/p/:id/rev/:letter', Revision],

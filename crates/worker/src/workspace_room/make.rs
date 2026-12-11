@@ -754,6 +754,30 @@ impl WorkspaceRoom {
                     Ok(b) => self.register(b),
                     Err(e) => fail(400, format!("bad registration: {e}")),
                 },
+                "exists" => {
+                    // LBL-01: a QR code is only issued for a record that exists here.
+                    #[derive(Deserialize)]
+                    struct Ask {
+                        records: Vec<(String, String)>,
+                    }
+                    match req.json::<Ask>().await {
+                        Ok(b) => {
+                            let locs = self.location_ids()?;
+                            let mut ok = Vec::new();
+                            for (kind, id) in b.records.iter().take(300) {
+                                let found = match kind.as_str() {
+                                    "part" => self.load_part(id)?.is_some(),
+                                    "item" => self.load_item(id)?.is_some(),
+                                    "location" => locs.contains(id),
+                                    _ => false,
+                                };
+                                ok.push(found);
+                            }
+                            reply(&json!({ "exists": ok }), 200)
+                        }
+                        Err(e) => fail(400, format!("bad records: {e}")),
+                    }
+                }
                 _ => fail(404, "not found"),
             },
             (_, ["internal", ..]) => fail(404, "not found"),

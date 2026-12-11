@@ -4,6 +4,7 @@
   import Dialog from '../lib/components/Dialog.svelte';
   import LoadState from '../lib/components/LoadState.svelte';
   import PageHeader from '../lib/components/PageHeader.svelte';
+  import LabelDialog from '../lib/labels/LabelDialog.svelte';
   import { inventory, locationChildren, locationOptions, STATUS_LABEL, type HistView, type ItemView, type Location } from '../lib/inventory/api';
   import InvNav from '../lib/inventory/InvNav.svelte';
   import { InventoryLive } from '../lib/inventory/live.svelte';
@@ -95,6 +96,7 @@
   async function showHistory() {
     history = await api.locationHistory(selected).catch(() => []);
   }
+  let labelOpen = $state(false);
 </script>
 
 {#snippet branch(parent: string | null, depth: number)}
@@ -130,6 +132,7 @@
         <div class="stack">
           <div class="row wrap">
             <h2 class="grow">{view.path.join(' › ')}{#if view.location.inactive}<span class="tag tag-muted">Retired</span>{/if}</h2>
+            <button class="button small" onclick={() => (labelOpen = true)}>Label</button>
             {#if canEdit && !view.location.inactive}
               <button class="button small primary" onclick={() => ((name = ''), (formError = ''), (adding = true))}>Add location inside</button>
               <button class="button small" onclick={() => ((name = view!.location.name), (formError = ''), (renaming = true))}>Rename</button>
@@ -203,4 +206,13 @@
       <div class="row dialog-actions"><button type="button" class="button" onclick={() => (moving = false)}>Cancel</button><button class="button primary" disabled={!target}>Move</button></div>
     </form>
   </Dialog>
+{/if}
+
+{#if view}
+  <LabelDialog
+    bind:open={labelOpen}
+    workspaceId={id}
+    title={`Label: ${view.location.name}`}
+    records={[{ kind: 'location', id: view.location.id, ipn: '', revision: null, name: view.location.name, extra: view.path.length > 1 ? view.path.slice(0, -1).join(' › ') : null }]}
+  />
 {/if}

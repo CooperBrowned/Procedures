@@ -37,7 +37,9 @@
     "dompurify": "3.4.17",
     "fflate": "^0.8.3",
     "idb": "8.0.4",
+    "jsqr": "1.4.0",
     "markdown-it": "15.0.3",
+    "qrcode-generator": "2.0.4",
     "yjs": "13.6.33"
   }
 }

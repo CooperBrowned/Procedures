@@ -3,6 +3,7 @@
   import { isNoAccess, workspaces, type WorkspaceDetail } from '../lib/api';
   import LoadState from '../lib/components/LoadState.svelte';
   import PageHeader from '../lib/components/PageHeader.svelte';
+  import ScanMove from '../lib/scan/ScanMove.svelte';
   import { inventory, locationOptions, STATUS_LABEL, type ItemView, type Location } from '../lib/inventory/api';
   import InvNav from '../lib/inventory/InvNav.svelte';
   import { InventoryLive } from '../lib/inventory/live.svelte';
@@ -57,6 +58,8 @@
   const off = live.on({ stock: () => load(), locations: () => loadMeta() });
   onDestroy(off);
   const options = $derived(locationOptions(locations, true));
+  let scanMove = $state(false);
+  const canEdit = $derived(!!ws && !ws.archived && (ws.role === 'editor' || ws.role === 'admin'));
 </script>
 
 {#if noAccess}
@@ -72,8 +75,12 @@
       {#snippet meta()}
         {#if live.status !== 'online'}<span class="tag tag-warn">{live.status === 'connecting' ? 'Connecting…' : 'Offline: inventory needs a connection'}</span>{/if}
       {/snippet}
+      {#snippet actions()}
+        {#if canEdit}<button class="button" onclick={() => (scanMove = true)}>Scan to move</button>{/if}
+      {/snippet}
     </PageHeader>
     <InvNav workspaceId={id} current="stock" />
+    <ScanMove bind:open={scanMove} />
 
     <div class="row wrap">
       <input class="grow" type="search" aria-label="Search stock" placeholder="Part, part number, serial, lot…" value={q} oninput={(e) => setParam('q', (e.currentTarget as HTMLInputElement).value || null)} />

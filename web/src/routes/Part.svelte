@@ -5,6 +5,7 @@
   import LoadState from '../lib/components/LoadState.svelte';
   import Markdown from '../lib/components/Markdown.svelte';
   import Menu from '../lib/components/Menu.svelte';
+  import LabelDialog from '../lib/labels/LabelDialog.svelte';
   import PageHeader from '../lib/components/PageHeader.svelte';
   import { FORMS, inventory, money, pathOf, TRACKING, type LedgerEntry, type Parameter, type Part, type PartDetail, type PartSummary, type ProcRef, type Revision, type TreeResponse } from '../lib/inventory/api';
   import BomSection from '../lib/inventory/BomSection.svelte';
@@ -77,6 +78,8 @@
     api.whereUsed(partId).then((u) => (usedIn = u)).catch(() => {});
     api.procedures(partId).then((p) => (procs = p)).catch(() => {});
   }
+  // LBL-01..03
+  let labelOpen = $state(false);
   // MAKE-03 prompt: locked procedures that make or use this part.
   let procs = $state<ProcRef[]>([]);
   let justLocked = $state<{ letter: string; id: string } | null>(null);
@@ -305,6 +308,7 @@
             { label: 'Mark obsolete', onselect: () => setObsolete(true), hidden: !canEdit || part!.obsolete },
             { label: 'Not obsolete', onselect: () => setObsolete(false), hidden: !canEdit || !part!.obsolete },
             { label: 'History', onselect: () => ((dialogs.history = true), loadHistory()) },
+            { label: 'Label…', onselect: () => (labelOpen = true) },
             { label: 'Void…', onselect: () => ((voidIpn = voidReason = voidError = ''), (dialogs.void = true)), hidden: !isAdmin || !!part!.void },
           ]}
         />
@@ -473,6 +477,13 @@
     {#if designed && rev && tree}
       <BomSection {live} workspaceId={id} {part} {rev} {tree} editable={revEditable} onchange={(p, summary) => detail && (detail = { ...detail, part: p, summary })} />
     {/if}
+
+    <LabelDialog
+      bind:open={labelOpen}
+      workspaceId={id}
+      title={`Label: ${part.name}`}
+      records={[{ kind: 'part', id: part.id, ipn: rev ? rev.ipn : detail.summary.ipn, revision: rev?.letter ?? null, name: part.name }]}
+    />
 
     {#if makesOlder.length}
       <div class="banner banner-warn stack-tight" role="status">

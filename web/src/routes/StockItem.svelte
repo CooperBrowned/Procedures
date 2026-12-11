@@ -3,6 +3,7 @@
   import { isNoAccess, workspaces, type Member, type WorkspaceDetail } from '../lib/api';
   import LoadState from '../lib/components/LoadState.svelte';
   import Menu from '../lib/components/Menu.svelte';
+  import LabelDialog from '../lib/labels/LabelDialog.svelte';
   import PageHeader from '../lib/components/PageHeader.svelte';
   import { inventory, itemName, money, STATUS_LABEL, unitMoney, type ItemDetail, type ItemView, type Location, type StockOpName } from '../lib/inventory/api';
   import InvNav from '../lib/inventory/InvNav.svelte';
@@ -64,6 +65,7 @@
     feedback.toast('Done');
     load();
   };
+  let labelOpen = $state(false);
 </script>
 
 {#snippet tree(list: ItemView[])}
@@ -96,6 +98,7 @@
         {#if it!.serial}<span class="small muted">Serial numbers continue across revisions and never restart.</span>{/if}
       {/snippet}
       {#snippet actions()}
+        <button class="button" onclick={() => (labelOpen = true)}>Label</button>
         {#if canEdit && live_}
           <button class="button primary" onclick={() => (op = 'move')}>Move</button>
           <Menu
@@ -115,6 +118,12 @@
       {/snippet}
     </PageHeader>
     <InvNav workspaceId={id} current="stock" />
+    <LabelDialog
+      bind:open={labelOpen}
+      workspaceId={id}
+      title={`Label: ${itemName(detail)}`}
+      records={[{ kind: 'item', id: it.id, ipn: detail.ipn, revision: detail.part?.kind === 'designed' ? (detail.part.revision ?? null) : null, name: detail.part?.name ?? 'Part', extra: it.serial ?? it.lot ?? null }]}
+    />
 
     <dl class="kv card">
       <dt>Quantity</dt><dd data-testid="item-qty">{it.qty}{u}</dd>
