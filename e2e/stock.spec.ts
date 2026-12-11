@@ -120,7 +120,14 @@ test('stk_08 add, use, move and check stock in the browser', async ({ browser })
   await add2.getByRole('button', { name: 'Add stock' }).click();
   await expect(page.getByRole('dialog').getByRole('status')).toContainText('lot L0002');
   await page.getByRole('dialog').getByRole('button', { name: 'Add another part' }).click();
-  await expect(page.getByRole('dialog', { name: 'Add stock: which part?' })).toBeVisible();
+  const again = page.getByRole('dialog', { name: 'Add stock: which part?' });
+  await expect(again).toBeVisible();
+  // The matches list sits inside the dialog, not cut off at its edge.
+  await again.getByLabel('Search parts').fill('18650');
+  const option = again.getByRole('option', { name: /18650 cell/ });
+  await expect(option).toBeVisible();
+  const [o, d] = [await option.boundingBox(), await again.boundingBox()];
+  expect(o!.y + o!.height).toBeLessThanOrEqual(d!.y + d!.height);
   await page.keyboard.press('Escape');
   await expect(page.getByRole('list').filter({ hasText: 'L0002' }).first()).toBeVisible();
 

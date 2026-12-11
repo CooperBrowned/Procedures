@@ -21,9 +21,13 @@ shows an error where the procedures would be, so the way in is the tabs.
    only **Close** (`NewPartDialog.svelte`).
 4. Tap **⋯ › Categories & part numbers** (`Categories.svelte`).
 5. Optional: **Code length per level** (hint "1, 2").
-6. **Add top-level category** → type **Code** and **Name**. On a row, **Add sub-category** → Code,
-   Name. **Parameters** on a row → **Add parameter** (name, unit) to make new parts ask for them.
-7. **Save categories**. Each leaf now shows its next numbers, e.g. `S26LAV_00001_A · C26LAV_00001`.
+6. **Add top-level category** → a dialog with **Code** and **Name** → **Add** (saved at once). On a
+   row, **⋯ › Add sub-category…** → Code, Name → **Add**. **⋯ › Parameters…** → **Add parameter**
+   (name, unit) → **Save parameters** to make new parts ask for them.
+7. The tree is one line per category, closed under a chevron, with the parts filed at or below it.
+   Codes that part numbers already use (a category with parts, and every category above it) show
+   🔒: **⋯ › Rename…** changes only the name. A leaf's next numbers, e.g. `S26LAV_00001_A`, are in
+   its edit dialog.
 8. Scroll past the tree and the diagram to **Part number format**: **Designed letter**, **Catalogue
    letter**, **Number digits**, **Save format**. These freeze once the first part exists.
 

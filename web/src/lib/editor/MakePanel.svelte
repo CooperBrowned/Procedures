@@ -12,9 +12,10 @@
   let { doc, make, editable }: { doc: Y.Doc; make: MakeState; editable: boolean } = $props();
 
   type ListKey = 'outputs' | 'materials' | 'installs' | 'uninstalls';
+  // Things used beyond the BOM ("materials") aren't a section of their own: they are extra rows
+  // of the "Each run uses" table, added with its + row, so it's clear they're on top of the BOM.
   const SECTIONS: { key: ListKey; title: string; hint: string; add: string }[] = [
     { key: 'outputs', title: 'Makes', hint: 'What a run of this procedure produces. Its BOM decides what gets used.', add: 'Add something it makes' },
-    { key: 'materials', title: 'Also uses', hint: 'Consumables and materials not in any BOM, like flux or sandpaper.', add: 'Add a material' },
     { key: 'installs', title: 'Installs', hint: 'Serial-numbered parts fitted into something (an upgrade or repair).', add: 'Add a part it installs' },
     { key: 'uninstalls', title: 'Removes', hint: 'Serial-numbered parts taken out (teardown or repair). They go back into storage.', add: 'Add a part it removes' },
   ];
@@ -115,6 +116,17 @@
 
   const unitOf = (partId: string) => make.derived?.inputs.find((i) => i.part_id === partId)?.unit ?? make.derived?.outputs.find((o) => o.part_id === partId)?.unit ?? '';
   const exclude = (key: ListKey) => spec[key].map((l) => l.part_id);
+
+  // A derived input that is exactly one of the extra lines (not also on a BOM) shows as that line.
+  const extraOf = (i: { part_id: string; mode: string; via_mix: string | null; qty: string }) =>
+    i.mode === 'consume' && !i.via_mix ? spec.materials.find((m) => m.part_id === i.part_id) : undefined;
+  const isPureExtra = (i: { part_id: string; mode: string; via_mix: string | null; qty: string }) => {
+    const m = extraOf(i);
+    return !!m && Number(m.qty) === Number(i.qty);
+  };
+  const bomRows = $derived((make.derived?.inputs ?? []).filter((i) => !isPureExtra(i)));
+  const stockOf = (partId: string) => make.derived?.inputs.find((i) => i.part_id === partId && i.mode === 'consume' && !i.via_mix);
+  const showUses = $derived(editable || bomRows.length > 0 || spec.materials.length > 0);
 </script>
 
 {#if make.workspaceId}
@@ -165,22 +177,51 @@
       </label>
       {#if error}<p class="field-error" role="alert">{error}</p>{/if}
 
-      {#if make.derived && make.derived.inputs.length}
+      {#if showUses}
         <section class="stack-tight" aria-labelledby="make-uses">
           <h3 id="make-uses" class="small">Each run uses {#if loading}<span class="muted">(updating…)</span>{/if}</h3>
-          <table class="bom-table make-uses">
-            <thead><tr><th>Part</th><th>Qty</th><th>In stock</th><th></th></tr></thead>
-            <tbody>
-              {#each make.derived.inputs as i (i.key)}
-                <tr class:short={i.short !== '0'}>
-                  <td>{i.name}{#if i.via_mix} <span class="small muted">in {i.via_mix}</span>{/if}{#if i.mode !== 'consume'} <span class="tag tag-muted">{i.mode === 'install' ? 'installs' : 'removes'}</span>{/if}</td>
-                  <td>{i.qty} {i.unit ?? ''}</td>
-                  <td>{i.have} {i.unit ?? ''}</td>
-                  <td>{#if i.short !== '0'}<span class="range-out">Short {i.short}</span>{/if}</td>
-                </tr>
-              {/each}
-            </tbody>
-          </table>
+          {#if bomRows.length || spec.materials.length}
+            <table class="bom-table make-uses">
+              <thead><tr><th>Part</th><th>Qty</th><th>In stock</th><th></th></tr></thead>
+              <tbody>
+                {#each bomRows as i (i.key)}
+                  <tr class:short={i.short !== '0'}>
+                    <td>{i.name}{#if i.via_mix} <span class="small muted">in {i.via_mix}</span>{/if}{#if i.mode !== 'consume'} <span class="tag tag-muted">{i.mode === 'install' ? 'installs' : 'removes'}</span>{/if}{#if extraOf(i)} <span class="small muted">(includes {extraOf(i)?.qty} not on the BOM)</span>{/if}</td>
+                    <td>{i.qty} {i.unit ?? ''}</td>
+                    <td>{i.have} {i.unit ?? ''}</td>
+                    <td>{#if i.short !== '0'}<span class="range-out">Short {i.short}</span>{/if}</td>
+                  </tr>
+                {/each}
+                {#each spec.materials as l, n (l.part_id + n)}
+                  {@const st = stockOf(l.part_id)}
+                  <tr class="extra-row" class:short={!!st && isPureExtra(st) && st.short !== '0'}>
+                    <td>{l.name} <span class="tag tag-muted">not on the BOM</span></td>
+                    <td>
+                      <label class="row">
+                        <span class="sr-only">Quantity of {l.name}</span>
+                        <input class="short" inputmode="decimal" value={l.qty} readonly={!editable} onchange={(e) => setQty('materials', n, (e.currentTarget as HTMLInputElement).value)} />
+                        <span class="small muted">{unitOf(l.part_id)}</span>
+                      </label>
+                    </td>
+                    <td>{#if st}{st.have} {st.unit ?? ''}{/if}</td>
+                    <td>
+                      <span class="row extra-actions">
+                        {#if st && isPureExtra(st) && st.short !== '0'}<span class="range-out">Short {st.short}</span>{/if}
+                        {#if editable}<button class="button icon" aria-label={`Remove ${l.name}`} onclick={() => remove('materials', n)}>✕</button>{/if}
+                      </span>
+                    </td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+          {:else if !spec.outputs.length}
+            <p class="small muted">Add what it makes above and its BOM fills this in.</p>
+          {/if}
+          {#if editable}
+            <div class="uses-add">
+              <PartPicker workspaceId={make.workspaceId} label="+ Add something not on the BOM (glue, sandpaper…)" exclude={exclude('materials')} onpick={(p) => add('materials', p)} />
+            </div>
+          {/if}
         </section>
       {/if}
       {#if make.derived?.problems.length}

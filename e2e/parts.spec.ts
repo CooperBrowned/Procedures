@@ -44,14 +44,23 @@ test('part_22 categories, a designed part, live editing and locking', async ({ b
   await expect(admin.getByRole('heading', { name: 'Parts' })).toBeVisible();
   await admin.goto(`/w/${wsId}/categories`);
   await admin.getByRole('button', { name: 'Add top-level category' }).click();
-  await admin.getByLabel('Code').last().fill('L');
-  await admin.getByLabel('Name', { exact: true }).last().fill('Launch vehicle');
-  await admin.getByRole('button', { name: 'Add sub-category' }).click();
-  await admin.getByLabel('Code').last().fill('AV');
-  await admin.getByLabel('Name', { exact: true }).last().fill('Avionics');
-  await admin.getByRole('button', { name: 'Save categories' }).click();
-  await expect(admin.locator('.cat-tree').getByText(/LAV_00001_A/)).toBeVisible();
+  let cat = admin.getByRole('dialog', { name: 'Add a top-level category' });
+  await cat.getByLabel('Code').fill('L');
+  await cat.getByLabel('Name', { exact: true }).fill('Launch vehicle');
+  await cat.getByRole('button', { name: 'Add' }).click();
+  await admin.getByRole('button', { name: 'Actions for Launch vehicle' }).click();
+  await admin.getByRole('menuitem', { name: 'Add sub-category…' }).click();
+  cat = admin.getByRole('dialog', { name: 'Add a sub-category to Launch vehicle' });
+  await cat.getByLabel('Code').fill('AV');
+  await cat.getByLabel('Name').fill('Avionics');
+  await cat.getByRole('button', { name: 'Add' }).click();
+  await expect(admin.locator('.cat-tree.card').getByText('Avionics')).toBeVisible();
+  // The leaf's next numbers are in its edit dialog.
+  await admin.getByRole('button', { name: 'Actions for Avionics' }).click();
+  await admin.getByRole('menuitem', { name: 'Edit code and name…' }).click();
+  await expect(admin.getByRole('dialog').getByText(/LAV_00001_A/)).toBeVisible();
   await axe(admin);
+  await admin.keyboard.press('Escape');
 
   // A designed part; the IPN is shown before it's created.
   await admin.goto(`/w/${wsId}/parts`);
@@ -97,6 +106,24 @@ test('part_22 categories, a designed part, live editing and locking', async ({ b
   await admin.goto(`/w/${wsId}/parts?q=1`);
   await expect(admin.getByRole('link', { name: /Flight computer/ })).toBeVisible();
   await axe(admin);
+
+  // IPN-06: with a part filed in L › AV, neither code can change (the parent's is in the number
+  // too), but both can be renamed, and neither can be removed.
+  await admin.goto(`/w/${wsId}/categories`);
+  await admin.getByRole('button', { name: 'Actions for Launch vehicle' }).click();
+  await expect(admin.getByRole('menuitem', { name: 'Remove…' })).toHaveCount(0);
+  await admin.getByRole('menuitem', { name: 'Rename…' }).click();
+  const ren = admin.getByRole('dialog', { name: 'Rename category' });
+  await expect(ren.getByLabel('Code')).toBeDisabled();
+  await expect(ren).toContainText('Part numbers already use it');
+  await ren.getByLabel('Name', { exact: true }).fill('Launch vehicles');
+  await ren.getByRole('button', { name: 'Save' }).click();
+  await expect(admin.locator('.cat-tree.card')).toContainText('Launch vehicles');
+  await admin.getByRole('button', { name: 'Actions for Launch vehicles' }).click();
+  await admin.getByRole('menuitem', { name: 'Rename…' }).click();
+  await admin.getByRole('dialog', { name: 'Rename category' }).getByLabel('Name', { exact: true }).fill('Launch vehicle');
+  await admin.getByRole('dialog', { name: 'Rename category' }).getByRole('button', { name: 'Save' }).click();
+  await expect(admin.getByRole('dialog')).toHaveCount(0);
 
   // Browse by category (find-a-part.md): drill down, breadcrumbs back up, recently opened.
   await admin.goto(`/w/${wsId}/parts`);

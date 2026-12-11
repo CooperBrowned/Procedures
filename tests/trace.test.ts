@@ -201,6 +201,42 @@ describe('Exchange (TRC-05..08)', () => {
     expect((await viewer.post(inv(ws, 'import'), { rows: [{ name: 'x' }] })).status).toBe(403);
   });
 
+  it('TRC-06 old part numbers: kept read-only, searchable, and matched on re-import', async () => {
+    const { c, ws } = await workspace();
+    await c.post(inv(ws, 'locations'), { name: 'Cypress' });
+    const first = await c.post(inv(ws, 'import'), {
+      apply: true,
+      category_id: 'e-pw',
+      rows: [
+        { name: 'AP400', former_ipn: 'COTS_153001', unit: 'g' },
+        { name: 'Fin can', kind: 'designed', former_ipn: '27_111001_A' },
+        { name: 'Too long', former_ipn: 'x'.repeat(65) },
+      ],
+    });
+    expect(first.status).toBe(422);
+    expect(first.body.errors).toEqual([{ row: 4, error: 'the old part number is longer than 64 characters' }]);
+    const ok = await c.post(inv(ws, 'import'), {
+      apply: true,
+      category_id: 'e-pw',
+      rows: [
+        { name: 'AP400', former_ipn: 'COTS_153001', unit: 'g' },
+        { name: 'Fin can', kind: 'designed', former_ipn: '27_111001_A' },
+      ],
+    });
+    expect(ok.status, JSON.stringify(ok.body)).toBe(200);
+    const list = (await c.get(inv(ws, 'parts'))).body;
+    const ap = list.find((p: any) => p.name === 'AP400');
+    const fin = (await c.get(inv(ws, `parts/${list.find((p: any) => p.name === 'Fin can').id}`))).body.part;
+    expect((await c.get(inv(ws, `parts/${ap.id}`))).body.part.former_ipns).toEqual([{ ipn: 'COTS_153001' }]);
+    expect(fin.former_ipns).toEqual([{ ipn: '27_111001_A', revision_id: fin.revisions[0].id }]);
+    // Search finds the old number; a stock row with it (and another name) adds to the same part.
+    expect((await c.get(inv(ws, 'parts?q=cots_153001'))).body.map((p: any) => p.id)).toEqual([ap.id]);
+    const stock = await c.post(inv(ws, 'import'), { apply: true, rows: [{ name: 'AP 400 (renamed)', former_ipn: 'COTS_153001', qty: '4557', unit: 'g', location: 'Cypress' }] });
+    expect(stock.status, JSON.stringify(stock.body)).toBe(200);
+    expect(stock.body).toMatchObject({ created: 0, stocked: 1 });
+    expect((await c.get(inv(ws, `parts/${ap.id}/stock`))).body.items).toHaveLength(1);
+  });
+
   it('TRC-07 bundles: new numbers, category prompts, MPN reuse, source recorded', async () => {
     const { c, ws, part, lock } = await workspace();
     const nut = await part({ tracking: 'none', kind: 'catalogue', name: 'M3 nut', mpn: 'DIN934-M3' });

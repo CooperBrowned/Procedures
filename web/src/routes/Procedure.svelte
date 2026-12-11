@@ -43,6 +43,9 @@
   const isOwner = $derived(proc?.owner_id === session.me?.id);
   const draft = $derived(proc?.revisions.find((r) => r.state === 'draft' && !r.inactive));
   const latestLocked = $derived(proc ? [...proc.revisions].reverse().find((r) => r.state === 'locked' && !r.inactive) : undefined);
+  const newestLocked = $derived(proc ? [...proc.revisions].reverse().find((r) => r.state === 'locked') : undefined);
+  const recentRevs = $derived(proc ? [...proc.revisions].reverse().filter((r) => (r.state === 'draft' && !r.inactive) || r.id === (latestLocked ?? newestLocked)?.id) : []);
+  const olderRevs = $derived(proc ? [...proc.revisions].reverse().filter((r) => !recentRevs.includes(r)) : []);
 
   async function load() {
     try {
@@ -182,10 +185,9 @@
     {#if proc.description}<p class="pre">{proc.description}</p>{/if}
 
     <h2>Revisions</h2>
-    <ul class="items card">
-      {#each [...proc.revisions].reverse() as r (r.id)}
+    {#snippet revItem(r: NonNullable<typeof proc>['revisions'][number])}
         <li>
-          <a class="item" href={`/p/${proc.id}/rev/${r.letter}`} onclick={navigate}>
+          <a class="item" href={`/p/${proc!.id}/rev/${r.letter}`} onclick={navigate}>
             <span class="item-icon rev-icon" class:is-draft={r.state === 'draft'}>{r.letter}</span>
             <span class="item-text">
               <span class="item-title-line">
@@ -198,8 +200,19 @@
             <span class="chevron"><Icon name="chevron" size={18} /></span>
           </a>
         </li>
-      {/each}
+    {/snippet}
+    <!-- The newest revisions (the draft, if any, and the latest locked one) show; older ones fold away. -->
+    <ul class="items card">
+      {#each recentRevs as r (r.id)}{@render revItem(r)}{/each}
     </ul>
+    {#if olderRevs.length}
+      <details class="older-revs">
+        <summary class="small">Older revisions ({olderRevs.length})</summary>
+        <ul class="items card">
+          {#each olderRevs as r (r.id)}{@render revItem(r)}{/each}
+        </ul>
+      </details>
+    {/if}
 
     <h2>Runs</h2>
     <div class="filters" role="group" aria-label="Filter runs">

@@ -5,6 +5,7 @@
   import { feedback } from '../ui/feedback.svelte';
   import { grams, inventory, shiftDecimal, splitQty, unitMoney, type BomView, type BomViewLine, type LineFlag, type LineIn, type Part, type PartSummary, type Revision, type TreeResponse } from './api';
   import KicadDialog from './KicadDialog.svelte';
+  import Menu from '../components/Menu.svelte';
   import type { InventoryLive } from './live.svelte';
   import PartPicker from './PartPicker.svelte';
 
@@ -152,18 +153,31 @@
     const q = perKg ? k(l.line.qty) : l.line.qty;
     return l.child && l.child.unit !== 'ea' ? `${q} ${l.child.unit}` : q;
   };
+
+  function download(url: string) {
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = '';
+    a.click();
+  }
 </script>
 
 <section class="stack bom" aria-labelledby="bom-heading" data-section="bom-heading">
   <div class="row wrap bom-head">
     <h2 class="grow" id="bom-heading">Bill of materials</h2>
     <div class="row wrap">
-    {#if view?.lines.length}
-      <a class="button small" href={api.bomCsvUrl(part.id, rev.id, 'indented')} download>CSV (indented)</a>
-      <a class="button small" href={api.bomCsvUrl(part.id, rev.id, 'flat')} download>CSV (flat)</a>
-    {/if}
-    {#if canWrite}<button class="button small" onclick={() => (importing = true)}>Import from KiCad</button>{/if}
     {#if onedit}<button class="button small" onclick={onedit}>{rev.locked ? 'Change BOM…' : 'Edit BOM'}</button>{/if}
+    <!-- Rarely used: downloads and the KiCad import stay out of the way. -->
+    {#if view?.lines.length || canWrite}
+    <Menu
+      label="More BOM actions"
+      items={[
+        { label: 'Download CSV (indented)', onselect: () => download(api.bomCsvUrl(part.id, rev.id, 'indented')), hidden: !view?.lines.length },
+        { label: 'Download CSV (flat)', onselect: () => download(api.bomCsvUrl(part.id, rev.id, 'flat')), hidden: !view?.lines.length },
+        { label: 'Import from KiCad…', onselect: () => (importing = true), hidden: !canWrite },
+      ]}
+    />
+    {/if}
     </div>
   </div>
   {#if part.is_mix}<p class="small muted">A mix’s BOM is its recipe for 1 {unit === 'g' ? 'g (shown per kg)' : unit}. Using the mix in another BOM scales it.</p>{/if}

@@ -41,6 +41,7 @@ test('make_07 build a battery pack from stock in the browser', async ({ browser 
   await api(page, 'PUT', inv(`parts/${pack.id}/revisions/${pack.revisions[0].id}/bom`), { lines: [{ child_part_id: cells.id, qty: '4' }] });
   await api(page, 'POST', inv(`parts/${pack.id}/revisions/${pack.revisions[0].id}/lock`));
   await api(page, 'POST', inv('stock'), { part_id: cells.id, qty: '10', location_id: 'root' });
+  await api(page, 'POST', inv('parts'), { kind: 'catalogue', name: 'Kapton tape', category_id: 'e-pw', form: 'count', tracking: 'none' });
   const proc = (await api(page, 'POST', '/api/procedures', { title: 'Build a battery pack', workspace_id: ws })).body.id as string;
 
   // MAKE-01/02: the Parts panel declares what it makes; the server lists what that uses.
@@ -53,6 +54,12 @@ test('make_07 build a battery pack from stock in the browser', async ({ browser 
   const uses = page.locator('.make-uses');
   await expect(uses).toContainText('18650 cell');
   await expect(uses).toContainText('4 ea');
+  // Something not on the BOM is a + row under the same table; take it off again (it has no stock).
+  await page.getByLabel(/Add something not on the BOM/).fill('Kapton');
+  await page.getByRole('option', { name: /Kapton tape/ }).click();
+  await expect(uses.locator('tr', { hasText: 'Kapton tape' })).toContainText('not on the BOM');
+  await page.getByRole('button', { name: 'Remove Kapton tape' }).click();
+  await expect(uses).not.toContainText('Kapton tape');
 
   // A step with a part check for the cells.
   await page.getByRole('button', { name: '+ Add step' }).click();

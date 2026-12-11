@@ -30,15 +30,17 @@ test('part_06 parameter templates, filters and photos', async ({ browser }) => {
 
   // An admin adds templates in the categories editor.
   await page.goto(`/w/${ws}/categories`);
-  await page.getByRole('button', { name: 'Parameters' }).nth(1).click();
+  await page.getByRole('button', { name: 'Show sub-categories of Electronics' }).click();
+  await page.getByRole('button', { name: 'Actions for Resistors' }).click();
+  await page.getByRole('menuitem', { name: 'Parameters…' }).click();
   await page.getByRole('button', { name: 'Add parameter' }).click();
   await page.getByLabel('Parameter 1 name').fill('Resistance');
   await page.getByLabel('Parameter 1 unit').fill('Ω');
   await page.getByRole('button', { name: 'Add parameter' }).click();
   await page.getByLabel('Parameter 2 name').fill('Package');
   await axe(page);
-  await page.getByRole('button', { name: 'Save categories' }).click();
-  await expect(page.getByRole('button', { name: 'Parameters (2)' })).toBeVisible();
+  await page.getByRole('button', { name: 'Save parameters' }).click();
+  await expect(page.locator('.cat-tree.card')).toContainText('asks for Resistance (Ω), Package');
 
   // New parts in Resistors are asked for them.
   for (const [value, pkg] of [

@@ -44,6 +44,20 @@ pub struct ImportedFrom {
     pub ipn: String,
 }
 
+/// A number the part had in another system (an InvenTree IPN, an old spreadsheet's code). Kept
+/// for search, label scans and re-imports; it is a record, not this app's number, so the UI shows
+/// it read-only. `revision_id` ties it to one revision of a designed part.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FormerIpn {
+    pub ipn: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision_id: Option<String>,
+}
+
+pub const MAX_FORMER_IPNS: usize = 20;
+pub const MAX_FORMER_IPN_CHARS: usize = 64;
+
 /// A catalogue part's place in a year's tree (IPN-09). The first is its original filing.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Filing {
@@ -160,6 +174,9 @@ pub struct Part {
     /// TRC-07: the part in another workspace a bundle import copied.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub imported_from: Option<ImportedFrom>,
+    /// Numbers from the system the part was imported from.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub former_ipns: Vec<FormerIpn>,
     /// Catalogue only.
     pub filings: Vec<Filing>,
     /// Designed only, oldest first.
@@ -354,6 +371,7 @@ pub fn create(
         void: None,
         copied_from: new.copied_from,
         imported_from: None,
+        former_ipns: vec![],
         filings,
         revisions,
         description: if new.kind == Kind::Catalogue { new.description } else { String::new() },
@@ -745,6 +763,11 @@ impl Part {
                 self.check_suppliers(&list)?;
                 ser(to_value(std::mem::replace(&mut self.suppliers, list)))?
             }
+            "former_ipns" => {
+                let list: Vec<FormerIpn> = serde_json::from_value(value).map_err(|e| PartError::BadValue(e.to_string()))?;
+                let list = self.check_former_ipns(list)?;
+                ser(to_value(std::mem::replace(&mut self.former_ipns, list)))?
+            }
             // Catalogue parts keep the revision-scoped fields on the part and they stay editable.
             "description" => {
                 ser(to_value(std::mem::replace(&mut self.description, text(&value, MAX_DESCRIPTION_CHARS, "the description")?)))?
@@ -768,6 +791,33 @@ impl Part {
             }
             _ => return Err(PartError::UnknownField(field.to_string())),
         })
+    }
+
+    /// Old numbers: trimmed, 1–64 characters, unique, not one of this app's own numbers for the
+    /// part, and tied only to revisions the part has.
+    pub fn check_former_ipns(&self, list: Vec<FormerIpn>) -> Result<Vec<FormerIpn>, PartError> {
+        let bad = |m: &str| PartError::BadValue(m.to_string());
+        if list.len() > MAX_FORMER_IPNS {
+            return Err(bad("at most 20 old numbers"));
+        }
+        let own = self.all_ipns();
+        let mut out: Vec<FormerIpn> = Vec::with_capacity(list.len());
+        for f in list {
+            let ipn = f.ipn.trim().to_string();
+            if ipn.is_empty() || ipn.chars().count() > MAX_FORMER_IPN_CHARS || ipn.chars().any(char::is_control) {
+                return Err(bad("an old number is 1–64 characters"));
+            }
+            if own.iter().any(|o| o.eq_ignore_ascii_case(&ipn)) || out.iter().any(|o| o.ipn.eq_ignore_ascii_case(&ipn)) {
+                return Err(bad("each old number is listed once, and isn't one of this part's own numbers"));
+            }
+            if let Some(r) = &f.revision_id {
+                if self.kind != Kind::Designed || self.revision(r).is_none() {
+                    return Err(PartError::UnknownRevision);
+                }
+            }
+            out.push(FormerIpn { ipn, revision_id: f.revision_id });
+        }
+        Ok(out)
     }
 
     /// PART-09: listings are well-formed, their pack units fit the part's form, at most one is preferred.
@@ -853,7 +903,7 @@ pub enum FieldScope {
 pub fn field_scope(field: &str) -> Option<FieldScope> {
     Some(match field {
         "name" | "notes" | "est_price" | "min_qty" | "source" | "build_hours" | "lead_days" | "manufacturer" | "mpn" | "tracking"
-        | "suppliers" | "alternates" => FieldScope::Part,
+        | "suppliers" | "alternates" | "former_ipns" => FieldScope::Part,
         "description" | "form" | "factors" | "design_mass" | "parameters" | "bom" | "photos" => FieldScope::Revision,
         _ => return None,
     })
@@ -1070,6 +1120,21 @@ mod tests {
         let mut n = new(Kind::Designed);
         n.is_mix = true;
         assert_eq!(create(&scheme(), &tree(27), 1, n, "p".into(), "r".into()).unwrap_err(), PartError::MixTracking);
+    }
+
+    #[test]
+    fn former_ipns_are_checked() {
+        let (mut p, _) = create(&scheme(), &tree(27), 1, new(Kind::Designed), "p".into(), "r".into()).unwrap();
+        let set = |p: &mut Part, v: serde_json::Value| p.apply_field("former_ipns", None, v, false);
+        set(&mut p, serde_json::json!([{ "ipn": " 27_152002_A ", "revision_id": "r" }])).unwrap();
+        assert_eq!(p.former_ipns, [FormerIpn { ipn: "27_152002_A".into(), revision_id: Some("r".into()) }]);
+        // Unknown revision, a duplicate, the part's own number, blank.
+        assert_eq!(set(&mut p, serde_json::json!([{ "ipn": "X", "revision_id": "nope" }])).unwrap_err(), PartError::UnknownRevision);
+        assert!(set(&mut p, serde_json::json!([{ "ipn": "X" }, { "ipn": "x" }])).is_err());
+        let own = p.all_ipns()[0].to_string();
+        assert!(set(&mut p, serde_json::json!([{ "ipn": own }])).is_err());
+        assert!(set(&mut p, serde_json::json!([{ "ipn": "  " }])).is_err());
+        assert_eq!(p.former_ipns.len(), 1);
     }
 
     #[test]

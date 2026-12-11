@@ -2673,20 +2673,82 @@ label.check-inline {
   padding: 8px 12px;
 }
 
-.cat-row {
-  padding-top: 6px;
+/* One compact line per category; sub-categories open under a chevron. */
+.cat-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+}
+
+.cat-row + .cat-row {
+  border-top: 1px solid var(--separator);
 }
 
 .cat-row .cat-tree {
-  padding-left: 22px;
+  padding-left: 18px;
   border-left: 1px solid var(--separator);
-  margin-left: 10px;
+  margin-left: 15px;
+  border-top: 1px solid var(--separator);
+}
+
+.cat-toggle {
+  flex: 0 0 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+button.cat-toggle:hover {
+  background: var(--surface-2);
+}
+
+button.cat-toggle[aria-expanded='true'] svg {
+  transform: rotate(90deg);
 }
 
 .cat-code {
   flex: 0 0 auto;
-  width: 4.5em;
+  min-width: 2.2em;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: var(--surface-2);
+  text-align: center;
   text-transform: uppercase;
+}
+
+.cat-lock {
+  font-size: 0.7em;
+  margin-left: 3px;
+}
+
+.cat-name {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.cat-count {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+@media (max-width: 599px) {
+  .cat-sub {
+    display: none;
+  }
+}
+
+@media (pointer: coarse) {
+  .cat-toggle {
+    flex-basis: 44px;
+    height: 44px;
+  }
 }
 
 input.short {
@@ -2770,6 +2832,16 @@ input.short {
 
 .rev-bar {
   padding: 8px 12px;
+  align-items: center;
+}
+
+.older-revs > .items {
+  margin-top: 8px;
+}
+
+.rev-select {
+  width: auto;
+  min-width: 10rem;
 }
 
 .history > li {
@@ -2871,6 +2943,16 @@ input.short {
   max-height: 320px;
   overflow-y: auto;
   box-shadow: var(--shadow, 0 6px 24px rgb(0 0 0 / 0.15));
+}
+
+/* In a dialog the list is part of the dialog, so the dialog grows (and scrolls) to show it
+   instead of the list being cut off at the dialog's edge. */
+.dialog .picker-list {
+  position: static;
+  margin-top: 4px;
+  max-height: min(320px, 50vh);
+  box-shadow: none;
+  border: 1px solid var(--separator);
 }
 
 .picker-item {
@@ -4813,6 +4895,15 @@ input.short {
 .make-lines li,
 .part-check li {
   padding: 6px 0;
+}
+
+.make-uses .extra-row input.short {
+  width: 6rem;
+}
+
+.make-uses .extra-actions {
+  justify-content: flex-end;
+  gap: 6px;
 }
 
 .make-uses tr.short td {

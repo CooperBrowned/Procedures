@@ -145,6 +145,7 @@ fn summary(p: &Part, updated_ms: u64) -> PartSummary {
 fn search_text(p: &Part) -> String {
     let mut parts: Vec<String> = vec![p.name.clone(), p.manufacturer.clone(), p.mpn.clone()];
     parts.extend(p.all_ipns().into_iter().map(String::from));
+    parts.extend(p.former_ipns.iter().map(|f| f.ipn.clone()));
     parts.extend(p.alternates.iter().flat_map(|a| [a.manufacturer.clone(), a.mpn.clone()]));
     parts.extend(p.suppliers.iter().map(|l| l.sku.clone()));
     // PART-06: parameters are searchable ("voltage 12", "M3").
@@ -370,7 +371,9 @@ impl WorkspaceRoom {
                 serde_json::to_string(p)?.into(),
             ],
         )?;
-        for ipn in p.all_ipns() {
+        // Old numbers resolve too, so an old label scans and a re-import finds the part. The
+        // first part to claim a number keeps it.
+        for ipn in p.all_ipns().into_iter().chain(p.former_ipns.iter().map(|f| f.ipn.as_str())) {
             sql.exec("INSERT OR IGNORE INTO ipns (ipn, part_id) VALUES (?, ?)", vec![ipn.into(), p.id.as_str().into()])?;
         }
         let filings: Vec<(u8, &str)> = match p.kind {

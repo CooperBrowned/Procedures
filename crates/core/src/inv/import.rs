@@ -28,6 +28,9 @@ pub struct RowIn {
     pub mpn: String,
     /// An existing part's number, to add stock to it instead of making a part.
     pub ipn: String,
+    /// The part's number in the system it comes from. Kept read-only on the new part; a row whose
+    /// old number is already on a part adds to that part instead.
+    pub former_ipn: String,
     pub unit: String,
     /// `none` (default), `lot` or `serial`; `true`/`yes` mean serial (InvenTree's "Trackable").
     pub tracking: String,

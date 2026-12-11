@@ -29,14 +29,14 @@ describe('CSV (TRC-05/06)', () => {
     expect(mapRows(k, kicad[0]!, kicad.slice(1), guess(k, kicad[0]!))).toEqual([
       { name: '10k R_0603_1608Metric', description: 'Used at R1,R2', mpn: 'RC0603FR-0710KL', manufacturer: 'Yageo', url: '' },
     ]);
-    const inv = parseCsv('ID,Name,Description,Category Name,Units,Trackable,Assembly,Active\n7,Buck converter,3 A buck,Power,,True,False,True\n8,Board,,Assemblies,pcs,False,True,True\n');
+    const inv = parseCsv('ID,Name,IPN,Description,Category Name,Category Path,Units,Trackable,Assembly,Active\n7,Buck converter,PWR-001,3 A buck,General,Power/General,,True,False,True\n8,Board,,,Assemblies,Assemblies,pcs,False,True,True\n');
     const p = preset('inventree-parts');
     expect(mapRows(p, inv[0]!, inv.slice(1), guess(p, inv[0]!))).toEqual([
-      { name: 'Buck converter', description: '3 A buck', category: 'Power', tracking: 'True', kind: 'catalogue', unit: '' },
+      { name: 'Buck converter', former_ipn: 'PWR-001', description: '3 A buck', category: 'Power/General', tracking: 'True', kind: 'catalogue', unit: '' },
       { name: 'Board', category: 'Assemblies', tracking: 'False', kind: 'designed', unit: '' },
     ]);
-    const st = parseCsv('Part,Part Name,Location Name,Quantity,Batch,Purchase Price\n7,Buck converter,Shelf B,3,,3.10\n');
+    const st = parseCsv('Part,Part Name,Part IPN,Location Name,Quantity,Batch,Purchase Price\n7,Buck converter,PWR-001,Shelf B,3,,3.10\n');
     const s = preset('inventree-stock');
-    expect(mapRows(s, st[0]!, st.slice(1), guess(s, st[0]!))).toEqual([{ name: 'Buck converter', location: 'Shelf B', qty: '3', unit_price: '3.10' }]);
+    expect(mapRows(s, st[0]!, st.slice(1), guess(s, st[0]!))).toEqual([{ name: 'Buck converter', former_ipn: 'PWR-001', location: 'Shelf B', qty: '3', unit_price: '3.10' }]);
   });
 });

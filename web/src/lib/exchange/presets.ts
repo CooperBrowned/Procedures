@@ -4,6 +4,7 @@
 export const FIELDS = [
   ['name', 'Name'],
   ['ipn', 'IPN of an existing part'],
+  ['former_ipn', 'Old part number (from the system you’re leaving)'],
   ['kind', 'Kind (catalogue / designed)'],
   ['category', 'Category'],
   ['description', 'Description'],
@@ -40,6 +41,7 @@ export interface Preset {
 const GENERIC: Preset['headers'] = {
   name: ['name', 'part name', 'part', 'title'],
   ipn: ['ipn', 'part number', 'internal part number'],
+  former_ipn: ['old part number', 'old ipn', 'former ipn', 'legacy ipn'],
   kind: ['kind', 'type'],
   category: ['category', 'category path', 'category name'],
   description: ['description', 'desc'],
@@ -84,8 +86,9 @@ export const PRESETS: Preset[] = [
     hint: 'From Parts → Export in InvenTree. Map each InvenTree category to one of yours below.',
     headers: {
       name: ['name'],
+      former_ipn: ['ipn'],
       description: ['description'],
-      category: ['category name', 'category path', 'category'],
+      category: ['category path', 'category name', 'category'],
       unit: ['units'],
       tracking: ['trackable'],
       kind: ['assembly'],
@@ -100,10 +103,11 @@ export const PRESETS: Preset[] = [
   {
     id: 'inventree-stock',
     label: 'InvenTree stock export',
-    hint: 'From Stock → Export in InvenTree, after importing its parts. Rows match parts by name.',
+    hint: 'From Stock → Export in InvenTree, after importing its parts. Rows match parts by their InvenTree IPN, else by name.',
     headers: {
       name: ['part name', 'part'],
       ipn: [],
+      former_ipn: ['part ipn', 'ipn'],
       qty: ['quantity'],
       location: ['location name', 'location path', 'location'],
       unit_price: ['purchase price', 'purchase_price'],

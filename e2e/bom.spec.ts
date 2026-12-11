@@ -63,11 +63,16 @@ test('bom_01 a BOM built in the browser, with roll-ups and a KiCad import', asyn
   await expect(foot).toContainText('$22.40');
   await expect(foot).toContainText('16 g');
   await expect(page.getByTestId('rollup-missing')).toContainText('Carbon tube 54 mm (no mass)');
-  await expect(page.getByRole('link', { name: 'CSV (indented)' })).toHaveAttribute('href', new RegExp(`/bom\\.csv\\?mode=indented$`));
+  // Downloads and the KiCad import live in the BOM's ⋯ menu, not on the page.
+  await expect(page.getByText('CSV (indented)')).toHaveCount(0);
+  await page.getByRole('button', { name: 'More BOM actions' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Download CSV (indented)' })).toBeVisible();
+  await page.keyboard.press('Escape');
   await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze().then((r) => expect(r.violations.map((v) => v.id)).toEqual([]));
 
   // KiCad import: two new resistor/capacitor parts go into Electronics › Passives.
-  await page.getByRole('button', { name: 'Import from KiCad' }).click();
+  await page.getByRole('button', { name: 'More BOM actions' }).click();
+  await page.getByRole('menuitem', { name: 'Import from KiCad…' }).click();
   const dlg = page.getByRole('dialog', { name: 'Import a KiCad BOM' });
   const csv = ['"Reference","Value","Footprint","Qty"', '"R1,R2","10k","Resistor_SMD:R_0603","2"', '"C1","1u","Capacitor_SMD:C_0603","1"'].join('\n');
   await dlg.getByLabel('BOM file (CSV)').setInputFiles({ name: 'board-bom.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
@@ -79,4 +84,37 @@ test('bom_01 a BOM built in the browser, with roll-ups and a KiCad import', asyn
   await expect(page.getByRole('link', { name: /10k R_0603/ })).toBeVisible();
   await expect(page.getByLabel('Reference designators for 10k R_0603')).toHaveValue('R1, R2');
   await expect(page.locator('.bom-table tbody tr')).toHaveCount(4);
+});
+
+test('part revisions: the newest shows, older ones are in the menu; old numbers are read-only', async ({ browser }) => {
+  const page = await (await browser.newContext()).newPage();
+  await page.goto('/');
+  const email = `rev-${test.info().project.name}-${Date.now()}@example.test`;
+  expect(await page.evaluate(async (email) => (await fetch('/auth/test-login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, name: 'Re' }) })).status, email)).toBe(200);
+  const ws = (await api(page, 'POST', '/api/workspaces', { name: 'Rev shop' })).body.id as string;
+  const inv = (p: string) => `/api/workspaces/${ws}/inv/${p}`;
+  await api(page, 'PUT', inv('tree'), { level_widths: [1], categories: [{ id: 's', parent_id: null, code: 'S', name: 'Solids' }] });
+  const grain = (await api(page, 'POST', inv('parts'), { kind: 'designed', name: 'Grain', category_id: 's', form: 'count', tracking: 'none' })).body.part;
+  await api(page, 'POST', inv(`parts/${grain.id}/revisions/${grain.revisions[0].id}/lock`));
+  const b = (await api(page, 'POST', inv(`parts/${grain.id}/revisions`), {})).body.part.revisions[1];
+  const set = await api(page, 'PATCH', inv(`parts/${grain.id}`), {
+    field: 'former_ipns',
+    value: [{ ipn: '27_152001_A', revision_id: grain.revisions[0].id }, { ipn: '27_152001_B', revision_id: b.id }],
+  });
+  expect(set.status).toBe(200);
+
+  await page.goto(`/w/${ws}/parts/${grain.id}`);
+  const menu = page.getByLabel('Revision', { exact: true });
+  await expect(menu).toHaveValue('B');
+  await expect(page.getByRole('button', { name: 'Rev A' })).toHaveCount(0);
+  await expect(page.getByTestId('ipn')).toHaveText(b.ipn);
+  await expect(page.getByText(grain.revisions[0].ipn)).toHaveCount(0);
+  // The old number is in the header, for this revision only, and not among the editable parameters.
+  await expect(page.locator('.page-meta')).toContainText('was 27_152001_B');
+  await expect(page.locator('.page-meta')).not.toContainText('27_152001_A');
+  await expect(page.locator('[data-section="sec-params"], .kv').filter({ hasText: '27_152001' })).toHaveCount(0);
+  await menu.selectOption('A');
+  await expect(page.locator('.page-meta')).toContainText('was 27_152001_A');
+  // Search finds a part by its old number.
+  expect((await api(page, 'GET', inv('parts?q=27_152001_b'))).body.map((p: { id: string }) => p.id)).toEqual([grain.id]);
 });

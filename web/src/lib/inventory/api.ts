@@ -140,6 +140,8 @@ export interface Part {
   copied_from: string | null;
   /** TRC-07 */
   imported_from?: { workspace_id: string; workspace_name: string; part_id: string; ipn: string } | null;
+  /** Numbers from the system the part was imported from; shown read-only. */
+  former_ipns?: { ipn: string; revision_id?: string | null }[];
   filings: Filing[];
   revisions: Revision[];
   description: string;

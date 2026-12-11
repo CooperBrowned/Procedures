@@ -544,6 +544,11 @@ impl WorkspaceRoom {
             };
             let mpn = raw.mpn.trim();
             let key = if mpn.is_empty() { format!("name:{}", row.name.to_lowercase()) } else { format!("mpn:{}", mpn.to_lowercase()) };
+            let former = raw.former_ipn.trim();
+            if former.chars().count() > procedures_core::inv::part::MAX_FORMER_IPN_CHARS {
+                err("the old part number is longer than 64 characters".into());
+                continue;
+            }
             let target = if !raw.ipn.trim().is_empty() {
                 match self.part_by_ipn(raw.ipn.trim())? {
                     Some(p) if p.void.is_none() => Target::Existing(Box::new(p)),
@@ -552,6 +557,8 @@ impl WorkspaceRoom {
                         continue;
                     }
                 }
+            } else if let Some(p) = if former.is_empty() { None } else { self.part_by_ipn(former)?.filter(|p| p.void.is_none()) } {
+                Target::Existing(Box::new(p))
             } else if let Some(p) = if mpn.is_empty() { by_name.get(&row.name.to_lowercase()) } else { by_mpn.get(&mpn.to_lowercase()) } {
                 Target::Existing(Box::new((*p).clone()))
             } else if let Some(&first) = made.get(&key) {
@@ -676,6 +683,13 @@ impl WorkspaceRoom {
             };
             next.next_number = n;
             part.notes = raw.notes.trim().chars().take(10_000).collect();
+            let former = raw.former_ipn.trim();
+            if !former.is_empty() {
+                let revision_id = part.revisions.first().map(|r| r.id.clone());
+                part.former_ipns = part
+                    .check_former_ipns(vec![procedures_core::inv::part::FormerIpn { ipn: former.to_string(), revision_id }])
+                    .unwrap_or_default();
+            }
             if !raw.supplier.trim().is_empty() {
                 part.suppliers.push(listing(id()?, raw.supplier.trim(), raw.sku.trim(), raw.url.trim(), part.form.canonical_unit())?);
             }

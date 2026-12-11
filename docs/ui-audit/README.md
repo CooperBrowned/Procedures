@@ -476,3 +476,22 @@ A note on the phone shots: 24, 25, 26, 27 and 30 are stitched full-page captures
 - [severity: low] 40 all-workspaces (phone): The "Want somewhere private… Create a personal workspace" line has about 80 px between its two lines → fix the link's line-height/display so it wraps like normal inline text.
 - [severity: low] 34 search / 38 switcher-open (both): Run subtitles read "Build a battery pack ·Started …", missing a space after the dot → add the space.
 
+
+## Round 2: with real data (2026-12-11)
+
+Cooper loaded his team's InvenTree backup (46 categories, 58 parts, two-revision parts, a mix) and
+found problems the seeded audit missed. The audit used a two-category tree, one revision per part,
+a handful of parts, and dialogs photographed before anything was typed in them, so long lists,
+revision history and open dropdowns never appeared.
+
+| Problem | Fix |
+|---|---|
+| Add stock's part search was cut off at the dialog's edge | A picker inside a dialog lays its matches out in the dialog, which grows and scrolls |
+| Every revision shown side by side (Rev A, Rev B buttons; "also S…_A"; "Rev A, B" in Used in; the procedure's full revision list) | The newest revision shows; older ones are in a "Rev B · latest" menu on parts and under "Older revisions (N)" on procedures; lists name only the newest revision |
+| BOM CSV downloads (and the KiCad import) as page buttons | In the BOM's ⋯ menu |
+| The old InvenTree number as a parameter, next to an Edit button | Old numbers are their own read-only field ("was 27_152002_B" in the header), set by the import's new "Old part number" column; search, label scans and re-imports match them |
+| "Also uses" was its own section above the table of what a run uses | Rows of the "Each run uses" table marked "not on the BOM", added with its + row |
+| Category editor: 46 rows of inputs; a parent's code looked editable though parts below depend on it | One line per category, closed under chevrons, actions in ⋯, a dialog per change that saves at once; codes part numbers use show 🔒 and only the name can change |
+
+**Lesson for the audit:** seed it with a real-sized tree and parts with several revisions, and
+photograph each picker with text typed in it.

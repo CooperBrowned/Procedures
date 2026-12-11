@@ -154,6 +154,10 @@
 
   // Made by: one row per procedure (its latest revision that makes this part).
   const makers = $derived([...new Map(procs.filter((p) => p.role === 'output').map((p) => [p.procedure_id, p])).values()]);
+  // Only each procedure's newest revision that uses the part; older ones are on the procedure's page.
+  const users = $derived([...new Map(procs.filter((p) => p.role !== 'output').map((p) => [`${p.procedure_id}:${p.role}`, p])).values()]);
+  // Numbers from the system it was imported from, for the revision on screen (read-only).
+  const formerIpns = $derived((part?.former_ipns ?? []).filter((f) => !f.revision_id || f.revision_id === rev?.id).map((f) => f.ipn));
   const canCreateProcedure = $derived(canEdit);
   let buildDialog = $state(false);
   const newBuildProcedure = () => (buildDialog = true);
@@ -373,7 +377,9 @@
       {/snippet}
       {#snippet meta()}
         <span class="mono" data-testid="ipn">{rev ? rev.ipn : detail!.summary.ipn}</span>
-        {#if detail!.ipns.length > 1}<span class="small muted"> · also {detail!.ipns.filter((i) => i !== (rev?.ipn ?? detail!.summary.ipn)).join(', ')}</span>{/if}
+        <!-- Older filings of a catalogue part are its other numbers; a designed part's other revisions are in the revision menu. -->
+        {#if !designed && detail!.ipns.length > 1}<span class="small muted"> · also {detail!.ipns.filter((i) => i !== detail!.summary.ipn).join(', ')}</span>{/if}
+        {#if formerIpns.length}<span class="small muted" title="Its number in the system it was imported from"> · was <span class="mono">{formerIpns.join(', ')}</span></span>{/if}
         {#if detail!.copied_from}<span class="small"> · copied from <a href={`/w/${id}/parts/${detail!.copied_from.id}`} onclick={navigate}>{detail!.copied_from.name}</a></span>{/if}
         {#if part!.imported_from}<span class="small"> · imported from <span class="mono">{part!.imported_from.ipn}</span>{part!.imported_from.workspace_name ? ` in ${part!.imported_from.workspace_name}` : ''}</span>{/if}
         {#if live.presence.filter((p) => p.key !== live.myKey).length}
@@ -424,13 +430,16 @@
 
     {#if designed}
       <div class="row wrap card rev-bar">
-        <div class="seg" role="group" aria-label="Revision">
-          {#each part.revisions as r (r.id)}
-            <button class="seg-btn" aria-pressed={rev?.id === r.id} onclick={() => setParam('rev', r.letter)} title={r.ipn}>
-              Rev {r.letter}
-            </button>
-          {/each}
-        </div>
+        <!-- The newest revision shows by default; older ones are one pick away, not all on screen. -->
+        {#if part.revisions.length > 1}
+          <select class="rev-select" aria-label="Revision" value={rev?.letter} onchange={(e) => setParam('rev', (e.currentTarget as HTMLSelectElement).value)}>
+            {#each [...part.revisions].reverse() as r, i (r.id)}
+              <option value={r.letter}>Rev {r.letter}{!r.locked ? ' · draft' : i === 0 || (i === 1 && !part.revisions.at(-1)?.locked) ? ' · latest' : ' · older'}</option>
+            {/each}
+          </select>
+        {:else if rev}
+          <strong>Rev {rev.letter}</strong>
+        {/if}
         {#if rev}
           {#if rev.locked}
             <span class="tag tag-locked">Locked{rev.superseded_by ? ` · superseded by Rev ${part.revisions.find((r) => r.id === rev.superseded_by)?.letter}` : ''}</span>
@@ -616,10 +625,10 @@
       <NewProcedureDialog bind:open={buildDialog} workspaceId={id} initialTitle={`Build ${part.name}`} destination={(pid) => `/p/${pid}/rev/A?makes=${partId}`} />
     {/if}
 
-    {#if procs.some((p) => p.role !== 'output') || (!designed && procs.length)}
+    {#if users.length}
       <h2>Used by procedures</h2>
       <ul class="list card">
-        {#each procs.filter((p) => p.role !== 'output') as p (p.revision_id + p.role)}
+        {#each users as p (p.revision_id + p.role)}
           <li><a href={`/p/${p.procedure_id}/rev/${p.letter}`} onclick={navigate}>{p.title}</a> <span class="small muted">Rev {p.letter} {ROLE[p.role]}</span></li>
         {/each}
       </ul>
@@ -631,7 +640,7 @@
         {#each usedIn as u (u.part.id)}
           <li>
             <a href={`/w/${id}/parts/${u.part.id}`} onclick={navigate}><span class="mono small">{u.part.ipn}</span> {u.part.name}</a>
-            <span class="small muted">Rev {u.revisions.join(', ')}</span>
+            <span class="small muted">Rev {u.revisions.at(-1)}</span>
           </li>
         {/each}
       </ul>
