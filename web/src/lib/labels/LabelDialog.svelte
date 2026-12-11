@@ -14,7 +14,11 @@
 
   let labels = $state<LabelData[]>([]);
   let error = $state('');
-  let size = $state<SizeId>('dk62');
+  // Remembered on this device (docs/ui-flows/stock/print-a-label.md).
+  const SIZE_KEY = 'procedures.labelSize';
+  const saved = localStorage.getItem(SIZE_KEY);
+  let size = $state<SizeId>(SIZES.some((s) => s.id === saved) ? (saved as SizeId) : 'dk62');
+  $effect(() => localStorage.setItem(SIZE_KEY, size));
   let thickness = $state('0.2');
 
   $effect(() => {

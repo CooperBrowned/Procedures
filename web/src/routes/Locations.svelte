@@ -1,4 +1,5 @@
 <script lang="ts">
+  import CountLocationDialog from '../lib/inventory/CountLocationDialog.svelte';
   import { onDestroy } from 'svelte';
   import { isNoAccess, workspaces, type Member, type WorkspaceDetail } from '../lib/api';
   import Dialog from '../lib/components/Dialog.svelte';
@@ -97,6 +98,7 @@
     history = await api.locationHistory(selected).catch(() => []);
   }
   let labelOpen = $state(false);
+  let counting = $state(false);
 </script>
 
 {#snippet branch(parent: string | null, depth: number)}
@@ -133,6 +135,7 @@
           <div class="row wrap">
             <h2 class="grow">{view.path.join(' › ')}{#if view.location.inactive}<span class="tag tag-muted">Retired</span>{/if}</h2>
             <button class="button small" onclick={() => (labelOpen = true)}>Label</button>
+            {#if canEdit && view.items.length}<button class="button small" onclick={() => (counting = true)}>Count this location</button>{/if}
             {#if canEdit && !view.location.inactive}
               <button class="button small primary" onclick={() => ((name = ''), (formError = ''), (adding = true))}>Add location inside</button>
               <button class="button small" onclick={() => ((name = view!.location.name), (formError = ''), (renaming = true))}>Rename</button>
@@ -176,6 +179,8 @@
       {/if}
     </div>
   </section>
+
+  {#if view}<CountLocationDialog bind:open={counting} workspaceId={id} where={view.path.at(-1) ?? 'here'} items={view.items} ondone={loadView} />{/if}
 
   <Dialog bind:open={adding} title="Add location">
     <form class="stack" onsubmit={(e) => (e.preventDefault(), act(() => api.addLocation(name.trim(), selected), 'Location added'))}>

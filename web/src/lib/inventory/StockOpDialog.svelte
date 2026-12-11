@@ -5,6 +5,7 @@
   import { inventory, itemName, type ItemView, type Location, type StockItem, type StockOpName } from './api';
   import LocationSelect from './LocationSelect.svelte';
   import PartPicker from './PartPicker.svelte';
+  import { recentLocations, recentReasons, useLocation, useReason } from './remember';
 
   // STK-05: one operation on one stock item. The server checks everything again and refuses
   // anything that would go below zero (STK-06), with the shortfall.
@@ -25,19 +26,26 @@
   let parents = $state<ItemView[]>([]);
   let error = $state('');
   let busy = $state(false);
+  let recentLocs = $state<string[]>([]);
+  let reasons = $state<string[]>([]);
+  // One-tap reasons: the usual ones for a count, plus the last few typed here.
+  const reasonChips = $derived([...new Set([...(op === 'adjust' ? ['Spot check', 'Cycle count'] : []), ...reasons])].slice(0, 5));
 
   const it = $derived(view.item);
   const serial = $derived(it.tracking === 'serial');
   const u = $derived(view.unit ?? 'ea');
-  const TITLES = { move: 'Move', adjust: 'Correct the count', split: 'Split', 'use-up': 'Use up', install: 'Install', uninstall: 'Remove (uninstall)', status: 'Change status', scrap: 'Scrap', damaged: 'Mark damaged', ok: 'Mark OK' } as const;
+  const TITLES = { move: 'Move', adjust: 'Count', split: 'Split', 'use-up': 'Use', install: 'Install', uninstall: 'Remove (uninstall)', status: 'Change status', scrap: 'Scrap', damaged: 'Mark damaged', ok: 'Mark OK' } as const;
 
   $effect(() => {
     const o = op;
     untrack(() => {
       open = o !== null;
       if (o) {
-        qty = o === 'adjust' ? it.qty : '';
+        // A count starts empty, so the old number isn't typed over by accident (count-stock.md).
+        qty = '';
         unit = to = reason = error = '';
+        recentLocs = recentLocations(workspaceId);
+        reasons = recentReasons(workspaceId);
         parent = null;
         parents = [];
       }
@@ -88,6 +96,8 @@
           res = await api.stockOp(it.id, 'status', { status: op, reason: r });
           break;
       }
+      if (reason.trim()) useReason(workspaceId, reason);
+      if (to && (op === 'move' || op === 'uninstall')) useLocation(workspaceId, to);
       open = false;
       ondone(res.items);
     } catch (err) {
@@ -110,10 +120,16 @@
           <!-- Counted parts can be entered by weight (g) when the part has a unit mass; the server converts. -->
           {#if u !== 'ea' || view.part?.form === 'count'}<label>Unit <input class="short" bind:value={unit} placeholder={u} title={u === 'ea' ? 'ea, or g to enter it by weight (needs the part’s unit mass)' : undefined} /></label>{/if}
         </div>
-        <p class="small muted">There’s {it.qty} {u} in this item.</p>
+        <div class="row wrap">
+          <p class="small muted grow">{op === 'adjust' ? 'The record says' : 'There’s'} {it.qty} {u} in this item.</p>
+          {#if op === 'use-up' || op === 'move' || op === 'split'}
+            <div class="pick-chips"><button type="button" class="pick-chip" aria-pressed={qty === it.qty} onclick={() => (qty = it.qty)}>All of it</button></div>
+          {/if}
+        </div>
       {/if}
       {#if op === 'move' || op === 'uninstall'}
-        <LocationSelect {locations} bind:value={to} label={op === 'move' ? 'Move to' : 'Put it in'} exclude={op === 'move' && it.location_id ? [it.location_id] : []} />
+        <!-- No destination is preselected, so a careless tap can't move stock (move-stock.md). -->
+        <LocationSelect {locations} bind:value={to} label={op === 'move' ? 'Move to' : 'Put it in'} exclude={op === 'move' && it.location_id ? [it.location_id] : []} recent={recentLocs} {workspaceId} />
       {/if}
       {#if op === 'install'}
         {#if parent}
@@ -132,6 +148,11 @@
       {/if}
       {#if op === 'adjust' || op === 'use-up' || op === 'scrap' || op === 'damaged'}
         <label>Reason{op === 'damaged' ? ' (optional)' : ''} <input bind:value={reason} maxlength="2000" required={op !== 'damaged'} /></label>
+        {#if reasonChips.length}
+          <div class="pick-chips" role="group" aria-label="Recent reasons">
+            {#each reasonChips as r (r)}<button type="button" class="pick-chip" aria-pressed={reason === r} onclick={() => (reason = r)}>{r}</button>{/each}
+          </div>
+        {/if}
       {/if}
       {#if op === 'use-up'}<p class="small muted">Used up means gone into something for good. To put it inside an assembly where it can come out again, use Install.</p>{/if}
       {#if op === 'scrap'}<p class="small muted">Scrapped stock is kept on record but leaves its location for good.</p>{/if}

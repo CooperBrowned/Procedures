@@ -114,10 +114,7 @@
       {unit}
       next={stock?.next ?? null}
       {locations}
-      onadded={(n) => {
-        feedback.toast(n > 1 ? `${n} items added` : 'Stock added');
-        load();
-      }}
+      onadded={() => load()}
     />
   {/if}
   <Dialog bind:open={showHistory} title={`Stock history: ${part.name}`}>

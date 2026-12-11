@@ -753,6 +753,36 @@ code {
   text-decoration: underline;
 }
 
+/* A page's main actions: inline on desktop; on a phone, a bar just above the tabs (§6). */
+.phone-bar {
+  display: contents;
+}
+
+@media (max-width: 767px) {
+  body.has-bottom-tabs .phone-bar {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: calc(57px + env(safe-area-inset-bottom));
+    z-index: 19;
+    display: flex;
+    gap: 8px;
+    padding: 8px var(--gutter);
+    background: var(--bar-bg);
+    -webkit-backdrop-filter: saturate(180%) blur(20px);
+    backdrop-filter: saturate(180%) blur(20px);
+    border-top: 1px solid var(--separator);
+  }
+
+  body.has-bottom-tabs .phone-bar > .button {
+    flex: 1;
+  }
+
+  body.has-bottom-tabs main:has(.phone-bar) {
+    padding-bottom: calc(150px + env(safe-area-inset-bottom));
+  }
+}
+
 /* ---- Page header --------------------------------------------------------------------------- */
 
 .page-head {
@@ -1254,6 +1284,45 @@ textarea.invalid {
 
 .chip-remove:hover {
   background: var(--surface-3);
+}
+
+/* One-tap choices: recent locations, reasons, "All of it" (remembered defaults). */
+.pick-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pick-chip {
+  font: inherit;
+  font-size: var(--fs-sm);
+  min-height: 32px;
+  padding: 4px 12px;
+  border: 1px solid var(--separator);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pick-chip:hover {
+  background: var(--surface-2);
+}
+
+.pick-chip[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  font-weight: 600;
+}
+
+@media (pointer: coarse) {
+  .pick-chip {
+    min-height: 44px;
+  }
 }
 
 /* ---- Tags ---------------------------------------------------------------------------------- */

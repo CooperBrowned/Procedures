@@ -6,7 +6,6 @@
   import PageHeader from '../lib/components/PageHeader.svelte';
   import { FORMS, inventory, leavesUnder, paramTemplates, pathOf, type ParamTemplate, type PartSummary, type TreeResponse } from '../lib/inventory/api';
   import { InventoryLive } from '../lib/inventory/live.svelte';
-  import InvNav from '../lib/inventory/InvNav.svelte';
   import NewPartDialog from '../lib/inventory/NewPartDialog.svelte';
   import BundleImportDialog from '../lib/exchange/BundleImportDialog.svelte';
   import ImportDialog from '../lib/exchange/ImportDialog.svelte';
@@ -127,7 +126,6 @@
         />
       {/snippet}
     </PageHeader>
-    <InvNav workspaceId={id} current="parts" />
     <ImportDialog bind:open={importing} workspaceId={id} tree={tree} ondone={loadParts} />
     <BundleImportDialog bind:open={importingBundle} workspaceId={id} tree={tree} />
 

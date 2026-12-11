@@ -2,8 +2,11 @@
   import { untrack } from 'svelte';
   import Dialog from '../components/Dialog.svelte';
   import { connection } from '../connection.svelte';
-  import { inventory, type Location, type Part } from './api';
+  import LabelDialog from '../labels/LabelDialog.svelte';
+  import { router } from '../router.svelte';
+  import { inventory, locationOptions, type Location, type Part, type StockItem } from './api';
   import LocationSelect from './LocationSelect.svelte';
+  import { recentLocations, useLocation, useStockPart } from './remember';
 
   // STK-08: add stock — an amount in any unit the part takes, or packs of a supplier listing;
   // the total paid gives the unit price. Serial and lot numbers are assigned by the server
@@ -16,7 +19,23 @@
     next,
     locations,
     onadded,
-  }: { open: boolean; workspaceId: string; part: Part; unit: string; next: string | null; locations: Location[]; onadded: (n: number) => void } = $props();
+    onanother,
+  }: {
+    open: boolean;
+    workspaceId: string;
+    part: Part;
+    unit: string;
+    next: string | null;
+    locations: Location[];
+    onadded: (n: number) => void;
+    /** From the Stock tab: "Add another part", keeping the location. */
+    onanother?: () => void;
+  } = $props();
+
+  // After adding: what happened, and the next things people do (add-stock-that-arrived.md §6).
+  let added = $state<{ items: StockItem[]; where: string } | null>(null);
+  let labelsOpen = $state(false);
+  let recent = $state<string[]>([]);
 
   const locked = $derived(part.revisions.filter((r) => r.locked));
   let revision = $state('');
@@ -45,7 +64,11 @@
       qty = packs = total = supplier = supplierLot = expiry = notes = error = '';
       qtyUnit = '';
       listing = part.suppliers.find((s) => s.preferred)?.id ?? part.suppliers[0]?.id ?? '';
-      location = location || 'root';
+      added = null;
+      // The last location used on this device in this workspace, if it's still there.
+      recent = recentLocations(workspaceId);
+      const live = locationOptions(locations).map((o) => o.id);
+      location = [location, ...recent].find((l) => l && live.includes(l)) ?? 'root';
     }
   }
 
@@ -65,7 +88,10 @@
         location_id: location,
         notes: notes.trim() || undefined,
       });
-      open = false;
+      useLocation(workspaceId, location);
+      const rev = part.revisions.find((x) => x.id === revision);
+      useStockPart(workspaceId, { id: part.id, name: part.name, ipn: rev?.ipn ?? part.filings.at(-1)?.ipn ?? '' });
+      added = { items: r.items, where: locationOptions(locations).find((o) => o.id === location)?.label ?? '' };
       onadded(r.items.length);
     } catch (err) {
       error = err instanceof Error ? err.message : String(err);
@@ -75,8 +101,28 @@
   }
 </script>
 
-<Dialog bind:open title={`Add stock: ${part.name}`}>
-  {#if part.kind === 'designed' && !locked.length}
+<Dialog bind:open title={added ? 'Stock added' : `Add stock: ${part.name}`}>
+  {#if added}
+    {@const total = added.items.reduce((a, it) => a + Number(it.qty), 0)}
+    {@const first = added.items[0]}
+    <div class="stack">
+      <p role="status">
+        Added {added.items.length > 1 ? `${added.items.length} items (${total}${unit === 'ea' ? '' : ` ${unit}`})` : `${first?.qty ?? ''}${unit === 'ea' ? '' : ` ${unit}`}`} of
+        <strong>{part.name}</strong>{added.where ? ` to ${added.where}` : ''}{first?.lot ? ` · lot ${first.lot}` : ''}{first?.serial ? ` · serial ${first.serial}${added.items.length > 1 ? ` to ${added.items.at(-1)?.serial}` : ''}` : ''}.
+      </p>
+      <div class="row wrap dialog-actions">
+        <button class="button" onclick={() => (labelsOpen = true)}>Print label{added.items.length > 1 ? 's' : ''}</button>
+        {#if added.items.length === 1}
+          <button class="button" onclick={() => ((open = false), router.go(`/w/${workspaceId}/stock/${first!.id}`))}>Open item</button>
+        {/if}
+        {#if onanother}
+          <button class="button primary" onclick={() => ((open = false), onanother())}>Add another part</button>
+        {:else}
+          <button class="button primary" onclick={() => (open = false)}>Done</button>
+        {/if}
+      </div>
+    </div>
+  {:else if part.kind === 'designed' && !locked.length}
     <p>Only locked revisions can be stocked. Lock Rev {part.revisions.at(-1)?.letter} first.</p>
     <div class="row dialog-actions"><button class="button" onclick={() => (open = false)}>Close</button></div>
   {:else}
@@ -118,7 +164,7 @@
         </p>
       {/if}
       <label>Total paid (USD) <input bind:value={total} inputmode="decimal" placeholder="Optional: gives the unit price" /></label>
-      <LocationSelect {locations} bind:value={location} />
+      <LocationSelect {locations} bind:value={location} {recent} {workspaceId} />
       <details>
         <summary>Supplier, lot and expiry</summary>
         <div class="stack-tight">
@@ -136,3 +182,20 @@
     </form>
   {/if}
 </Dialog>
+
+{#if added}
+  {@const rev = part.revisions.find((r) => r.id === added!.items[0]?.revision_id)}
+  <LabelDialog
+    bind:open={labelsOpen}
+    {workspaceId}
+    title={added.items.length > 1 ? `Labels: ${part.name}` : `Label: ${part.name}`}
+    records={added.items.map((it) => ({
+      kind: 'item' as const,
+      id: it.id,
+      ipn: rev?.ipn ?? part.filings.at(-1)?.ipn ?? '',
+      revision: rev?.letter ?? null,
+      name: part.name,
+      extra: it.serial ?? it.lot ?? null,
+    }))}
+  />
+{/if}

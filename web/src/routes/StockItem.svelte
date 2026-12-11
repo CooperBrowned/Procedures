@@ -6,7 +6,6 @@
   import LabelDialog from '../lib/labels/LabelDialog.svelte';
   import PageHeader from '../lib/components/PageHeader.svelte';
   import { inventory, itemName, money, STATUS_LABEL, unitMoney, type ItemDetail, type ItemView, type Location, type StockItem, type StockOpName } from '../lib/inventory/api';
-  import InvNav from '../lib/inventory/InvNav.svelte';
   import { InventoryLive } from '../lib/inventory/live.svelte';
   import LiveField from '../lib/inventory/LiveField.svelte';
   import PartPhotos from '../lib/inventory/PartPhotos.svelte';
@@ -104,24 +103,26 @@
       {#snippet actions()}
         <button class="button" onclick={() => (labelOpen = true)}>Label</button>
         {#if canEdit && live_}
-          <button class="button primary" onclick={() => (op = 'move')}>Move</button>
-          <Menu
+          <!-- Use and Move are the item's two main actions; on a phone they sit above the tabs (navigation.md §6). -->
+          <div class="phone-bar">
+            {#if it!.status !== 'damaged'}<button class="button" onclick={() => (op = 'use-up')}>Use</button>{/if}
+            <button class="button primary" onclick={() => (op = 'move')}>Move</button>
+            <Menu
             items={[
-              { label: 'Use up…', onselect: () => (op = 'use-up'), hidden: it!.status === 'damaged' },
-              { label: 'Correct the count…', onselect: () => (op = 'adjust'), hidden: it!.tracking === 'serial' },
+              { label: 'Count…', onselect: () => (op = 'adjust'), hidden: it!.tracking === 'serial' },
               { label: 'Split…', onselect: () => (op = 'split'), hidden: it!.tracking === 'serial' },
               { label: 'Install into…', onselect: () => (op = 'install'), hidden: it!.tracking !== 'serial' || it!.status !== 'ok' },
               { label: 'Mark damaged…', onselect: () => (op = 'damaged'), hidden: it!.status === 'damaged' },
               { label: 'Mark OK', onselect: () => (op = 'ok'), hidden: it!.status !== 'damaged' },
               { label: 'Scrap…', onselect: () => (op = 'scrap') },
             ]}
-          />
+            />
+          </div>
         {:else if canEdit && it!.status === 'installed'}
           <button class="button primary" onclick={() => (op = 'uninstall')}>Remove</button>
         {/if}
       {/snippet}
     </PageHeader>
-    <InvNav workspaceId={id} current="stock" />
     <LabelDialog
       bind:open={labelOpen}
       workspaceId={id}

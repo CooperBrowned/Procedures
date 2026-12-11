@@ -8,10 +8,12 @@
     label = 'Add a part',
     exclude = [],
     kind,
+    initial = '',
     onpick,
-  }: { workspaceId: string; label?: string; exclude?: string[]; kind?: Kind; onpick: (p: PartSummary) => void } = $props();
+  }: { workspaceId: string; label?: string; exclude?: string[]; kind?: Kind; initial?: string; onpick: (p: PartSummary) => void } = $props();
 
-  let q = $state('');
+  // svelte-ignore state_referenced_locally
+  let q = $state(initial);
   let results = $state<PartSummary[]>([]);
   let open = $state(false);
   let active = $state(0);

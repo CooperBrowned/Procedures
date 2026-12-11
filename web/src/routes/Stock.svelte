@@ -3,6 +3,7 @@
   import { isNoAccess, workspaces, type WorkspaceDetail } from '../lib/api';
   import LoadState from '../lib/components/LoadState.svelte';
   import PageHeader from '../lib/components/PageHeader.svelte';
+  import AddStockFlow from '../lib/inventory/AddStockFlow.svelte';
   import ScanMove from '../lib/scan/ScanMove.svelte';
   import { inventory, locationOptions, STATUS_LABEL, type ItemView, type Location } from '../lib/inventory/api';
   import InvNav from '../lib/inventory/InvNav.svelte';
@@ -59,6 +60,7 @@
   onDestroy(off);
   const options = $derived(locationOptions(locations, true));
   let scanMove = $state(false);
+  let adding = $state(false);
   const canEdit = $derived(!!ws && !ws.archived && (ws.role === 'editor' || ws.role === 'admin'));
 </script>
 
@@ -72,11 +74,15 @@
       {/snippet}
       {#snippet actions()}
         <a class="button" href={inventory(id).stockCsvUrl({ location, status, q: q.trim() })} download="stock-on-hand.csv">{q || location || status ? 'Export these' : 'Export CSV'}</a>
-        {#if canEdit}<button class="button" onclick={() => (scanMove = true)}>Scan to move</button>{/if}
+        {#if canEdit}
+          <button class="button" onclick={() => (scanMove = true)}>Scan to move</button>
+          <div class="phone-bar"><button class="button primary" onclick={() => (adding = true)}>Add stock</button></div>
+        {/if}
       {/snippet}
     </PageHeader>
     <InvNav workspaceId={id} current="stock" />
     <ScanMove bind:open={scanMove} />
+    <AddStockFlow bind:open={adding} workspaceId={id} onadded={load} />
 
     <div class="row wrap">
       <input class="grow" type="search" aria-label="Search stock" placeholder="Part, part number, serial, lot…" value={q} oninput={(e) => setParam('q', (e.currentTarget as HTMLInputElement).value || null)} />
@@ -102,8 +108,8 @@
         {#if q || location || status}
           <p class="muted">Nothing matches.</p>
         {:else}
-          <p class="muted">No stock yet. Stock is added to a part: open it and use <strong>Add stock</strong>.</p>
-          <div class="row"><a class="button" href={`/w/${id}/parts`} onclick={navigate}>Go to Parts</a></div>
+          <p class="muted">No stock yet.</p>
+          {#if canEdit}<div class="row"><button class="button primary" onclick={() => (adding = true)}>Add stock</button></div>{/if}
         {/if}
       </div>
     {:else}

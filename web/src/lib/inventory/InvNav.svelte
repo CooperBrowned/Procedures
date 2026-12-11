@@ -1,18 +1,20 @@
 <script lang="ts">
   import { navigate } from '../router.svelte';
 
-  // The inventory sections of a workspace, shown under each inventory page's title.
-  let { workspaceId, current }: { workspaceId: string; current: 'parts' | 'stock' | 'locations' | 'low-stock' } = $props();
+  // The Stock tab's views (docs/ui-flows/navigation.md §3): everything, by location, and what's low.
+  // Parts has its own tab now.
+  let { workspaceId, current }: { workspaceId: string; current: 'stock' | 'locations' | 'low-stock' | 'parts' } = $props();
   const links = [
-    ['parts', 'Parts'],
-    ['stock', 'Stock'],
-    ['locations', 'Locations'],
+    ['stock', 'All stock'],
+    ['locations', 'By location'],
     ['low-stock', 'Low stock'],
   ] as const;
 </script>
 
-<nav class="inv-nav" aria-label="Inventory">
-  {#each links as [key, label] (key)}
-    <a href={`/w/${workspaceId}/${key}`} onclick={navigate} aria-current={current === key ? 'page' : undefined}>{label}</a>
-  {/each}
-</nav>
+{#if current !== 'parts'}
+  <nav class="inv-nav" aria-label="Stock views">
+    {#each links as [key, label] (key)}
+      <a href={`/w/${workspaceId}/${key}`} onclick={navigate} aria-current={current === key ? 'page' : undefined}>{label}</a>
+    {/each}
+  </nav>
+{/if}
