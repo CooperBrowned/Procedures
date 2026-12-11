@@ -159,7 +159,14 @@ mod tests {
     }
 
     fn link() -> InviteLink {
-        InviteLink { role: WsRole::Editor, expires_ms: Some(1_000), max_uses: Some(2), uses: 0, domain: Some("umd.edu".into()), revoked: false }
+        InviteLink {
+            role: WsRole::Editor,
+            expires_ms: Some(1_000),
+            max_uses: Some(2),
+            uses: 0,
+            domain: Some("umd.edu".into()),
+            revoked: false,
+        }
     }
 
     #[test]

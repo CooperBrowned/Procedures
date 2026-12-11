@@ -1941,6 +1941,173 @@ details.card > summary {
   box-shadow: var(--shadow-2), 0 0 0 2px var(--accent);
 }
 
+
+/* ---- Inventory (§21–§22) ---- */
+.mono {
+  font-family: var(--mono);
+  font-size: 0.95em;
+}
+
+.seg.wrap {
+  flex-wrap: wrap;
+}
+
+.kv {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 16px;
+  margin: 0;
+}
+
+.kv dt {
+  color: var(--muted);
+}
+
+.kv dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.part-fields .kv {
+  grid-template-columns: min(11em, 40%) 1fr;
+  align-items: baseline;
+}
+
+.kv.card {
+  padding: 14px 16px;
+}
+
+.field-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 12px 16px;
+}
+
+.live-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.live-field input[readonly],
+.live-field textarea[readonly] {
+  background: var(--surface-2);
+}
+
+.param-row input {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.param-row .param-unit {
+  flex: 0 0 90px;
+}
+
+.cat-tree {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.cat-tree.card {
+  padding: 8px 12px;
+}
+
+.cat-row {
+  padding-top: 6px;
+}
+
+.cat-row .cat-tree {
+  padding-left: 22px;
+  border-left: 1px solid var(--separator);
+  margin-left: 10px;
+}
+
+.cat-code {
+  flex: 0 0 auto;
+  width: 4.5em;
+  text-transform: uppercase;
+}
+
+input.short {
+  width: 6em;
+}
+
+.cat-picker {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.cat-picker legend {
+  padding: 0;
+  margin-bottom: 6px;
+}
+
+.cat-picker select {
+  flex: 1 1 140px;
+  min-width: 0;
+}
+
+.decoder {
+  padding: 12px;
+  overflow-x: auto;
+}
+
+.decoder svg {
+  display: block;
+  width: 100%;
+  min-width: 640px;
+  height: auto;
+  border-radius: 8px;
+}
+
+.plain-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0;
+  padding: 14px 16px;
+}
+
+.supplier-edit {
+  border: 1px solid var(--separator);
+  padding: 12px;
+  margin: 0;
+}
+
+.cat-main {
+  flex: 1 1 260px;
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+
+.cat-main input.grow {
+  min-width: 0;
+}
+
+.supplier-list {
+  gap: 0;
+}
+
+.supplier-list > li {
+  padding: 12px 16px;
+}
+
+.supplier-list > li + li {
+  border-top: 1px solid var(--separator);
+}
+
+.rev-bar {
+  padding: 8px 12px;
+}
+
+.history > li {
+  border-bottom: 1px solid var(--separator);
+  padding-bottom: 8px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .sorting [data-sort-group] {
     transition: none;

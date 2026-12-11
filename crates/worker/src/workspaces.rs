@@ -70,7 +70,11 @@ pub async fn create(req: Request, env: &Env) -> Result<Response, ApiError> {
     }
     let (id, mid) = (new_id()?, new_id()?);
     db.batch(vec![
-        stmt(&db, "INSERT INTO workspaces (id, name, created_by, created_ms, updated_ms) VALUES (?1, ?2, ?3, ?4, ?4)", &[s(&id), s(&name), s(&user.id), n(now)])?,
+        stmt(
+            &db,
+            "INSERT INTO workspaces (id, name, created_by, created_ms, updated_ms) VALUES (?1, ?2, ?3, ?4, ?4)",
+            &[s(&id), s(&name), s(&user.id), n(now)],
+        )?,
         stmt(
             &db,
             "INSERT INTO workspace_members (id, workspace_id, user_id, role, added_by, created_ms) VALUES (?1, ?2, ?3, 'admin', ?3, ?4)",
@@ -125,14 +129,27 @@ pub async fn update(req: Request, env: &Env, id: &str) -> Result<Response, ApiEr
     if let Some(raw) = &body.name {
         let name = ws_name(raw)?;
         batch.push(stmt(&db, "UPDATE workspaces SET name = ?2, updated_ms = ?3 WHERE id = ?1", &[s(id), s(&name), n(now)])?);
-        batch.push(audit(&db, now, Some(&user.id), "workspace.renamed", "workspace", id, None, serde_json::json!({ "from": ws.name, "to": name }))?);
+        batch.push(audit(
+            &db,
+            now,
+            Some(&user.id),
+            "workspace.renamed",
+            "workspace",
+            id,
+            None,
+            serde_json::json!({ "from": ws.name, "to": name }),
+        )?);
     }
     if let Some(archived) = body.archived {
         if ws.personal && archived {
             return Err(ApiError::bad_request("your personal workspace can't be archived"));
         }
         if archived != ws.archived {
-            batch.push(stmt(&db, "UPDATE workspaces SET archived = ?2, updated_ms = ?3 WHERE id = ?1", &[s(id), n(archived as u64), n(now)])?);
+            batch.push(stmt(
+                &db,
+                "UPDATE workspaces SET archived = ?2, updated_ms = ?3 WHERE id = ?1",
+                &[s(id), n(archived as u64), n(now)],
+            )?);
             let action = if archived { "workspace.archived" } else { "workspace.unarchived" };
             batch.push(audit(&db, now, Some(&user.id), action, "workspace", id, None, serde_json::json!({}))?);
         }
@@ -246,9 +263,13 @@ async fn admin_count(db: &D1Database, ws_id: &str) -> Result<usize, ApiError> {
     struct C {
         c: f64,
     }
-    Ok(first::<C>(db, "SELECT COUNT(*) AS c FROM workspace_members WHERE workspace_id = ?1 AND role = 'admin' AND user_id IS NOT NULL", &[s(ws_id)])
-        .await?
-        .map_or(0, |c| c.c as usize))
+    Ok(first::<C>(
+        db,
+        "SELECT COUNT(*) AS c FROM workspace_members WHERE workspace_id = ?1 AND role = 'admin' AND user_id IS NOT NULL",
+        &[s(ws_id)],
+    )
+    .await?
+    .map_or(0, |c| c.c as usize))
 }
 
 #[derive(Deserialize)]
@@ -285,7 +306,16 @@ pub async fn set_role(req: Request, env: &Env, id: &str, member_id: &str) -> Res
     let now = now_ms();
     db.batch(vec![
         stmt(&db, "UPDATE workspace_members SET role = ?2 WHERE id = ?1", &[s(&t.id), s(role.as_str())])?,
-        audit(&db, now, Some(&user.id), "workspace.role_changed", "workspace", id, None, serde_json::json!({ "member": t.id, "from": t.role, "to": role.as_str() }))?,
+        audit(
+            &db,
+            now,
+            Some(&user.id),
+            "workspace.role_changed",
+            "workspace",
+            id,
+            None,
+            serde_json::json!({ "member": t.id, "from": t.role, "to": role.as_str() }),
+        )?,
     ])
     .await?;
     http::json(&members(&db, id).await?)
@@ -310,7 +340,16 @@ pub async fn remove_member(req: &Request, env: &Env, id: &str, member_id: &str) 
     let now = now_ms();
     db.batch(vec![
         stmt(&db, "DELETE FROM workspace_members WHERE id = ?1", &[s(&t.id)])?,
-        audit(&db, now, Some(&user.id), if is_self { "workspace.left" } else { "workspace.member_removed" }, "workspace", id, None, serde_json::json!({ "member": t.id, "user_id": t.user_id, "role": t.role }))?,
+        audit(
+            &db,
+            now,
+            Some(&user.id),
+            if is_self { "workspace.left" } else { "workspace.member_removed" },
+            "workspace",
+            id,
+            None,
+            serde_json::json!({ "member": t.id, "user_id": t.user_id, "role": t.role }),
+        )?,
     ])
     .await?;
     http::json(&serde_json::json!({ "ok": true }))
@@ -365,7 +404,14 @@ pub async fn create_invite(req: Request, env: &Env, id: &str) -> Result<Response
         return Err(ApiError::bad_request("your personal workspace can't have other members"));
     }
     let domain = body.domain.and_then(|d| procedures_core::access::normalise_domain(&d));
-    let link = InviteLink { role: role_param(&body.role)?, expires_ms: body.expires_ms, max_uses: body.max_uses, uses: 0, domain: domain.clone(), revoked: false };
+    let link = InviteLink {
+        role: role_param(&body.role)?,
+        expires_ms: body.expires_ms,
+        max_uses: body.max_uses,
+        uses: 0,
+        domain: domain.clone(),
+        revoked: false,
+    };
     link.validate_new().map_err(|e| ApiError::bad_request(e.to_string()))?;
     let now = now_ms();
     let (lid, token) = (new_id()?, random_token()?);
@@ -398,7 +444,11 @@ pub async fn revoke_invite(req: &Request, env: &Env, id: &str, link_id: &str) ->
     require_ws(&db, &user, id, WsRole::Admin).await?;
     let now = now_ms();
     db.batch(vec![
-        stmt(&db, "UPDATE invite_links SET revoked_ms = ?3 WHERE id = ?1 AND workspace_id = ?2 AND revoked_ms IS NULL", &[s(link_id), s(id), n(now)])?,
+        stmt(
+            &db,
+            "UPDATE invite_links SET revoked_ms = ?3 WHERE id = ?1 AND workspace_id = ?2 AND revoked_ms IS NULL",
+            &[s(link_id), s(id), n(now)],
+        )?,
         audit(&db, now, Some(&user.id), "workspace.invite_revoked", "workspace", id, None, serde_json::json!({ "link": link_id }))?,
     ])
     .await?;
@@ -507,7 +557,16 @@ pub async fn accept_invite(req: &Request, env: &Env, token: &str) -> Result<Resp
              ON CONFLICT(workspace_id, user_id) WHERE user_id IS NOT NULL DO UPDATE SET role = excluded.role",
             &[s(&mid), s(&l.workspace_id), s(&user.id), s(link.role.as_str()), n(now)],
         )?,
-        audit(&db, now, Some(&user.id), "workspace.joined_by_link", "workspace", &l.workspace_id, None, serde_json::json!({ "link": l.id, "role": link.role.as_str(), "previous": current.map(WsRole::as_str) }))?,
+        audit(
+            &db,
+            now,
+            Some(&user.id),
+            "workspace.joined_by_link",
+            "workspace",
+            &l.workspace_id,
+            None,
+            serde_json::json!({ "link": l.id, "role": link.role.as_str(), "previous": current.map(WsRole::as_str) }),
+        )?,
     ])
     .await?;
     http::json(&serde_json::json!({ "workspace_id": l.workspace_id, "role": link.role.as_str(), "joined": true }))

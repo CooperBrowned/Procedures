@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { library, type Listing } from '../lib/api';
+  import { library, workspaces, type Listing } from '../lib/api';
   import ImportDialog from '../lib/components/ImportDialog.svelte';
   import ItemList from '../lib/components/ItemList.svelte';
   import Menu from '../lib/components/Menu.svelte';
@@ -41,6 +41,12 @@
     void showInactive;
     load();
   });
+  // WS-03: the personal workspace has its own parts too.
+  let personalId = $state<string | null>(null);
+  workspaces
+    .list()
+    .then((l) => (personalId = l.find((w) => w.personal)?.id ?? null))
+    .catch(() => {});
   runsApi
     .assigned()
     .then((r) => (assigned = r))
@@ -56,6 +62,7 @@
         items={[
           { label: 'New folder', onselect: () => (newFolder = true) },
           { label: 'Import procedure…', onselect: () => (importing = true) },
+          { label: 'Parts', onselect: () => router.go(`/w/${personalId}/parts`), hidden: !personalId },
         ]}
       />
     {/snippet}

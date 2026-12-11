@@ -1,0 +1,147 @@
+<script lang="ts">
+  import { onDestroy } from 'svelte';
+  import { isNoAccess, workspaces, type WorkspaceDetail } from '../lib/api';
+  import LoadState from '../lib/components/LoadState.svelte';
+  import Menu from '../lib/components/Menu.svelte';
+  import PageHeader from '../lib/components/PageHeader.svelte';
+  import { FORMS, inventory, leavesUnder, pathOf, type PartSummary, type TreeResponse } from '../lib/inventory/api';
+  import { InventoryLive } from '../lib/inventory/live.svelte';
+  import NewPartDialog from '../lib/inventory/NewPartDialog.svelte';
+  import { navigate, router } from '../lib/router.svelte';
+  import { flag, setFlag, setParam } from '../lib/urlstate';
+
+  // PART-01, UI-07: a workspace's parts, searchable by name, any IPN, bare number or MPN, and
+  // filterable by category and kind. Updates live when anyone changes a part (PART-22).
+  let { id }: { id: string } = $props();
+
+  let ws = $state<WorkspaceDetail | null>(null);
+  let tree = $state<TreeResponse | null>(null);
+  let parts = $state<PartSummary[] | null>(null);
+  let error = $state('');
+  let noAccess = $state(false);
+  let creating = $state(false);
+
+  const q = $derived(router.param('q') ?? '');
+  const category = $derived(router.param('category') ?? '');
+  const kind = $derived((router.param('kind') ?? '') as '' | 'designed' | 'catalogue');
+  const showObsolete = $derived(flag('obsolete'));
+  const showVoid = $derived(flag('void'));
+  const canEdit = $derived(!!ws && !ws.archived && (ws.role === 'editor' || ws.role === 'admin'));
+
+  // svelte-ignore state_referenced_locally
+  const live = new InventoryLive(id);
+  const api = $derived(inventory(id));
+  onDestroy(() => live.close());
+
+  async function loadMeta() {
+    try {
+      const [w, t] = await Promise.all([workspaces.get(id), inventory(id).tree()]);
+      ws = w;
+      tree = t;
+    } catch (e) {
+      if (isNoAccess(e)) noAccess = true;
+      else error = e instanceof Error ? e.message : String(e);
+    }
+  }
+
+  let seq = 0;
+  async function loadParts() {
+    const mine = ++seq;
+    try {
+      const cats = category && tree ? leavesUnder(tree.tree, category) : undefined;
+      const r = await api.parts({ q: q.trim() || undefined, category: cats, kind: kind || undefined, obsolete: showObsolete, void: showVoid });
+      if (mine === seq) parts = r;
+    } catch (e) {
+      if (isNoAccess(e)) noAccess = true;
+      else error = e instanceof Error ? e.message : String(e);
+    }
+  }
+
+  loadMeta();
+  $effect(() => {
+    void [q, category, kind, showObsolete, showVoid, tree];
+    const t = setTimeout(loadParts, q ? 150 : 0);
+    return () => clearTimeout(t);
+  });
+  const off = live.on({ parts: () => loadParts(), tree: () => loadMeta() });
+  onDestroy(off);
+
+  const branches = $derived(
+    tree ? tree.tree.categories.map((c) => ({ id: c.id, label: pathOf(tree!.tree, c.id).map((x) => x.name).join(' › '), prefix: tree!.info[c.id]?.prefix ?? '' })).sort((a, b) => a.prefix.localeCompare(b.prefix)) : [],
+  );
+  const catName = (p: PartSummary) => (tree && tree.tree.year === p.year ? (pathOf(tree.tree, p.category_id).at(-1)?.name ?? '') : '');
+  const formIcon = (f: string) => FORMS.find((x) => x.value === f)?.icon ?? '#';
+</script>
+
+{#if noAccess}
+  <section class="stack">
+    <PageHeader title="No access" />
+    <p>You’re not a member of this workspace, or it doesn’t exist.</p>
+    <p><a href="/w" onclick={navigate}>Your workspaces</a></p>
+  </section>
+{:else if ws && tree}
+  <section class="stack">
+    <PageHeader title="Parts">
+      {#snippet crumbs()}
+        <nav class="crumbs small" aria-label="Location">
+          {#if ws!.personal}<a href="/" onclick={navigate}>Personal</a>{:else}<a href="/w" onclick={navigate}>Workspaces</a> <span aria-hidden="true">›</span> <a href={`/w/${id}`} onclick={navigate}>{ws!.name}</a>{/if}
+        </nav>
+      {/snippet}
+      {#snippet meta()}
+        {tree!.tree.categories.length} categories · year {String(tree!.tree.year).padStart(2, '0')}
+        {#if live.status !== 'online'}<span class="tag tag-warn">{live.status === 'connecting' ? 'Connecting…' : 'Offline: inventory needs a connection'}</span>{/if}
+      {/snippet}
+      {#snippet actions()}
+        {#if canEdit}<button class="button primary" onclick={() => (creating = true)}>New part</button>{/if}
+        <Menu items={[{ label: 'Categories & part numbers', onselect: () => router.go(`/w/${id}/categories`) }]} />
+      {/snippet}
+    </PageHeader>
+
+    <div class="row wrap">
+      <input class="grow" type="search" aria-label="Search parts" placeholder="Name, part number, MPN…" value={q} oninput={(e) => setParam('q', (e.currentTarget as HTMLInputElement).value || null)} />
+      <select aria-label="Category" value={category} onchange={(e) => setParam('category', (e.currentTarget as HTMLSelectElement).value || null)}>
+        <option value="">All categories</option>
+        {#each branches as b (b.id)}<option value={b.id}>{b.prefix} — {b.label}</option>{/each}
+      </select>
+      <select aria-label="Kind" value={kind} onchange={(e) => setParam('kind', (e.currentTarget as HTMLSelectElement).value || null)}>
+        <option value="">Designed & catalogue</option>
+        <option value="designed">Designed</option>
+        <option value="catalogue">Catalogue</option>
+      </select>
+      <label class="chip-toggle"><input type="checkbox" checked={showObsolete} onchange={(e) => setFlag('obsolete', (e.currentTarget as HTMLInputElement).checked)} /> Obsolete</label>
+      <label class="chip-toggle"><input type="checkbox" checked={showVoid} onchange={(e) => setFlag('void', (e.currentTarget as HTMLInputElement).checked)} /> Void</label>
+    </div>
+
+    {#if parts === null}
+      <LoadState {error} onretry={loadParts} />
+    {:else if parts.length === 0}
+      <p class="card empty muted">
+        {#if q || category || kind}No parts match.{:else if !tree.tree.categories.length}No parts yet. Set up categories first: every part number includes its category’s code.{:else}No parts yet.{/if}
+      </p>
+    {:else}
+      <ul class="items card" aria-label="Parts">
+        {#each parts as p (p.id)}
+          <li>
+            <a class="item" href={`/w/${id}/parts/${p.id}`} onclick={navigate}>
+              <span class="item-icon" aria-hidden="true" title={p.form}>{formIcon(p.form)}</span>
+              <span class="item-text">
+                <span class="item-title-line">
+                  <span class="item-name">{p.name}</span>
+                  {#if p.void}<span class="tag tag-warn">Void</span>{:else if p.obsolete}<span class="tag tag-muted">Obsolete</span>{/if}
+                  {#if p.is_mix}<span class="tag">Mix</span>{/if}
+                  {#if p.kind === 'designed' && !p.released}<span class="tag tag-draft">Draft</span>{/if}
+                </span>
+                <span class="item-meta"><span class="mono">{p.ipn}</span>{#if catName(p)}{' · '}{catName(p)}{/if}</span>
+              </span>
+            </a>
+          </li>
+        {/each}
+      </ul>
+      {#if parts.length >= 200}<p class="small muted">Showing the newest 200. Search or filter to narrow it down.</p>{/if}
+    {/if}
+  </section>
+
+  <NewPartDialog bind:open={creating} workspaceId={id} {tree} {category} />
+{:else}
+  <LoadState {error} onretry={loadMeta} />
+{/if}

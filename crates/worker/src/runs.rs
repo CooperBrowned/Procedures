@@ -346,4 +346,3 @@ pub async fn assigned(req: &Request, env: &Env) -> Result<Response, ApiError> {
     }
     http::json(&visible)
 }
-

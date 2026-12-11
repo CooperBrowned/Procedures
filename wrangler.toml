@@ -38,11 +38,17 @@ GOOGLE_CLIENT_ID = ""
 bindings = [
   { name = "DRAFTS", class_name = "DraftRoom" },
   { name = "RUNS", class_name = "RunRoom" },
+  # INV-01: one per workspace — part numbers, categories, parts, stock and their ledger.
+  { name = "WORKSPACES", class_name = "WorkspaceRoom" },
 ]
 
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["DraftRoom", "RunRoom"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["WorkspaceRoom"]
 
 # Images (IMG-*): private, served only through the Worker (IMG-07).
 [[r2_buckets]]

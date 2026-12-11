@@ -85,11 +85,21 @@ struct ItemRow {
 
 pub async fn load_item(db: &D1Database, kind: Kind, id: &str) -> Result<Option<Item>, ApiError> {
     let sql = match kind {
-        Kind::Procedure => "SELECT id, title AS name, owner_id, folder_id AS parent_id, inactive, workspace_id FROM procedures WHERE id = ?1",
+        Kind::Procedure => {
+            "SELECT id, title AS name, owner_id, folder_id AS parent_id, inactive, workspace_id FROM procedures WHERE id = ?1"
+        }
         Kind::Folder => "SELECT id, name, owner_id, parent_id, inactive, workspace_id FROM folders WHERE id = ?1",
     };
     let row: Option<ItemRow> = first(db, sql, &[s(id)]).await?;
-    Ok(row.map(|r| Item { kind, id: r.id, name: r.name, owner_id: r.owner_id, parent_id: r.parent_id, inactive: r.inactive, workspace_id: r.workspace_id }))
+    Ok(row.map(|r| Item {
+        kind,
+        id: r.id,
+        name: r.name,
+        owner_id: r.owner_id,
+        parent_id: r.parent_id,
+        inactive: r.inactive,
+        workspace_id: r.workspace_id,
+    }))
 }
 
 /// A workspace as one user sees it.

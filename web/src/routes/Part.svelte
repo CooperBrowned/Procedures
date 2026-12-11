@@ -1,0 +1,528 @@
+<script lang="ts">
+  import { onDestroy } from 'svelte';
+  import { isNoAccess, workspaces, type Member, type WorkspaceDetail } from '../lib/api';
+  import Dialog from '../lib/components/Dialog.svelte';
+  import LoadState from '../lib/components/LoadState.svelte';
+  import Markdown from '../lib/components/Markdown.svelte';
+  import Menu from '../lib/components/Menu.svelte';
+  import PageHeader from '../lib/components/PageHeader.svelte';
+  import { FORMS, inventory, money, pathOf, TRACKING, type LedgerEntry, type Parameter, type Part, type PartDetail, type Revision, type TreeResponse } from '../lib/inventory/api';
+  import { InventoryLive } from '../lib/inventory/live.svelte';
+  import CategoryPicker from '../lib/inventory/CategoryPicker.svelte';
+  import LiveField from '../lib/inventory/LiveField.svelte';
+  import SuppliersDialog from '../lib/inventory/SuppliersDialog.svelte';
+  import { navigate, router } from '../lib/router.svelte';
+  import { formatTime } from '../lib/time';
+  import { confirmAction, feedback } from '../lib/ui/feedback.svelte';
+  import { setParam } from '../lib/urlstate';
+
+  // PART-06..24: one part. Designed parts show one revision at a time; a locked revision is
+  // frozen for good (PART-15) while part-level fields stay editable (PART-16). Editing is a mode
+  // you switch on, and others see who is editing which field as they type (PART-22).
+  let { id, partId }: { id: string; partId: string } = $props();
+
+  let ws = $state<WorkspaceDetail | null>(null);
+  let tree = $state<TreeResponse | null>(null);
+  let detail = $state<PartDetail | null>(null);
+  let members = $state<Member[]>([]);
+  let history = $state<LedgerEntry[] | null>(null);
+  let error = $state('');
+  let noAccess = $state(false);
+  let editing = $state(false);
+  const dialogs = $state({ void: false, refile: false, revision: false, history: false, suppliers: false });
+
+  // svelte-ignore state_referenced_locally
+  const live = new InventoryLive(id);
+  // svelte-ignore state_referenced_locally
+  const api = inventory(id);
+  onDestroy(() => live.close());
+
+  const part = $derived(detail?.part ?? null);
+  const canEdit = $derived(!!ws && !ws.archived && (ws.role === 'editor' || ws.role === 'admin') && !part?.void);
+  const isAdmin = $derived(ws?.role === 'admin' && !ws.archived);
+  const designed = $derived(part?.kind === 'designed');
+  const revParam = $derived(router.param('rev'));
+  const rev = $derived.by((): Revision | null => {
+    if (!part || part.kind !== 'designed') return null;
+    return part.revisions.find((r) => r.letter === revParam) ?? part.revisions.find((r) => !r.locked) ?? part.revisions.at(-1) ?? null;
+  });
+  const draft = $derived(part?.revisions.find((r) => !r.locked) ?? null);
+  const revEditable = $derived(canEdit && editing && !!rev && !rev.locked);
+  const partEditable = $derived(canEdit && editing);
+  // Description, form, factors and parameters belong to the revision for designed parts.
+  const body = $derived(rev ?? part);
+  const who = (userId: string) => members.find((m) => m.user_id === userId)?.name ?? members.find((m) => m.user_id === userId)?.email ?? 'Someone';
+
+  async function load() {
+    try {
+      const [w, t, d] = await Promise.all([workspaces.get(id), api.tree(), api.part(partId)]);
+      ws = w;
+      tree = t;
+      detail = d;
+      error = '';
+      workspaces.members(id).then((m) => (members = m)).catch(() => {});
+    } catch (e) {
+      if (isNoAccess(e)) noAccess = true;
+      else error = e instanceof Error ? e.message : String(e);
+    }
+  }
+  load();
+  // svelte-ignore state_referenced_locally
+  live.view(partId);
+  const off = live.on({
+    part: (p, summary) => {
+      if (p.id === partId && detail) detail = { ...detail, part: p, summary };
+      if (dialogs.history) loadHistory();
+    },
+    tree: () => api.tree().then((t) => (tree = t)),
+  });
+  onDestroy(off);
+
+  async function act<T extends { part: Part }>(fn: () => Promise<T>, ok?: string) {
+    try {
+      const r = await fn();
+      if (detail) detail = { ...detail, part: r.part, summary: 'summary' in r ? (r.summary as PartDetail['summary']) : detail.summary };
+      if (ok) feedback.toast(ok);
+      return r;
+    } catch (e) {
+      feedback.toast(e instanceof Error ? e.message : String(e), 'error');
+      return null;
+    }
+  }
+
+  const save = (field: string, revision = false) => async (value: unknown) => {
+    const r = await api.setField(partId, field, value, revision ? rev?.id : null);
+    if (detail) detail = { ...detail, part: r.part, summary: r.summary };
+  };
+  const optional = (v: string) => (v.trim() === '' ? null : v.trim());
+
+  async function lock() {
+    if (!draft) return;
+    const ok = await confirmAction({
+      title: `Lock Rev ${draft.letter}?`,
+      message: `Rev ${draft.letter} (${draft.ipn}) becomes final: its description, BOM, form and parameters can never change again. Every part in its BOM must already be released. Later changes go in a new revision.`,
+      confirmLabel: `Lock Rev ${draft.letter}`,
+    });
+    if (ok && (await act(() => api.lock(partId, draft.id), `Rev ${draft.letter} locked`))) setParam('rev', null);
+  }
+
+  let revCategory = $state('');
+  async function startRevision(category?: string) {
+    const latest = part?.revisions.at(-1);
+    if (!category && latest && tree && latest.year !== tree.tree.year) {
+      revCategory = '';
+      dialogs.revision = true;
+      return;
+    }
+    const r = await act(() => api.startRevision(partId, category));
+    if (r) {
+      dialogs.revision = false;
+      editing = true;
+      setParam('rev', r.part.revisions.at(-1)!.letter);
+    }
+  }
+
+  async function setObsolete(value: boolean) {
+    if (value) {
+      const ok = await confirmAction({
+        title: 'Mark obsolete?',
+        message: 'It’s hidden from lists and pickers, and existing BOMs that use it get a warning. You can undo this at any time.',
+        confirmLabel: 'Mark obsolete',
+      });
+      if (!ok) return;
+    }
+    await act(() => api.setObsolete(partId, value), value ? 'Marked obsolete' : 'No longer obsolete');
+  }
+
+  async function copy() {
+    const r = await act(() => api.copy(partId));
+    if (r) router.go(`/w/${id}/parts/${r.part.id}`);
+  }
+
+  let voidIpn = $state('');
+  let voidReason = $state('');
+  let voidError = $state('');
+  async function doVoid(e: SubmitEvent) {
+    e.preventDefault();
+    try {
+      const r = await api.void(partId, voidIpn, voidReason);
+      if (detail) detail = { ...detail, part: r.part };
+      dialogs.void = false;
+      editing = false;
+      feedback.toast('Part voided');
+    } catch (err) {
+      voidError = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  let refileTo = $state('');
+  async function doRefile(e: SubmitEvent) {
+    e.preventDefault();
+    if (refileTo && (await act(() => api.refile(partId, refileTo), 'Re-filed'))) dialogs.refile = false;
+  }
+
+  async function loadHistory() {
+    try {
+      history = await api.history(partId);
+    } catch (e) {
+      feedback.toast(e instanceof Error ? e.message : String(e), 'error');
+    }
+  }
+
+  // Parameters (PART-06): edited as a list, saved when a row loses focus.
+  let params = $state<Parameter[]>([]);
+  $effect(() => {
+    params = (body?.parameters ?? []).map((p) => ({ ...p }));
+  });
+  async function saveParams() {
+    const clean = params.filter((p) => p.name.trim()).map((p) => ({ name: p.name.trim(), value: p.value, unit: p.unit?.trim() || null }));
+    if (JSON.stringify(clean) === JSON.stringify(body?.parameters ?? [])) return;
+    try {
+      await save('parameters', designed)(clean);
+    } catch (e) {
+      feedback.toast(e instanceof Error ? e.message : String(e), 'error');
+    }
+  }
+
+  const categoryPath = $derived(tree && detail && tree.tree.year === detail.summary.year ? pathOf(tree.tree, detail.summary.category_id).map((c) => c.name).join(' › ') : '');
+  const formInfo = $derived(FORMS.find((f) => f.value === body?.form));
+  // UNIT-03: the one conversion factor that lets this form be entered in other units.
+  const FACTORS = {
+    count: { key: 'unit_mass', label: 'Unit mass (g each)', help: 'Lets stock be counted by weighing.' },
+    length: { key: 'linear_density', label: 'Linear density (g/m)', help: 'Lets lengths be entered by mass.' },
+    area: { key: 'areal_density', label: 'Areal density (g/m²)', help: 'Lets areas be entered by mass.' },
+    liquid: { key: 'density', label: 'Density (g/mL)', help: 'Lets it be entered by volume.' },
+  } as const;
+  const factor = $derived(body ? FACTORS[body.form] : null);
+  const factorEditable = $derived((designed ? revEditable : partEditable) && !!factor);
+  const unitPrice = (p: string) => {
+    const n = Number(p);
+    return `$${n >= 1 || n === 0 ? n.toFixed(2) : String(Number(n.toPrecision(3)))}`;
+  };
+
+  // Alternates (PART-08): edited as a list, saved when a row loses focus.
+  let alternates = $state<{ manufacturer: string; mpn: string }[]>([]);
+  $effect(() => {
+    alternates = (part?.alternates ?? []).map((a) => ({ ...a }));
+  });
+  async function saveAlternates() {
+    const clean = alternates.filter((a) => a.manufacturer.trim() || a.mpn.trim()).map((a) => ({ manufacturer: a.manufacturer.trim(), mpn: a.mpn.trim() }));
+    if (JSON.stringify(clean) === JSON.stringify(part?.alternates ?? [])) return;
+    try {
+      await save('alternates')(clean);
+    } catch (e) {
+      feedback.toast(e instanceof Error ? e.message : String(e), 'error');
+    }
+  }
+
+  function describe(e: LedgerEntry): string {
+    const p = e.payload as Record<string, unknown>;
+    switch (e.type) {
+      case 'part.created':
+        return `Created as ${p.ipn}`;
+      case 'part.field_set':
+        return `Changed ${String(p.field).replace('_', ' ')}${p.revision_id ? ` (Rev ${part?.revisions.find((r) => r.id === p.revision_id)?.letter ?? '?'})` : ''}`;
+      case 'part.revision_started':
+        return `Started Rev ${p.letter} (${p.ipn})`;
+      case 'part.revision_locked':
+        return `Locked Rev ${part?.revisions.find((r) => r.id === p.revision_id)?.letter ?? '?'}`;
+      case 'part.revision_inactive_set':
+        return p.inactive ? 'Marked a draft inactive' : 'Made a draft active';
+      case 'part.obsolete_set':
+        return p.obsolete ? 'Marked obsolete' : 'No longer obsolete';
+      case 'part.voided':
+        return `Voided: ${p.reason}`;
+      case 'part.refiled':
+        return `Re-filed from ${p.old_ipn} to ${p.new_ipn}`;
+      default:
+        return e.type;
+    }
+  }
+  const show = (v: unknown) => (v === null || v === undefined || v === '' ? '—' : typeof v === 'string' ? v : JSON.stringify(v));
+</script>
+
+{#if noAccess}
+  <section class="stack">
+    <PageHeader title="No access" />
+    <p>You’re not a member of this workspace, or it doesn’t exist.</p>
+    <p><a href="/w" onclick={navigate}>Your workspaces</a></p>
+  </section>
+{:else if ws && tree && detail && part}
+  <section class="stack">
+    <PageHeader title={part.name}>
+      {#snippet crumbs()}
+        <nav class="crumbs small" aria-label="Location">
+          {#if !ws!.personal}<a href={`/w/${id}`} onclick={navigate}>{ws!.name}</a> <span aria-hidden="true">›</span>{/if}
+          <a href={`/w/${id}/parts`} onclick={navigate}>Parts</a>{#if categoryPath} <span aria-hidden="true">›</span> <a href={`/w/${id}/parts?category=${detail!.summary.category_id}`} onclick={navigate}>{categoryPath}</a>{/if}
+        </nav>
+      {/snippet}
+      {#snippet status()}
+        {#if part!.void}<span class="tag tag-warn">Void</span>{:else if part!.obsolete}<span class="tag tag-muted">Obsolete</span>{/if}
+        {#if part!.is_mix}<span class="tag">Mix</span>{/if}
+        <span class="tag">{part!.kind === 'designed' ? 'Designed' : 'Catalogue'}</span>
+      {/snippet}
+      {#snippet meta()}
+        <span class="mono" data-testid="ipn">{rev ? rev.ipn : detail!.summary.ipn}</span>
+        {#if detail!.ipns.length > 1}<span class="small muted"> · also {detail!.ipns.filter((i) => i !== (rev?.ipn ?? detail!.summary.ipn)).join(', ')}</span>{/if}
+        {#if detail!.copied_from}<span class="small"> · copied from <a href={`/w/${id}/parts/${detail!.copied_from.id}`} onclick={navigate}>{detail!.copied_from.name}</a></span>{/if}
+        {#if live.presence.filter((p) => p.key !== live.myKey).length}
+          <span class="small"> · also here: {[...new Set(live.presence.filter((p) => p.key !== live.myKey).map((p) => p.name))].join(', ')}</span>
+        {/if}
+      {/snippet}
+      {#snippet actions()}
+        {#if canEdit}
+          <button class="button" class:primary={!editing} aria-pressed={editing} onclick={() => (editing = !editing)}>{editing ? 'Done editing' : 'Edit'}</button>
+          {#if designed && draft && rev?.id === draft.id}
+            <button class="button" onclick={lock}>Lock Rev {draft.letter}</button>
+          {/if}
+        {/if}
+        <Menu
+          items={[
+            { label: 'Start a new revision', onselect: () => startRevision(), hidden: !canEdit || !designed || !!draft || !part!.revisions.some((r) => r.locked) },
+            { label: 'Copy to a new part', onselect: copy, hidden: !canEdit },
+            { label: 'Re-file in this year’s categories', onselect: () => ((refileTo = ''), (dialogs.refile = true)), hidden: !canEdit || designed || part!.filings.at(-1)?.year === tree!.tree.year },
+            { label: 'Mark obsolete', onselect: () => setObsolete(true), hidden: !canEdit || part!.obsolete },
+            { label: 'Not obsolete', onselect: () => setObsolete(false), hidden: !canEdit || !part!.obsolete },
+            { label: 'History', onselect: () => ((dialogs.history = true), loadHistory()) },
+            { label: 'Void…', onselect: () => ((voidIpn = voidReason = voidError = ''), (dialogs.void = true)), hidden: !isAdmin || !!part!.void },
+          ]}
+        />
+      {/snippet}
+    </PageHeader>
+
+    {#if live.status === 'offline'}<p class="notice small">You’re offline. Inventory needs a connection; changes can’t be saved until you’re back.</p>{/if}
+    {#if part.void}
+      <p class="notice small">Voided {formatTime(part.void.at_ms)} by {who(part.void.by)}: “{part.void.reason}”. A void part is kept for the record and can’t be changed. Its number is never reused.</p>
+    {/if}
+
+    {#if designed}
+      <div class="row wrap card rev-bar">
+        <div class="seg" role="group" aria-label="Revision">
+          {#each part.revisions as r (r.id)}
+            <button class="seg-btn" aria-pressed={rev?.id === r.id} onclick={() => setParam('rev', r.letter)} title={r.ipn}>
+              Rev {r.letter}
+            </button>
+          {/each}
+        </div>
+        {#if rev}
+          {#if rev.locked}
+            <span class="tag tag-locked">Locked{rev.superseded_by ? ` · superseded by Rev ${part.revisions.find((r) => r.id === rev.superseded_by)?.letter}` : ''}</span>
+          {:else}
+            <span class="tag tag-draft">Draft{rev.inactive ? ' · inactive' : ''}</span>
+            {#if canEdit}
+              <button class="button small" onclick={() => act(() => api.setDraftInactive(partId, rev.id, !rev.inactive))}>{rev.inactive ? 'Make active' : 'Mark inactive'}</button>
+            {/if}
+          {/if}
+        {/if}
+      </div>
+      {#if editing && rev?.locked}<p class="small muted">Rev {rev.letter} is locked, so only part-wide fields (name, notes, sourcing, tracking) can change. Start a new revision to change the rest.</p>{/if}
+    {/if}
+
+    <div class="card stack part-fields">
+      {#if partEditable}
+        <LiveField {live} {partId} field="name" label="Name" value={part.name} editable onsave={save('name')} />
+      {/if}
+      {#if revEditable || (!designed && partEditable)}
+        <LiveField {live} {partId} field={`description:${rev?.id ?? ''}`} label="Description" value={body?.description ?? ''} editable multiline maxlength={50000} help="Markdown." onsave={save('description', designed)} />
+      {:else if body?.description}
+        <Markdown source={body.description} />
+      {:else}
+        <p class="muted small">No description.</p>
+      {/if}
+
+      <dl class="kv">
+        <dt>Unit form</dt>
+        <dd>
+          {#if (designed ? revEditable : partEditable) && !detail.has_stock}
+            <select aria-label="Unit form" value={body?.form} onchange={(e) => save('form', designed)((e.currentTarget as HTMLSelectElement).value).catch((err) => feedback.toast(err.message, 'error'))}>
+              {#each FORMS as f (f.value)}<option value={f.value}>{f.icon} {f.label}</option>{/each}
+            </select>
+          {:else}
+            {formInfo?.icon} {formInfo?.label} <span class="small muted">({formInfo?.unit})</span>
+          {/if}
+        </dd>
+        <dt>Tracking</dt>
+        <dd>
+          {#if partEditable && !detail.has_stock && !part.is_mix}
+            <select aria-label="Tracking" value={part.tracking} onchange={(e) => save('tracking')((e.currentTarget as HTMLSelectElement).value).catch((err) => feedback.toast(err.message, 'error'))}>
+              {#each TRACKING as t (t.value)}<option value={t.value}>{t.label}</option>{/each}
+            </select>
+          {:else}
+            {TRACKING.find((t) => t.value === part!.tracking)?.label}
+          {/if}
+        </dd>
+        <dt>Source</dt>
+        <dd>
+          {#if partEditable}
+            <select aria-label="Source" value={part.source ?? ''} onchange={(e) => save('source')((e.currentTarget as HTMLSelectElement).value || null).catch((err) => feedback.toast(err.message, 'error'))}>
+              <option value="">Not set</option>
+              <option value="make">Make</option>
+              <option value="buy">Buy</option>
+            </select>
+          {:else}
+            {part.source === 'make' ? 'Make' : part.source === 'buy' ? 'Buy' : '—'}
+          {/if}
+        </dd>
+      </dl>
+
+      {#if partEditable}
+        <div class="field-grid">
+          {#if !designed}
+            <LiveField {live} {partId} field="manufacturer" label="Manufacturer" value={part.manufacturer} editable onsave={save('manufacturer')} />
+            <LiveField {live} {partId} field="mpn" label="Manufacturer part number" value={part.mpn} editable onsave={save('mpn')} />
+          {/if}
+          <LiveField {live} {partId} field="est_price" label={`Estimated price (USD per ${formInfo?.unit ?? 'ea'})`} value={part.est_price ?? ''} editable inputmode="decimal" placeholder={detail.summary.price_source === 'supplier' && detail.summary.price ? detail.summary.price : '0.00'} help="Blank uses the preferred supplier’s price." onsave={(v) => save('est_price')(optional(v))} />
+          <LiveField {live} {partId} field="min_qty" label="Minimum stock" value={part.min_qty ?? ''} editable inputmode="decimal" onsave={(v) => save('min_qty')(optional(v))} />
+          <LiveField {live} {partId} field="lead_days" label="Lead time (days)" value={part.lead_days ?? ''} editable inputmode="decimal" onsave={(v) => save('lead_days')(optional(v))} />
+          {#if part.source !== 'buy'}
+            <LiveField {live} {partId} field="build_hours" label="Build time (hours)" value={part.build_hours ?? ''} editable inputmode="decimal" onsave={(v) => save('build_hours')(optional(v))} />
+          {/if}
+          {#if factor && factorEditable}
+            <LiveField {live} {partId} field={`factors:${rev?.id ?? ''}`} label={factor.label} value={body?.factors?.[factor.key] ?? ''} editable inputmode="decimal" help={factor.help} onsave={(v) => save('factors', designed)({ ...body?.factors, [factor.key]: optional(v) })} />
+          {/if}
+          {#if designed && revEditable}
+            <LiveField {live} {partId} field={`design_mass:${rev?.id}`} label="Design mass (g)" value={rev?.design_mass ?? ''} editable inputmode="decimal" onsave={(v) => save('design_mass', true)(optional(v))} />
+          {/if}
+        </div>
+        {#if !designed}
+          <div class="stack-tight">
+            <span class="small">Alternates (other manufacturers’ equivalents)</span>
+            {#each alternates as a, i (i)}
+              <div class="row param-row">
+                <input aria-label="Alternate manufacturer" placeholder="Manufacturer" bind:value={a.manufacturer} maxlength="200" onblur={saveAlternates} />
+                <input aria-label="Alternate part number" placeholder="Part number" bind:value={a.mpn} maxlength="200" onblur={saveAlternates} />
+                <button class="button icon" aria-label="Remove alternate" onclick={() => ((alternates = alternates.filter((_, j) => j !== i)), saveAlternates())}>×</button>
+              </div>
+            {/each}
+            <div><button class="button small" onclick={() => alternates.push({ manufacturer: '', mpn: '' })}>Add alternate</button></div>
+          </div>
+        {/if}
+      {:else}
+        <dl class="kv">
+          {#if !designed}
+            <dt>Manufacturer</dt><dd>{show(part.manufacturer)}{part.mpn ? ` · ${part.mpn}` : ''}</dd>
+            {#if part.alternates.length}<dt>Alternates</dt><dd>{part.alternates.map((a) => `${a.manufacturer} ${a.mpn}`.trim()).join(' · ')}</dd>{/if}
+          {/if}
+          <dt>Estimated price</dt>
+          <dd>
+            {#if detail.summary.price}{unitPrice(detail.summary.price)} per {formInfo?.unit}{#if detail.summary.price_source === 'supplier'}{' '}<span class="small muted">(preferred supplier)</span>{/if}{:else}—{/if}
+          </dd>
+          {#if factor}<dt>{factor.label}</dt><dd>{body?.factors?.[factor.key] ?? '—'}</dd>{/if}
+          <dt>Minimum stock</dt><dd>{show(part.min_qty)}</dd>
+          <dt>Lead time</dt><dd>{part.lead_days ? `${part.lead_days} days` : '—'}</dd>
+          {#if part.source !== 'buy'}<dt>Build time</dt><dd>{part.build_hours ? `${part.build_hours} h` : '—'}</dd>{/if}
+          {#if designed}<dt>Design mass</dt><dd>{rev?.design_mass ? `${rev.design_mass} g` : '—'}</dd>{/if}
+        </dl>
+      {/if}
+    </div>
+
+    <h2>Parameters</h2>
+    {#if (designed ? revEditable : partEditable)}
+      <div class="card stack-tight">
+        {#each params as p, i (i)}
+          <div class="row param-row">
+            <input aria-label="Parameter name" placeholder="Name" bind:value={p.name} maxlength="100" onblur={saveParams} />
+            <input aria-label="Value" placeholder="Value" bind:value={p.value} maxlength="1000" onblur={saveParams} />
+            <input aria-label="Unit" placeholder="Unit" class="param-unit" bind:value={p.unit} maxlength="20" onblur={saveParams} />
+            <button class="button icon" aria-label="Remove parameter" onclick={() => ((params = params.filter((_, j) => j !== i)), saveParams())}>×</button>
+          </div>
+        {/each}
+        <button class="button" onclick={() => params.push({ name: '', value: '', unit: null })}>Add parameter</button>
+      </div>
+    {:else if body?.parameters.length}
+      <dl class="kv card">
+        {#each body.parameters as p (p.name)}<dt>{p.name}</dt><dd>{p.value}{p.unit ? ` ${p.unit}` : ''}</dd>{/each}
+      </dl>
+    {:else}
+      <p class="muted small">None.</p>
+    {/if}
+
+    <h2>Notes</h2>
+    {#if partEditable}
+      <LiveField {live} {partId} field="notes" label="Notes" value={part.notes} editable multiline maxlength={10000} help="Plain text. Notes stay editable after a revision is locked." onsave={save('notes')} />
+    {:else if part.notes}
+      <p class="card plain-text">{part.notes}</p>
+    {:else}
+      <p class="muted small">None.</p>
+    {/if}
+
+    {#if !designed || part.suppliers.length || partEditable}
+      <div class="row wrap">
+        <h2 class="grow">Suppliers</h2>
+        {#if partEditable}<button class="button" onclick={() => (dialogs.suppliers = true)}>Edit suppliers</button>{/if}
+      </div>
+      {#if part.suppliers.length}
+        <ul class="list card supplier-list">
+          {#each part.suppliers as s (s.id)}
+            <li class="row wrap">
+              <strong>{s.supplier}</strong>
+              {#if s.preferred}<span class="tag tag-ok">Preferred</span>{/if}
+              <span class="mono small">{s.sku}</span>
+              <span class="small">{s.pack_amount} {s.pack_unit} per pack</span>
+              {#if s.revision_id}<span class="small">for Rev {part.revisions.find((r) => r.id === s.revision_id)?.letter}</span>{/if}
+              {#if s.price_breaks[0]}<span class="small">from {money(s.price_breaks[0].usd)}</span>{/if}
+              {#if s.url}<a class="small" href={s.url} target="_blank" rel="noopener noreferrer">Open</a>{/if}
+            </li>
+          {/each}
+        </ul>
+      {:else}
+        <p class="muted small">None yet.</p>
+      {/if}
+    {/if}
+  </section>
+
+  <SuppliersDialog bind:open={dialogs.suppliers} {part} form={body?.form ?? 'count'} onsave={(list) => save('suppliers')(list)} />
+
+  <Dialog bind:open={dialogs.history} title="History">
+    {#if history === null}
+      <p class="muted">Loading…</p>
+    {:else}
+      <ol class="list history">
+        {#each history as e (e.id)}
+          <li>
+            <div><strong>{describe(e)}</strong></div>
+            {#if e.type === 'part.field_set'}<div class="small mono">{show((e.payload as any).old)} → {show((e.payload as any).new)}</div>{/if}
+            <div class="small muted">{who(e.actor_user_id)} · {formatTime(e.at_ms)}</div>
+          </li>
+        {/each}
+      </ol>
+    {/if}
+  </Dialog>
+
+  <Dialog bind:open={dialogs.void} title="Void this part?">
+    <form class="stack" onsubmit={doVoid}>
+      <p>Voiding is final. The part stays on record but can’t be changed or used, and its number is never reused. Use <em>Mark obsolete</em> instead if it might come back.</p>
+      <label>Type <strong class="mono">{detail.summary.ipn}</strong> to confirm <input bind:value={voidIpn} autocomplete="off" /></label>
+      <label>Reason <input bind:value={voidReason} maxlength="500" required /></label>
+      {#if voidError}<p class="error" role="alert">{voidError}</p>{/if}
+      <div class="row dialog-actions">
+        <button type="button" class="button" onclick={() => (dialogs.void = false)}>Cancel</button>
+        <button class="button danger-solid" disabled={voidIpn.trim().toUpperCase() !== detail.summary.ipn.toUpperCase() || !voidReason.trim()}>Void part</button>
+      </div>
+    </form>
+  </Dialog>
+
+  <Dialog bind:open={dialogs.refile} title="Re-file in this year’s categories">
+    <form class="stack" onsubmit={doRefile}>
+      <p>The part keeps its number and gets a new part number with this year’s stamp. The old one still finds it.</p>
+      <CategoryPicker tree={tree.tree} bind:value={refileTo} />
+      <div class="row dialog-actions">
+        <button type="button" class="button" onclick={() => (dialogs.refile = false)}>Cancel</button>
+        <button class="button primary" disabled={!refileTo}>Re-file</button>
+      </div>
+    </form>
+  </Dialog>
+
+  <Dialog bind:open={dialogs.revision} title="New revision">
+    <form class="stack" onsubmit={(e) => (e.preventDefault(), startRevision(revCategory))}>
+      <p>The year stamp has changed since the last revision, so pick where the new revision goes in this year’s categories.</p>
+      <CategoryPicker tree={tree.tree} bind:value={revCategory} />
+      <div class="row dialog-actions">
+        <button type="button" class="button" onclick={() => (dialogs.revision = false)}>Cancel</button>
+        <button class="button primary" disabled={!revCategory}>Start revision</button>
+      </div>
+    </form>
+  </Dialog>
+{:else}
+  <LoadState {error} onretry={load} />
+{/if}

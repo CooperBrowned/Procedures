@@ -331,7 +331,13 @@ fn expand(cat: &dyn Catalog, part_id: &str, rev: Option<&str>, qty: Qty, via: Op
 
 /// MAKE-02: a procedure's inputs = Σ outputs' BOMs × quantity (mixes expanded) + process
 /// materials + explicit install/uninstall lines, merged by part, revision, mode and mix.
-pub fn derive_inputs(cat: &dyn Catalog, outputs: &[PlannedLine], process: &[PlannedLine], installs: &[PlannedLine], uninstalls: &[PlannedLine]) -> Result<Vec<Input>, BomError> {
+pub fn derive_inputs(
+    cat: &dyn Catalog,
+    outputs: &[PlannedLine],
+    process: &[PlannedLine],
+    installs: &[PlannedLine],
+    uninstalls: &[PlannedLine],
+) -> Result<Vec<Input>, BomError> {
     if outputs.len() > MAX_OUTPUTS {
         return Err(BomError::TooManyOutputs);
     }
@@ -442,11 +448,29 @@ mod tests {
     }
 
     fn part(kind: Kind, form: Form, tracking: Tracking) -> PartInfo {
-        PartInfo { kind, form, factors: Factors::default(), tracking, is_mix: false, design_mass: None, est_price: None, obsolete: false, void: false }
+        PartInfo {
+            kind,
+            form,
+            factors: Factors::default(),
+            tracking,
+            is_mix: false,
+            design_mass: None,
+            est_price: None,
+            obsolete: false,
+            void: false,
+        }
     }
 
     fn line(id: &str, child: &str, rev: Option<&str>, qty: &str) -> BomLine {
-        BomLine { id: id.into(), child_part_id: child.into(), child_revision_id: rev.map(Into::into), qty: q(qty), ref_des: String::new(), notes: String::new(), substitutes: vec![] }
+        BomLine {
+            id: id.into(),
+            child_part_id: child.into(),
+            child_revision_id: rev.map(Into::into),
+            qty: q(qty),
+            ref_des: String::new(),
+            notes: String::new(),
+            substitutes: vec![],
+        }
     }
 
     fn rev(letter: &str, locked: bool, bom: Vec<BomLine>) -> RevInfo {
@@ -478,10 +502,17 @@ mod tests {
         c.parts.insert("grain".into(), grain);
         c.parts.insert("bay".into(), bay);
         c.parts.insert("rocket".into(), part(Kind::Designed, Form::Count, Tracking::Serial));
-        c.revisions.insert(("mix".into(), "mA".into()), rev("A", true, vec![line("1", "ap", None, "0.68"), line("2", "htpb", None, "0.32")]));
-        c.revisions.insert(("grain".into(), "gA".into()), rev("A", true, vec![line("1", "mix", Some("mA"), "1200"), line("2", "liner", None, "1")]));
+        c.revisions
+            .insert(("mix".into(), "mA".into()), rev("A", true, vec![line("1", "ap", None, "0.68"), line("2", "htpb", None, "0.32")]));
+        c.revisions.insert(
+            ("grain".into(), "gA".into()),
+            rev("A", true, vec![line("1", "mix", Some("mA"), "1200"), line("2", "liner", None, "1")]),
+        );
         c.revisions.insert(("bay".into(), "bA".into()), rev("A", true, vec![]));
-        c.revisions.insert(("rocket".into(), "rA".into()), rev("A", false, vec![line("1", "bay", Some("bA"), "1"), line("2", "grain", Some("gA"), "4")]));
+        c.revisions.insert(
+            ("rocket".into(), "rA".into()),
+            rev("A", false, vec![line("1", "bay", Some("bA"), "1"), line("2", "grain", Some("gA"), "4")]),
+        );
         c
     }
 
@@ -554,7 +585,8 @@ mod tests {
         let outputs = [PlannedLine { part_id: "grain".into(), revision_id: Some("gA".into()), qty: q("4") }];
         let process = [PlannedLine { part_id: "liner".into(), revision_id: None, qty: q("1") }];
         let inputs = derive_inputs(&c, &outputs, &process, &[], &[]).unwrap();
-        let find = |p: &str, via: Option<&str>| inputs.iter().find(|i| i.part_id == p && i.via_mix.as_deref() == via).map(|i| (i.qty, i.mode));
+        let find =
+            |p: &str, via: Option<&str>| inputs.iter().find(|i| i.part_id == p && i.via_mix.as_deref() == via).map(|i| (i.qty, i.mode));
         assert_eq!(find("ap", Some("mix")), Some((q("3264"), InputMode::Consume)), "4 × 1200 × 0.68");
         assert_eq!(find("htpb", Some("mix")), Some((q("1536"), InputMode::Consume)));
         assert_eq!(find("liner", None), Some((q("5"), InputMode::Consume)), "4 from BOM + 1 process material");

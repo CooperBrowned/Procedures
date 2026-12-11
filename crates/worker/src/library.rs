@@ -2,15 +2,16 @@
 //! UI-07, AUD-02). Nothing here deletes anything.
 
 use crate::acl::{
-    self, accessible_folders_cte, folder_chain, personal_workspace, require, require_ws, Access, Crumb, Kind, WsInfo, GRANT_MATCHES_ME, MAX_FOLDER_DEPTH,
+    self, accessible_folders_cte, folder_chain, personal_workspace, require, require_ws, Access, Crumb, Kind, WsInfo, GRANT_MATCHES_ME,
+    MAX_FOLDER_DEPTH,
 };
-use procedures_core::workspace::WsRole;
 use crate::auth::require_user;
 use crate::db::{all, audit, d1, first, n, opt, s, stmt, User};
 use crate::http::{self, ApiError};
 use crate::util::{new_id, now_ms};
 use procedures_core::access::Role;
 use procedures_core::text::{clean, Field};
+use procedures_core::workspace::WsRole;
 use serde::{Deserialize, Serialize};
 use worker::wasm_bindgen::JsValue;
 use worker::{D1Database, Env, Request, Response};
@@ -70,7 +71,9 @@ pub async fn root_listing(db: &D1Database, ws_id: &str, show_inactive: bool) -> 
     let inactive = n(show_inactive as u64);
     let folders = all(
         db,
-        &format!("{FOLDER_COLS} WHERE f.workspace_id = ?1 AND f.parent_id IS NULL AND (?2 = 1 OR f.inactive = 0) ORDER BY f.name COLLATE NOCASE"),
+        &format!(
+            "{FOLDER_COLS} WHERE f.workspace_id = ?1 AND f.parent_id IS NULL AND (?2 = 1 OR f.inactive = 0) ORDER BY f.name COLLATE NOCASE"
+        ),
         &[s(ws_id), inactive.clone()],
     )
     .await?;
@@ -84,8 +87,10 @@ pub async fn root_listing(db: &D1Database, ws_id: &str, show_inactive: bool) -> 
 }
 
 /// Items in workspaces I'm a member of aren't "shared with me": they're in my workspaces (WS-11).
-const NOT_MY_WS_F: &str = "(f.workspace_id IS NULL OR f.workspace_id NOT IN (SELECT workspace_id FROM workspace_members WHERE user_id = ?1))";
-const NOT_MY_WS_P: &str = "(p.workspace_id IS NULL OR p.workspace_id NOT IN (SELECT workspace_id FROM workspace_members WHERE user_id = ?1))";
+const NOT_MY_WS_F: &str =
+    "(f.workspace_id IS NULL OR f.workspace_id NOT IN (SELECT workspace_id FROM workspace_members WHERE user_id = ?1))";
+const NOT_MY_WS_P: &str =
+    "(p.workspace_id IS NULL OR p.workspace_id NOT IN (SELECT workspace_id FROM workspace_members WHERE user_id = ?1))";
 const IN_MY_WS_P: &str = "p.workspace_id IN (SELECT workspace_id FROM workspace_members WHERE user_id = ?1)";
 
 /// GET /api/shared — SHR-07: items shared directly with me (by user, email or org) that I don't own.
@@ -453,8 +458,16 @@ pub async fn move_item(req: Request, env: &Env, kind: Kind, id: &str) -> Result<
                UNION ALL SELECT f.id, sub.d + 1 FROM folders f JOIN sub ON f.parent_id = sub.id WHERE sub.d < {MAX_FOLDER_DEPTH}
              )"
         );
-        batch.push(stmt(&db, &format!("{subtree} UPDATE folders SET workspace_id = ?2 WHERE id IN (SELECT id FROM sub)"), &[s(id), s(&to_ws)])?);
-        batch.push(stmt(&db, &format!("{subtree} UPDATE procedures SET workspace_id = ?2 WHERE folder_id IN (SELECT id FROM sub)"), &[s(id), s(&to_ws)])?);
+        batch.push(stmt(
+            &db,
+            &format!("{subtree} UPDATE folders SET workspace_id = ?2 WHERE id IN (SELECT id FROM sub)"),
+            &[s(id), s(&to_ws)],
+        )?);
+        batch.push(stmt(
+            &db,
+            &format!("{subtree} UPDATE procedures SET workspace_id = ?2 WHERE folder_id IN (SELECT id FROM sub)"),
+            &[s(id), s(&to_ws)],
+        )?);
     }
     db.batch(batch).await?;
     http::json(&serde_json::json!({ "ok": true }))

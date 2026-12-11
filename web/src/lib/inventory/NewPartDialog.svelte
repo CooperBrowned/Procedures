@@ -1,0 +1,138 @@
+<script lang="ts">
+  import Dialog from '../components/Dialog.svelte';
+  import CategoryPicker from './CategoryPicker.svelte';
+  import { router } from '../router.svelte';
+  import { FORMS, inventory, suggestTracking, TRACKING, type Form, type Kind, type Source, type Tracking, type TreeResponse } from './api';
+
+  // PART-02..05, UNIT-01: a part needs a kind, a name, a leaf category, a unit form and tracking.
+  // The IPN it will get is shown before it's created (IPN-11).
+  let { open = $bindable(false), workspaceId, tree, category = '' }: { open: boolean; workspaceId: string; tree: TreeResponse; category?: string } = $props();
+
+  let kind = $state<Kind>('designed');
+  let name = $state('');
+  let categoryId = $state('');
+  let form = $state<Form>('count');
+  let tracking = $state<Tracking>('serial');
+  let trackingTouched = $state(false);
+  let isMix = $state(false);
+  let source = $state<Source | ''>('');
+  let manufacturer = $state('');
+  let mpn = $state('');
+  let expectedQty = $state('');
+  let expires = $state(false);
+  let error = $state('');
+  let busy = $state(false);
+
+  const leaves = $derived(tree.tree.categories.filter((c) => tree.info[c.id]?.leaf));
+  const preview = $derived(categoryId ? (kind === 'designed' ? tree.info[categoryId]?.next_designed : tree.info[categoryId]?.next_catalogue) : null);
+  const suggested = $derived(suggestTracking(kind, isMix, expectedQty.trim() ? Number(expectedQty) : null, expires));
+
+  $effect(() => {
+    if (open) {
+      name = manufacturer = mpn = expectedQty = error = '';
+      categoryId = category && tree.info[category]?.leaf ? category : '';
+      isMix = expires = trackingTouched = false;
+      source = '';
+    }
+  });
+  $effect(() => {
+    if (!trackingTouched) tracking = suggested;
+  });
+
+  async function submit(e: SubmitEvent) {
+    e.preventDefault();
+    if (!name.trim()) return void (error = 'Give the part a name.');
+    if (!categoryId) return void (error = 'Pick a category. Parts go in the most specific ones (the leaves).');
+    busy = true;
+    error = '';
+    try {
+      const { part } = await inventory(workspaceId).create({
+        kind,
+        name: name.trim(),
+        category_id: categoryId,
+        form,
+        tracking,
+        is_mix: isMix,
+        source: source || null,
+        manufacturer: kind === 'catalogue' ? manufacturer.trim() : '',
+        mpn: kind === 'catalogue' ? mpn.trim() : '',
+      });
+      open = false;
+      router.go(`/w/${workspaceId}/parts/${part.id}`);
+    } catch (err) {
+      error = err instanceof Error ? err.message : String(err);
+    } finally {
+      busy = false;
+    }
+  }
+</script>
+
+<Dialog bind:open title="New part">
+  {#if !leaves.length}
+    <p>This workspace has no categories yet. A workspace admin sets them up under <strong>Categories</strong>; every part number includes its category’s code.</p>
+    <div class="row dialog-actions"><button class="button" onclick={() => (open = false)}>Close</button></div>
+  {:else}
+    <form class="stack" onsubmit={submit}>
+      <div class="stack-tight">
+        <span class="small muted" id="kind-label">Kind</span>
+        <div class="seg" role="group" aria-labelledby="kind-label">
+          <button type="button" class="seg-btn" aria-pressed={kind === 'designed'} title="Something you design: has revisions (A, B…) that are locked when released." onclick={() => (kind = 'designed')}>Designed</button>
+          <button type="button" class="seg-btn" aria-pressed={kind === 'catalogue'} title="Something you buy as-is: no revisions; a manufacturer and part number." onclick={() => (kind = 'catalogue')}>Catalogue</button>
+        </div>
+      </div>
+      <label>Name <input bind:value={name} maxlength="200" required /></label>
+      <CategoryPicker tree={tree.tree} bind:value={categoryId} />
+      {#if preview}<p class="small">Will be <strong class="mono">{preview}</strong></p>{/if}
+
+      <div class="stack-tight">
+        <span class="small muted" id="form-label">Unit form</span>
+        <div class="seg wrap" role="group" aria-labelledby="form-label">
+          {#each FORMS as f (f.value)}
+            <button type="button" class="seg-btn" aria-pressed={form === f.value} title={f.help} onclick={() => (form = f.value)}><span aria-hidden="true">{f.icon}</span> {f.label}</button>
+          {/each}
+        </div>
+        <span class="small muted">{FORMS.find((f) => f.value === form)?.help}</span>
+      </div>
+
+      {#if kind === 'catalogue'}
+        <div class="row wrap">
+          <label class="grow">Manufacturer <input bind:value={manufacturer} maxlength="200" /></label>
+          <label class="grow">Manufacturer part number <input bind:value={mpn} maxlength="200" /></label>
+        </div>
+      {/if}
+
+      <label class="row"><input type="checkbox" bind:checked={isMix} /> Mix (a phantom assembly: built as part of its parent, never stocked)</label>
+
+      <details>
+        <summary>Tracking: {TRACKING.find((t) => t.value === tracking)?.label}{tracking === suggested ? ' (suggested)' : ''}</summary>
+        <div class="stack-tight">
+          {#if kind === 'designed'}
+            <label>How many do you expect to have? <input bind:value={expectedQty} inputmode="numeric" placeholder="e.g. 3" /></label>
+          {:else}
+            <label class="row"><input type="checkbox" bind:checked={expires} /> It expires, or it’s flight-critical</label>
+          {/if}
+          {#each TRACKING as t (t.value)}
+            <label class="row">
+              <input type="radio" name="tracking" value={t.value} checked={tracking === t.value} disabled={isMix && t.value !== 'none'} onchange={() => ((tracking = t.value), (trackingTouched = true))} />
+              <span><strong>{t.label}</strong> <span class="small muted">{t.help}</span></span>
+            </label>
+          {/each}
+          <label>
+            Source
+            <select bind:value={source}>
+              <option value="">Not set</option>
+              <option value="make">Make (built in-house)</option>
+              <option value="buy">Buy</option>
+            </select>
+          </label>
+        </div>
+      </details>
+
+      {#if error}<p class="error" role="alert">{error}</p>{/if}
+      <div class="row dialog-actions">
+        <button type="button" class="button" onclick={() => (open = false)}>Cancel</button>
+        <button class="button primary" disabled={busy}>Create</button>
+      </div>
+    </form>
+  {/if}
+</Dialog>

@@ -158,7 +158,9 @@ pub async fn add(req: Request, env: &Env, kind: Kind, id: &str) -> Result<Respon
         }
         NewShare::Org { .. } => {
             // WS-11 (v0.3): workspaces replace org-wide sharing. Existing org grants keep working.
-            return Err(ApiError::bad_request("sharing with a whole organization was replaced by workspaces; add people to a workspace instead"));
+            return Err(ApiError::bad_request(
+                "sharing with a whole organization was replaced by workspaces; add people to a workspace instead",
+            ));
         }
         NewShare::Everyone => ("everyone", String::new(), Role::Viewer),
     };

@@ -17,7 +17,9 @@ use worker::{Env, Request, Response};
 /// client, which sends the Markdown here and then uploads any images the server doesn't have.
 pub async fn import(mut req: Request, env: &Env) -> Result<Response, ApiError> {
     let user = require_user(&req, env).await?;
-    let param = |name: &str| req.url().ok().and_then(|u| u.query_pairs().find(|(k, _)| k == name).map(|(_, v)| v.into_owned())).filter(|v| !v.is_empty());
+    let param = |name: &str| {
+        req.url().ok().and_then(|u| u.query_pairs().find(|(k, _)| k == name).map(|(_, v)| v.into_owned())).filter(|v| !v.is_empty())
+    };
     let folder_id = param("folder_id");
     let workspace_id = param("workspace_id");
     if let Some(len) = req.headers().get("Content-Length")? {

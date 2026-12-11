@@ -1,0 +1,159 @@
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Browser, type Page } from '@playwright/test';
+
+// M13: set up categories, create a designed part, edit it while a teammate watches live, lock
+// Rev A. Axe checks on the categories, parts and part pages (UI-05).
+
+async function user(browser: Browser, who: string): Promise<{ page: Page; email: string }> {
+  const ctx = await browser.newContext();
+  const page = await ctx.newPage();
+  const email = `${who}-${test.info().project.name}-${Date.now()}@example.test`;
+  await page.goto('/');
+  const status = await page.evaluate(
+    async (email) => (await fetch('/auth/test-login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, name: email.split('-')[0] }) })).status,
+    email,
+  );
+  expect(status).toBe(200);
+  return { page, email };
+}
+
+async function axe(page: Page) {
+  const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+  expect(r.violations.map((v) => `${v.id} ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([]);
+}
+
+test('part_22 categories, a designed part, live editing and locking', async ({ browser }) => {
+  const { page: admin } = await user(browser, 'pa');
+  const { page: mate, email: mateEmail } = await user(browser, 'pb');
+
+  // A workspace with the teammate as an editor.
+  await admin.goto('/w');
+  await admin.getByRole('button', { name: 'New workspace' }).click();
+  await admin.getByLabel('Name').fill('Avionics bench');
+  await admin.getByRole('button', { name: 'Create' }).click();
+  await expect(admin.getByRole('heading', { name: 'Avionics bench' })).toBeVisible();
+  const wsId = new URL(admin.url()).pathname.split('/')[2];
+  const added = await admin.evaluate(
+    async ([ws, email]) => (await fetch(`/api/workspaces/${ws}/members`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, role: 'editor' }) })).status,
+    [wsId, mateEmail],
+  );
+  expect(added).toBe(200);
+
+  // Categories: L › AV.
+  await admin.getByRole('link', { name: 'Parts' }).click();
+  await expect(admin.getByRole('heading', { name: 'Parts' })).toBeVisible();
+  await admin.goto(`/w/${wsId}/categories`);
+  await admin.getByRole('button', { name: 'Add top-level category' }).click();
+  await admin.getByLabel('Code').last().fill('L');
+  await admin.getByLabel('Name', { exact: true }).last().fill('Launch vehicle');
+  await admin.getByRole('button', { name: 'Add sub-category' }).click();
+  await admin.getByLabel('Code').last().fill('AV');
+  await admin.getByLabel('Name', { exact: true }).last().fill('Avionics');
+  await admin.getByRole('button', { name: 'Save categories' }).click();
+  await expect(admin.locator('.cat-tree').getByText(/LAV_00001_A/)).toBeVisible();
+  await axe(admin);
+
+  // A designed part; the IPN is shown before it's created.
+  await admin.goto(`/w/${wsId}/parts`);
+  await admin.getByRole('button', { name: 'New part' }).click();
+  const dlg = admin.getByRole('dialog');
+  await dlg.getByLabel('Name').fill('Flight computer');
+  await dlg.getByRole('combobox', { name: 'Category', exact: true }).selectOption({ label: 'L · Launch vehicle' });
+  await dlg.getByRole('combobox', { name: 'Category, level 2' }).selectOption({ label: 'AV · Avionics' });
+  await expect(admin.getByText(/Will be S\d\dLAV_00001_A/)).toBeVisible();
+  await admin.getByRole('button', { name: 'Create' }).click();
+  await expect(admin.getByRole('heading', { name: 'Flight computer' })).toBeVisible();
+  await expect(admin.getByTestId('ipn')).toHaveText(/^S\d\dLAV_00001_A$/);
+  const partPath = new URL(admin.url()).pathname;
+  await axe(admin);
+
+  // The teammate opens it; they see the admin typing in Notes and then the saved text.
+  await mate.goto(partPath);
+  await expect(mate.getByRole('heading', { name: 'Flight computer' })).toBeVisible();
+  await mate.getByRole('button', { name: 'Edit' }).click();
+  await admin.getByRole('button', { name: 'Edit' }).click();
+  await admin.getByLabel('Notes').click();
+  await admin.keyboard.type('Conformal coat after test');
+  await expect(mate.getByText(/is editing/)).toBeVisible();
+  await expect(mate.getByLabel('Notes')).toHaveValue('Conformal coat after test');
+  await admin.getByLabel('Name').click(); // blur saves the notes
+  await mate.getByRole('button', { name: 'Done editing' }).click();
+  await expect(mate.getByText('Conformal coat after test')).toBeVisible();
+
+  // Lock Rev A: final.
+  await admin.getByRole('button', { name: 'Done editing' }).click();
+  await admin.getByRole('button', { name: 'Lock Rev A' }).first().click();
+  await admin.getByRole('dialog').getByRole('button', { name: 'Lock Rev A' }).click();
+  await expect(admin.getByText('Locked', { exact: true })).toBeVisible();
+  await expect(mate.getByText('Locked', { exact: true })).toBeVisible();
+
+  // Listed, and found by bare number.
+  await admin.goto(`/w/${wsId}/parts?q=1`);
+  await expect(admin.getByRole('link', { name: /Flight computer/ })).toBeVisible();
+  await axe(admin);
+});
+
+test('part_09 a catalogue part with a supplier; the part-number diagram (IPN-10, IPN-12, PART-11)', async ({ browser }) => {
+  const { page } = await user(browser, 'pc');
+  await page.goto('/w');
+  await page.getByRole('button', { name: 'New workspace' }).click();
+  await page.getByLabel('Name').fill('Ground support');
+  await page.getByRole('button', { name: 'Create' }).click();
+  await expect(page.getByRole('heading', { name: 'Ground support' })).toBeVisible();
+  const wsId = new URL(page.url()).pathname.split('/')[2];
+  const tree = await page.evaluate(
+    async (ws) =>
+      (
+        await fetch(`/api/workspaces/${ws}/inv/tree`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            level_widths: [1, 2],
+            categories: [
+              { id: 'g', parent_id: null, code: 'G', name: 'Ground' },
+              { id: 'g-tl', parent_id: 'g', code: 'TL', name: 'Tools' },
+              { id: 'g-ch', parent_id: 'g', code: 'CH', name: 'Chemicals' },
+            ],
+          }),
+        })
+      ).status,
+    wsId,
+  );
+  expect(tree).toBe(200);
+
+  // The diagram reads the tree.
+  await page.goto(`/w/${wsId}/categories`);
+  const diagram = page.getByRole('img', { name: /How to read Ground support’s part numbers/ });
+  await expect(diagram).toBeVisible();
+  await expect(page.locator('.decoder svg text', { hasText: /^Tools$/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Download SVG' })).toBeVisible();
+
+  // Cascading category dropdowns: the second level appears after the first.
+  await page.goto(`/w/${wsId}/parts`);
+  await page.getByRole('button', { name: 'New part' }).click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByRole('button', { name: 'Catalogue' }).click();
+  await dlg.getByLabel('Name').fill('Laminating epoxy');
+  await expect(dlg.getByRole('combobox', { name: 'Category, level 2' })).toHaveCount(0);
+  await dlg.getByRole('combobox', { name: 'Category', exact: true }).selectOption({ label: 'G · Ground' });
+  await dlg.getByRole('combobox', { name: 'Category, level 2' }).selectOption({ label: 'CH · Chemicals' });
+  await expect(dlg.getByText(/Will be C\d\dGCH_00001$/)).toBeVisible();
+  await dlg.getByRole('button', { name: /Liquid/ }).click();
+  await dlg.getByRole('button', { name: 'Create' }).click();
+  await expect(page.getByRole('heading', { name: 'Laminating epoxy' })).toBeVisible();
+
+  // A supplier listing sets the estimated price per gram.
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit suppliers' }).click();
+  const sup = page.getByRole('dialog');
+  await sup.getByRole('button', { name: 'Add a supplier' }).click();
+  await sup.getByLabel('Supplier').fill('Resin Co');
+  await sup.getByLabel('Pack size').fill('200');
+  await sup.getByLabel('Price per pack').fill('18.40');
+  await sup.getByRole('button', { name: 'Save suppliers' }).click();
+  await expect(sup).toHaveCount(0);
+  await page.getByRole('button', { name: 'Done editing' }).click();
+  await expect(page.getByText('$0.092 per g')).toBeVisible();
+  await expect(page.getByText('Resin Co')).toBeVisible();
+  await axe(page);
+});

@@ -69,21 +69,58 @@ pub enum UsedFor {
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum StockOp {
     /// STK-08. The item is created whole; for untracked parts use `AddTo` on an existing item.
-    Add { item: Box<StockItem> },
+    Add {
+        item: Box<StockItem>,
+    },
     /// Add more to an untracked item (STK-03 merge).
-    AddTo { item_id: String, qty: Qty },
+    AddTo {
+        item_id: String,
+        qty: Qty,
+    },
     /// Move all of an item, or split off `qty` into `new_item_id` at the destination.
-    Move { item_id: String, to_location_id: String, qty: Option<Qty>, new_item_id: Option<String> },
+    Move {
+        item_id: String,
+        to_location_id: String,
+        qty: Option<Qty>,
+        new_item_id: Option<String>,
+    },
     /// Move untracked quantity from one item into another of the same part (merge at a location).
-    Transfer { from_item_id: String, to_item_id: String, qty: Qty },
+    Transfer {
+        from_item_id: String,
+        to_item_id: String,
+        qty: Qty,
+    },
     /// Count correction (STK-05). Not for serial items: mark them scrapped instead.
-    Adjust { item_id: String, qty: Qty, reason: String },
-    Split { item_id: String, new_item_id: String, qty: Qty },
-    SetStatus { item_id: String, status: Status, reason: Option<String> },
+    Adjust {
+        item_id: String,
+        qty: Qty,
+        reason: String,
+    },
+    Split {
+        item_id: String,
+        new_item_id: String,
+        qty: Qty,
+    },
+    SetStatus {
+        item_id: String,
+        status: Status,
+        reason: Option<String>,
+    },
     /// Use up stock. Outside a run a reason is required (STK-05); inside one, `used_for` names it.
-    UseUp { item_id: String, qty: Qty, reason: Option<String>, used_for: Option<UsedFor> },
-    Install { item_id: String, parent_id: String },
-    Uninstall { item_id: String, to_location_id: String },
+    UseUp {
+        item_id: String,
+        qty: Qty,
+        reason: Option<String>,
+        used_for: Option<UsedFor>,
+    },
+    Install {
+        item_id: String,
+        parent_id: String,
+    },
+    Uninstall {
+        item_id: String,
+        to_location_id: String,
+    },
 }
 
 impl StockOp {
@@ -106,7 +143,11 @@ impl StockOp {
     pub fn item_ids(&self) -> Vec<&str> {
         match self {
             StockOp::Add { item } => vec![item.id.as_str()],
-            StockOp::AddTo { item_id, .. } | StockOp::Adjust { item_id, .. } | StockOp::SetStatus { item_id, .. } | StockOp::UseUp { item_id, .. } | StockOp::Uninstall { item_id, .. } => vec![item_id],
+            StockOp::AddTo { item_id, .. }
+            | StockOp::Adjust { item_id, .. }
+            | StockOp::SetStatus { item_id, .. }
+            | StockOp::UseUp { item_id, .. }
+            | StockOp::Uninstall { item_id, .. } => vec![item_id],
             StockOp::Move { item_id, new_item_id, .. } => std::iter::once(item_id.as_str()).chain(new_item_id.as_deref()).collect(),
             StockOp::Transfer { from_item_id, to_item_id, .. } => vec![from_item_id, to_item_id],
             StockOp::Split { item_id, new_item_id, .. } => vec![item_id, new_item_id],
@@ -196,7 +237,11 @@ impl StockState {
         if !Self::is_available(it) {
             return Err(StockError::WrongStatus(it.status));
         }
-        let left = it.qty.checked_sub(qty).filter(|q| !q.is_negative()).ok_or(StockError::Short { item: id.to_string(), have: it.qty, need: qty })?;
+        let left = it.qty.checked_sub(qty).filter(|q| !q.is_negative()).ok_or(StockError::Short {
+            item: id.to_string(),
+            have: it.qty,
+            need: qty,
+        })?;
         it.qty = left;
         Ok(())
     }
@@ -255,7 +300,11 @@ impl StockState {
                             return Err(StockError::NotPositive);
                         }
                         let mut moved = it.clone();
-                        let left = it.qty.checked_sub(*q).filter(|l| l.is_positive()).ok_or(StockError::Short { item: item_id.clone(), have: it.qty, need: *q })?;
+                        let left = it.qty.checked_sub(*q).filter(|l| l.is_positive()).ok_or(StockError::Short {
+                            item: item_id.clone(),
+                            have: it.qty,
+                            need: *q,
+                        })?;
                         if self.items.contains_key(new_id) {
                             return Err(StockError::DuplicateItem(new_id.clone()));
                         }
@@ -310,7 +359,11 @@ impl StockState {
                 if !qty.is_positive() {
                     return Err(StockError::NotPositive);
                 }
-                let left = it.qty.checked_sub(*qty).filter(|l| l.is_positive()).ok_or(StockError::Short { item: item_id.clone(), have: it.qty, need: *qty })?;
+                let left = it.qty.checked_sub(*qty).filter(|l| l.is_positive()).ok_or(StockError::Short {
+                    item: item_id.clone(),
+                    have: it.qty,
+                    need: *qty,
+                })?;
                 if self.items.contains_key(new_item_id) {
                     return Err(StockError::DuplicateItem(new_item_id.clone()));
                 }
@@ -437,7 +490,8 @@ pub(crate) mod tests {
     }
 
     fn state(items: Vec<StockItem>) -> StockState {
-        apply_batch(&StockState::default(), &items.into_iter().map(|item| StockOp::Add { item: Box::new(item) }).collect::<Vec<_>>()).unwrap()
+        apply_batch(&StockState::default(), &items.into_iter().map(|item| StockOp::Add { item: Box::new(item) }).collect::<Vec<_>>())
+            .unwrap()
     }
 
     fn use_up(id: &str, qty: &str) -> StockOp {
@@ -480,17 +534,24 @@ pub(crate) mod tests {
     #[test]
     fn stk_03_identity_rules() {
         let mut two = item("s", "p", Tracking::Serial, "2");
-        assert_eq!(apply_batch(&StockState::default(), &[StockOp::Add { item: Box::new(two.clone()) }]).unwrap_err().1, StockError::SerialQty);
+        assert_eq!(
+            apply_batch(&StockState::default(), &[StockOp::Add { item: Box::new(two.clone()) }]).unwrap_err().1,
+            StockError::SerialQty
+        );
         two.qty = q("1");
         two.serial = None;
-        assert_eq!(apply_batch(&StockState::default(), &[StockOp::Add { item: Box::new(two) }]).unwrap_err().1, StockError::MissingIdentity);
+        assert_eq!(
+            apply_batch(&StockState::default(), &[StockOp::Add { item: Box::new(two) }]).unwrap_err().1,
+            StockError::MissingIdentity
+        );
         let s = state(vec![item("lot", "p", Tracking::Lot, "5")]);
         assert_eq!(apply_batch(&s, &[StockOp::AddTo { item_id: "lot".into(), qty: q("1") }]).unwrap_err().1, StockError::NotUntracked);
     }
 
     #[test]
     fn stk_05_move_split_transfer() {
-        let s = state(vec![item("a", "p", Tracking::None, "10"), item("b", "p", Tracking::None, "1"), item("lot", "q", Tracking::Lot, "8")]);
+        let s =
+            state(vec![item("a", "p", Tracking::None, "10"), item("b", "p", Tracking::None, "1"), item("lot", "q", Tracking::Lot, "8")]);
         let s = apply_batch(
             &s,
             &[
@@ -509,17 +570,34 @@ pub(crate) mod tests {
 
     #[test]
     fn stk_10_install_uninstall() {
-        let s = state(vec![item("rocket", "p-rocket", Tracking::Serial, "1"), item("bay", "p-bay", Tracking::Serial, "1"), item("fc", "p-fc", Tracking::Serial, "1")]);
-        let s = apply_batch(&s, &[StockOp::Install { item_id: "bay".into(), parent_id: "rocket".into() }, StockOp::Install { item_id: "fc".into(), parent_id: "bay".into() }]).unwrap();
+        let s = state(vec![
+            item("rocket", "p-rocket", Tracking::Serial, "1"),
+            item("bay", "p-bay", Tracking::Serial, "1"),
+            item("fc", "p-fc", Tracking::Serial, "1"),
+        ]);
+        let s = apply_batch(
+            &s,
+            &[
+                StockOp::Install { item_id: "bay".into(), parent_id: "rocket".into() },
+                StockOp::Install { item_id: "fc".into(), parent_id: "bay".into() },
+            ],
+        )
+        .unwrap();
         assert_eq!(s.get("fc").unwrap().status, Status::Installed);
         assert_eq!(s.installed_in("rocket").map(|i| i.id.as_str()).collect::<Vec<_>>(), ["bay"]);
         assert_eq!(s.available("p-fc", None), Qty::ZERO, "installed isn't available (STK-07)");
-        assert_eq!(apply_batch(&s, &[StockOp::Install { item_id: "fc".into(), parent_id: "fc".into() }]).unwrap_err().1, StockError::InstallCycle);
+        assert_eq!(
+            apply_batch(&s, &[StockOp::Install { item_id: "fc".into(), parent_id: "fc".into() }]).unwrap_err().1,
+            StockError::InstallCycle
+        );
         let s = apply_batch(&s, &[StockOp::Uninstall { item_id: "fc".into(), to_location_id: "bench".into() }]).unwrap();
         let fc = s.get("fc").unwrap();
         assert_eq!((fc.status, fc.location_id.as_deref(), fc.installed_in.as_deref()), (Status::Ok, Some("bench"), None));
         let lot = state(vec![item("rocket", "p-rocket", Tracking::Serial, "1"), item("glue", "p-glue", Tracking::Lot, "5")]);
-        assert_eq!(apply_batch(&lot, &[StockOp::Install { item_id: "glue".into(), parent_id: "rocket".into() }]).unwrap_err().1, StockError::NotSerial);
+        assert_eq!(
+            apply_batch(&lot, &[StockOp::Install { item_id: "glue".into(), parent_id: "rocket".into() }]).unwrap_err().1,
+            StockError::NotSerial
+        );
     }
 
     #[test]
@@ -527,7 +605,10 @@ pub(crate) mod tests {
         let s = state(vec![item("a", "pa", Tracking::Serial, "1"), item("b", "pb", Tracking::Serial, "1")]);
         let s = apply_batch(&s, &[StockOp::Install { item_id: "b".into(), parent_id: "a".into() }]).unwrap();
         // a is not installed anywhere, but b is inside a: installing a into b must fail.
-        assert_eq!(apply_batch(&s, &[StockOp::Install { item_id: "a".into(), parent_id: "b".into() }]).unwrap_err().1, StockError::InstallCycle);
+        assert_eq!(
+            apply_batch(&s, &[StockOp::Install { item_id: "a".into(), parent_id: "b".into() }]).unwrap_err().1,
+            StockError::InstallCycle
+        );
     }
 
     #[test]
@@ -536,9 +617,16 @@ pub(crate) mod tests {
         let s = apply_batch(&s, &[StockOp::SetStatus { item_id: "x".into(), status: Status::Damaged, reason: None }]).unwrap();
         assert_eq!(s.available("p", None), Qty::ZERO);
         assert!(matches!(apply_batch(&s, &[use_up("x", "1")]).unwrap_err().1, StockError::WrongStatus(Status::Damaged)));
-        assert_eq!(apply_batch(&s, &[StockOp::SetStatus { item_id: "x".into(), status: Status::Scrapped, reason: None }]).unwrap_err().1, StockError::NeedReason);
-        let s = apply_batch(&s, &[StockOp::SetStatus { item_id: "x".into(), status: Status::Scrapped, reason: Some("cracked".into()) }]).unwrap();
-        assert!(apply_batch(&s, &[StockOp::SetStatus { item_id: "x".into(), status: Status::Ok, reason: None }]).is_err(), "scrapped is final");
+        assert_eq!(
+            apply_batch(&s, &[StockOp::SetStatus { item_id: "x".into(), status: Status::Scrapped, reason: None }]).unwrap_err().1,
+            StockError::NeedReason
+        );
+        let s = apply_batch(&s, &[StockOp::SetStatus { item_id: "x".into(), status: Status::Scrapped, reason: Some("cracked".into()) }])
+            .unwrap();
+        assert!(
+            apply_batch(&s, &[StockOp::SetStatus { item_id: "x".into(), status: Status::Ok, reason: None }]).is_err(),
+            "scrapped is final"
+        );
         assert_eq!(
             apply_batch(&s, &[StockOp::SetStatus { item_id: "x".into(), status: Status::Installed, reason: None }]).unwrap_err().1,
             StockError::WrongStatus(Status::Scrapped)

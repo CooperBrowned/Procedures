@@ -101,7 +101,15 @@ impl LedgerEntry {
             body: &'a LedgerBody,
             prev_hash: &'a str,
         }
-        let h = Hashed { seq: self.seq, id: &self.id, workspace_id: &self.workspace_id, actor_user_id: &self.actor_user_id, at_ms: self.at_ms, body: &self.body, prev_hash: &self.prev_hash };
+        let h = Hashed {
+            seq: self.seq,
+            id: &self.id,
+            workspace_id: &self.workspace_id,
+            actor_user_id: &self.actor_user_id,
+            at_ms: self.at_ms,
+            body: &self.body,
+            prev_hash: &self.prev_hash,
+        };
         sha256_tagged(&serde_json::to_vec(&h).expect("ledger entry is serialisable"))
     }
 
@@ -142,7 +150,13 @@ mod tests {
         for i in 0..n {
             let prev = out.last().map(|e| (e.seq, e.hash.as_str()));
             let body = if i % 2 == 0 {
-                LedgerBody::PartFieldSet { part_id: "p1".into(), revision_id: None, field: "name".into(), old: json!("a"), new: json!(format!("b{i}")) }
+                LedgerBody::PartFieldSet {
+                    part_id: "p1".into(),
+                    revision_id: None,
+                    field: "name".into(),
+                    old: json!("a"),
+                    new: json!(format!("b{i}")),
+                }
             } else {
                 LedgerBody::StockBatch {
                     ops: vec![StockOp::UseUp { item_id: "x".into(), qty: Qty::whole(1), reason: Some("r".into()), used_for: None }],

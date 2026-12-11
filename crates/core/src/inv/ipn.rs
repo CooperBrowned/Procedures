@@ -293,7 +293,14 @@ impl YearTree {
 }
 
 /// IPN-01: build an IPN. The category must be a leaf of `tree`.
-pub fn format_ipn(scheme: &Scheme, kind: Kind, tree: &YearTree, category_id: &str, number: u32, revision: Option<&str>) -> Result<String, IpnError> {
+pub fn format_ipn(
+    scheme: &Scheme,
+    kind: Kind,
+    tree: &YearTree,
+    category_id: &str,
+    number: u32,
+    revision: Option<&str>,
+) -> Result<String, IpnError> {
     scheme.check_number(number)?;
     if tree.get(category_id).is_none() {
         return Err(IpnError::UnknownCategory);
@@ -433,7 +440,10 @@ mod tests {
         let s = Scheme::default();
         let t = [tree27()];
         let d = decode(&s, &t, "S27LAV_00012_B").unwrap();
-        assert_eq!((d.kind, d.year, d.category_id.as_str(), d.number, d.revision.as_deref()), (Kind::Designed, 27, "liq-av", 12, Some("B")));
+        assert_eq!(
+            (d.kind, d.year, d.category_id.as_str(), d.number, d.revision.as_deref()),
+            (Kind::Designed, 27, "liq-av", 12, Some("B"))
+        );
         assert_eq!(decode(&s, &t, "S27CAV_00012").unwrap().category_id, "comp-av", "same code, different parent");
         assert!(decode(&s, &t, "S27L_00012_B").is_err(), "not a leaf");
         assert!(decode(&s, &t, "S27LXX_00012_B").is_err());

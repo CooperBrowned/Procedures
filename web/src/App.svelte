@@ -18,6 +18,9 @@
   import Join from './routes/Join.svelte';
   import Members from './routes/Members.svelte';
   import NotFound from './routes/NotFound.svelte';
+  import Part from './routes/Part.svelte';
+  import Parts from './routes/Parts.svelte';
+  import Categories from './routes/Categories.svelte';
   import Procedure from './routes/Procedure.svelte';
   import Revision from './routes/Revision.svelte';
   import Run from './routes/Run.svelte';
@@ -68,6 +71,9 @@
     ['/w', Workspaces],
     ['/w/:id', Workspace],
     ['/w/:id/members', Members],
+    ['/w/:id/parts', Parts],
+    ['/w/:id/parts/:partId', Part],
+    ['/w/:id/categories', Categories],
     ['/join/:token', Join],
     ['/search', Search],
     ['/f/:id', Folder],

@@ -63,6 +63,57 @@ pub struct Revision {
     pub photos: Vec<String>,
 }
 
+/// PART-08: another manufacturer's equivalent.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Alternate {
+    pub manufacturer: String,
+    pub mpn: String,
+}
+
+/// PART-09: a price break: at `qty` packs or more, each pack costs `usd`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PriceBreak {
+    pub qty: Qty,
+    pub usd: Qty,
+}
+
+/// PART-09/10: one place to buy the part.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SupplierListing {
+    pub id: String,
+    pub supplier: String,
+    #[serde(default)]
+    pub sku: String,
+    #[serde(default)]
+    pub url: String,
+    /// How much one pack holds, in any unit compatible with the part (a 200 g pack, a bag of 100).
+    pub pack_amount: Qty,
+    pub pack_unit: String,
+    #[serde(default)]
+    pub price_breaks: Vec<PriceBreak>,
+    /// PART-10: stored with the currency so others can be added later.
+    #[serde(default = "usd")]
+    pub currency: String,
+    #[serde(default)]
+    pub moq: Option<Qty>,
+    #[serde(default)]
+    pub lead_days: Option<Qty>,
+    /// Designed parts bought from a shop: which revision this listing is for.
+    #[serde(default)]
+    pub revision_id: Option<String>,
+    #[serde(default)]
+    pub preferred: bool,
+}
+
+fn usd() -> String {
+    "USD".into()
+}
+
+pub const MAX_SUPPLIERS: usize = 20;
+pub const MAX_ALTERNATES: usize = 20;
+pub const MAX_PRICE_BREAKS: usize = 20;
+pub const MAX_PHOTOS: usize = 20;
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Void {
     pub by: String,
@@ -88,6 +139,10 @@ pub struct Part {
     pub lead_days: Option<Qty>,
     pub manufacturer: String,
     pub mpn: String,
+    #[serde(default)]
+    pub alternates: Vec<Alternate>,
+    #[serde(default)]
+    pub suppliers: Vec<SupplierListing>,
     pub obsolete: bool,
     pub void: Option<Void>,
     pub copied_from: Option<String>,
@@ -143,8 +198,19 @@ pub enum PartError {
     UnknownField(String),
     #[error("{0} doesn't apply to {1} parts")]
     NotForKind(&'static str, &'static str),
-    #[error("this revision can't be locked: {}", .0.iter().map(|b| format!("{b:?}")).collect::<Vec<_>>().join(", "))]
+    #[error("this revision can't be locked: {}", .0.iter().map(describe_blocker).collect::<Vec<_>>().join("; "))]
     Blocked(Vec<LockBlocker>),
+    #[error("{0}")]
+    BadValue(String),
+}
+
+fn describe_blocker(b: &LockBlocker) -> String {
+    match b {
+        LockBlocker::NoName => "it needs a name".into(),
+        LockBlocker::NoCategory => "it needs a category in the current year's tree".into(),
+        LockBlocker::ChildNotLocked(p) => format!("a BOM line uses an unlocked revision of {p}"),
+        LockBlocker::Structure(e) => e.clone(),
+    }
 }
 
 /// PART-05: the suggested tracking mode for a new part.
@@ -204,7 +270,14 @@ pub struct NewPart {
 
 /// IPN-01/02/10, PART-02..05, PART-13: make a part with the next number. A designed part
 /// starts with draft Rev A. Returns the part and the counter's next value.
-pub fn create(scheme: &Scheme, tree: &YearTree, next_number: u32, new: NewPart, part_id: String, rev_id: String) -> Result<(Part, u32), PartError> {
+pub fn create(
+    scheme: &Scheme,
+    tree: &YearTree,
+    next_number: u32,
+    new: NewPart,
+    part_id: String,
+    rev_id: String,
+) -> Result<(Part, u32), PartError> {
     let name = check_name(&new.name)?;
     check_len("the description", &new.description, MAX_DESCRIPTION_CHARS)?;
     let number = scheme.check_number(next_number)?;
@@ -256,6 +329,8 @@ pub fn create(scheme: &Scheme, tree: &YearTree, next_number: u32, new: NewPart, 
         lead_days: None,
         manufacturer: new.manufacturer.trim().to_string(),
         mpn: new.mpn.trim().to_string(),
+        alternates: vec![],
+        suppliers: vec![],
         obsolete: false,
         void: None,
         copied_from: new.copied_from,
@@ -321,7 +396,9 @@ impl Part {
     pub fn effective_form(&self) -> (Form, &Factors) {
         match self.kind {
             Kind::Catalogue => (self.form, &self.factors),
-            Kind::Designed => self.latest_locked().or_else(|| self.revisions.last()).map_or((self.form, &self.factors), |r| (r.form, &r.factors)),
+            Kind::Designed => {
+                self.latest_locked().or_else(|| self.revisions.last()).map_or((self.form, &self.factors), |r| (r.form, &r.factors))
+            }
         }
     }
 
@@ -342,12 +419,24 @@ impl Part {
     }
 
     pub fn rev_info(&self, rev: &Revision) -> RevInfo {
-        RevInfo { letter: rev.letter.clone(), locked: rev.locked, inactive: rev.inactive, superseded_by: rev.superseded_by.clone(), bom: rev.bom.clone() }
+        RevInfo {
+            letter: rev.letter.clone(),
+            locked: rev.locked,
+            inactive: rev.inactive,
+            superseded_by: rev.superseded_by.clone(),
+            bom: rev.bom.clone(),
+        }
     }
 
     /// PART-13/14, IPN-08: start the next revision as a copy of the latest locked one. Under a
     /// later year stamp it takes that year and a category in the current tree.
-    pub fn start_revision(&mut self, scheme: &Scheme, tree: &YearTree, category_id: Option<&str>, rev_id: String) -> Result<&Revision, PartError> {
+    pub fn start_revision(
+        &mut self,
+        scheme: &Scheme,
+        tree: &YearTree,
+        category_id: Option<&str>,
+        rev_id: String,
+    ) -> Result<&Revision, PartError> {
         self.not_void()?;
         if self.kind != Kind::Designed {
             return Err(PartError::NoRevisions);
@@ -480,6 +569,203 @@ impl Part {
     }
 }
 
+impl Part {
+    /// PART-16/22/23: set one field, returning its old value for the ledger. `has_stock`
+    /// guards tracking (PART-05). BOM edits go through the BOM module (M14).
+    pub fn apply_field(
+        &mut self,
+        field: &str,
+        revision_id: Option<&str>,
+        value: serde_json::Value,
+        has_stock: bool,
+    ) -> Result<serde_json::Value, PartError> {
+        use serde_json::{to_value, Value};
+        let scope = self.check_field(field, revision_id, has_stock)?;
+        let bad = |m: &str| PartError::BadValue(m.to_string());
+        let parse_opt_qty = |v: &Value, what: &str| -> Result<Option<Qty>, PartError> {
+            match v {
+                Value::Null => Ok(None),
+                Value::String(s) if s.trim().is_empty() => Ok(None),
+                Value::String(s) => Qty::parse(s.trim())
+                    .filter(|q| !q.is_negative())
+                    .map(Some)
+                    .ok_or_else(|| bad(&format!("{what} must be a number, 0 or more, with up to 6 decimals"))),
+                _ => Err(bad(&format!("{what} must be a number"))),
+            }
+        };
+        let text = |v: &Value, max: usize, what: &'static str| -> Result<String, PartError> {
+            let s = v.as_str().ok_or_else(|| bad("expected text"))?;
+            check_len(what, s, max)?;
+            Ok(s.to_string())
+        };
+        let ser = |v: Result<Value, serde_json::Error>| v.map_err(|e| PartError::BadValue(e.to_string()));
+        if field == "bom" {
+            return Err(bad("edit the BOM from its own editor"));
+        }
+        if scope == FieldScope::Revision && self.kind == Kind::Designed {
+            let id = revision_id.ok_or(PartError::UnknownRevision)?.to_string();
+            let rev = self.revision_mut(&id)?;
+            return Ok(match field {
+                "description" => {
+                    ser(to_value(std::mem::replace(&mut rev.description, text(&value, MAX_DESCRIPTION_CHARS, "the description")?)))?
+                }
+                "form" => {
+                    ser(to_value(std::mem::replace(&mut rev.form, serde_json::from_value(value).map_err(|_| bad("unknown unit form"))?)))?
+                }
+                "factors" => ser(to_value(std::mem::replace(
+                    &mut rev.factors,
+                    serde_json::from_value(value).map_err(|e| PartError::BadValue(e.to_string()))?,
+                )))?,
+                "design_mass" => ser(to_value(std::mem::replace(&mut rev.design_mass, parse_opt_qty(&value, "design mass")?)))?,
+                "parameters" => {
+                    let params: Vec<Parameter> = serde_json::from_value(value).map_err(|e| PartError::BadValue(e.to_string()))?;
+                    check_parameters(&params)?;
+                    ser(to_value(std::mem::replace(&mut rev.parameters, params)))?
+                }
+                "photos" => {
+                    let photos: Vec<String> = serde_json::from_value(value).map_err(|e| PartError::BadValue(e.to_string()))?;
+                    if photos.len() > MAX_PHOTOS {
+                        return Err(bad("too many photos"));
+                    }
+                    ser(to_value(std::mem::replace(&mut rev.photos, photos)))?
+                }
+                _ => return Err(PartError::UnknownField(field.to_string())),
+            });
+        }
+        Ok(match field {
+            "name" => ser(to_value(std::mem::replace(&mut self.name, check_name(value.as_str().unwrap_or(""))?)))?,
+            "notes" => ser(to_value(std::mem::replace(&mut self.notes, text(&value, MAX_NOTES_CHARS, "the notes")?)))?,
+            "manufacturer" => {
+                ser(to_value(std::mem::replace(&mut self.manufacturer, text(&value, 200, "the manufacturer")?.trim().to_string())))?
+            }
+            "mpn" => ser(to_value(std::mem::replace(&mut self.mpn, text(&value, 200, "the MPN")?.trim().to_string())))?,
+            "est_price" => ser(to_value(std::mem::replace(&mut self.est_price, parse_opt_qty(&value, "the estimated price")?)))?,
+            "min_qty" => ser(to_value(std::mem::replace(&mut self.min_qty, parse_opt_qty(&value, "the minimum quantity")?)))?,
+            "build_hours" => ser(to_value(std::mem::replace(&mut self.build_hours, parse_opt_qty(&value, "build time")?)))?,
+            "lead_days" => ser(to_value(std::mem::replace(&mut self.lead_days, parse_opt_qty(&value, "lead time")?)))?,
+            "source" => ser(to_value(std::mem::replace(
+                &mut self.source,
+                serde_json::from_value(value).map_err(|_| bad("source is make or buy"))?,
+            )))?,
+            "tracking" => {
+                let t: Tracking = serde_json::from_value(value).map_err(|_| bad("tracking is serial, lot or none"))?;
+                if self.is_mix && t != Tracking::None {
+                    return Err(PartError::MixTracking);
+                }
+                ser(to_value(std::mem::replace(&mut self.tracking, t)))?
+            }
+            "alternates" => {
+                let alts: Vec<Alternate> = serde_json::from_value(value).map_err(|e| PartError::BadValue(e.to_string()))?;
+                if alts.len() > MAX_ALTERNATES
+                    || alts.iter().any(|a| a.mpn.trim().is_empty() || a.mpn.len() > 200 || a.manufacturer.len() > 200)
+                {
+                    return Err(bad("each alternate needs an MPN (at most 20 alternates)"));
+                }
+                ser(to_value(std::mem::replace(&mut self.alternates, alts)))?
+            }
+            "suppliers" => {
+                let list: Vec<SupplierListing> = serde_json::from_value(value).map_err(|e| PartError::BadValue(e.to_string()))?;
+                self.check_suppliers(&list)?;
+                ser(to_value(std::mem::replace(&mut self.suppliers, list)))?
+            }
+            // Catalogue parts keep the revision-scoped fields on the part and they stay editable.
+            "description" => {
+                ser(to_value(std::mem::replace(&mut self.description, text(&value, MAX_DESCRIPTION_CHARS, "the description")?)))?
+            }
+            "form" => {
+                ser(to_value(std::mem::replace(&mut self.form, serde_json::from_value(value).map_err(|_| bad("unknown unit form"))?)))?
+            }
+            "factors" => ser(to_value(std::mem::replace(
+                &mut self.factors,
+                serde_json::from_value(value).map_err(|e| PartError::BadValue(e.to_string()))?,
+            )))?,
+            "parameters" => {
+                let params: Vec<Parameter> = serde_json::from_value(value).map_err(|e| PartError::BadValue(e.to_string()))?;
+                check_parameters(&params)?;
+                ser(to_value(std::mem::replace(&mut self.parameters, params)))?
+            }
+            "photos" => {
+                let photos: Vec<String> = serde_json::from_value(value).map_err(|e| PartError::BadValue(e.to_string()))?;
+                if photos.len() > MAX_PHOTOS {
+                    return Err(bad("too many photos"));
+                }
+                ser(to_value(std::mem::replace(&mut self.photos, photos)))?
+            }
+            _ => return Err(PartError::UnknownField(field.to_string())),
+        })
+    }
+
+    /// PART-09: listings are well-formed, their pack units fit the part's form, at most one is preferred.
+    fn check_suppliers(&self, list: &[SupplierListing]) -> Result<(), PartError> {
+        let bad = |m: String| PartError::BadValue(m);
+        if list.len() > MAX_SUPPLIERS {
+            return Err(bad(format!("at most {MAX_SUPPLIERS} supplier listings")));
+        }
+        if list.iter().filter(|l| l.preferred).count() > 1 {
+            return Err(bad("only one listing can be preferred".into()));
+        }
+        let (form, factors) = self.effective_form();
+        for l in list {
+            if l.supplier.trim().is_empty() || l.supplier.len() > 200 || l.sku.len() > 200 || l.url.len() > 2_000 {
+                return Err(bad("each listing needs a supplier name".into()));
+            }
+            if !l.url.is_empty() && !(l.url.starts_with("https://") || l.url.starts_with("http://")) {
+                return Err(bad("supplier links must start with https://".into()));
+            }
+            if l.currency != "USD" {
+                return Err(bad("prices are in USD only for now".into()));
+            }
+            if !l.pack_amount.is_positive() {
+                return Err(bad("a pack must hold more than 0".into()));
+            }
+            super::units::to_canonical(form, factors, &l.pack_amount.canonical(), &l.pack_unit)
+                .map_err(|e| bad(format!("pack size: {e}")))?;
+            if l.price_breaks.len() > MAX_PRICE_BREAKS || l.price_breaks.iter().any(|b| !b.qty.is_positive() || b.usd.is_negative()) {
+                return Err(bad("price breaks need a quantity above 0 and a price of 0 or more".into()));
+            }
+            if l.moq.is_some_and(|q| !q.is_positive()) || l.lead_days.is_some_and(|q| q.is_negative()) {
+                return Err(bad("minimum order must be above 0 and lead time 0 or more".into()));
+            }
+            if let Some(r) = &l.revision_id {
+                if self.revision(r).is_none() {
+                    return Err(PartError::UnknownRevision);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// PART-11: the price per pack at the preferred listing's minimum order (catalogue default).
+    pub fn listing_price(&self) -> Option<Qty> {
+        let l = self.suppliers.iter().find(|l| l.preferred).or(self.suppliers.first())?;
+        let at = l.moq.unwrap_or(Qty::whole(1));
+        l.price_breaks.iter().filter(|b| b.qty <= at).max_by_key(|b| b.qty).or(l.price_breaks.iter().min_by_key(|b| b.qty)).map(|b| b.usd)
+    }
+
+    /// PART-11: the estimated price per canonical unit (each, m, m², g): the hand-set price if
+    /// there is one, otherwise the preferred listing's pack price divided by its pack size.
+    /// Designed parts made in-house get theirs from the BOM roll-up instead (BOM-05).
+    pub fn unit_price(&self) -> Option<(Qty, PriceSource)> {
+        if let Some(p) = self.est_price {
+            return Some((p, PriceSource::Manual));
+        }
+        let l = self.suppliers.iter().find(|l| l.preferred).or(self.suppliers.first())?;
+        let pack_price = self.listing_price()?;
+        let (form, factors) = self.effective_form();
+        let pack = super::units::to_canonical(form, factors, &l.pack_amount.canonical(), &l.pack_unit).ok()?;
+        let each = pack_price.as_ratio().checked_div(pack.as_ratio())?.to_qty()?;
+        Some((each, PriceSource::Supplier))
+    }
+}
+
+/// Where an estimated price came from (PART-11).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PriceSource {
+    Manual,
+    Supplier,
+}
+
 /// Whether a field lives on the part (always editable, PART-16) or on a revision (frozen by
 /// its lock, PART-15; catalogue parts keep these on the part and they stay editable).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -491,8 +777,8 @@ pub enum FieldScope {
 
 pub fn field_scope(field: &str) -> Option<FieldScope> {
     Some(match field {
-        "name" | "notes" | "est_price" | "min_qty" | "source" | "build_hours" | "lead_days" | "manufacturer" | "mpn" | "tracking" | "suppliers"
-        | "alternates" => FieldScope::Part,
+        "name" | "notes" | "est_price" | "min_qty" | "source" | "build_hours" | "lead_days" | "manufacturer" | "mpn" | "tracking"
+        | "suppliers" | "alternates" => FieldScope::Part,
         "description" | "form" | "factors" | "design_mass" | "parameters" | "bom" | "photos" => FieldScope::Revision,
         _ => return None,
     })
@@ -581,7 +867,10 @@ mod tests {
         let (p, _) = create(&scheme(), &tree(27), 7, n.clone(), "p".into(), "r".into()).unwrap();
         assert_eq!(p.filings[0].ipn, "C27LAV_00007");
         assert!(p.revisions.is_empty());
-        assert_eq!(create(&scheme(), &tree(27), 100_000, n, "p".into(), "r".into()).unwrap_err(), PartError::Ipn(IpnError::CounterExhausted(5)));
+        assert_eq!(
+            create(&scheme(), &tree(27), 100_000, n, "p".into(), "r".into()).unwrap_err(),
+            PartError::Ipn(IpnError::CounterExhausted(5))
+        );
     }
 
     #[test]
@@ -664,7 +953,9 @@ mod tests {
             substitutes: vec![],
         });
         let cat = catalog_of(&[&child, &parent]);
-        assert!(matches!(parent.lock(&cat, &tree(27), "pr"), Err(PartError::Blocked(b)) if b == vec![LockBlocker::ChildNotLocked("c".into())]));
+        assert!(
+            matches!(parent.lock(&cat, &tree(27), "pr"), Err(PartError::Blocked(b)) if b == vec![LockBlocker::ChildNotLocked("c".into())])
+        );
         child.lock(&catalog_of(&[&child]), &tree(27), "cr").unwrap();
         parent.lock(&catalog_of(&[&child, &parent]), &tree(27), "pr").unwrap();
     }
@@ -720,5 +1011,61 @@ mod tests {
         let (designed, _) = create(&scheme(), &tree(27), 8, new(Kind::Designed), "d".into(), "dr".into()).unwrap();
         assert!(matches!(designed.check_field("mpn", None, false), Err(PartError::NotForKind(..))));
         assert_eq!(designed.check_field("description", None, false).unwrap_err(), PartError::UnknownRevision);
+    }
+
+    #[test]
+    fn part_16_22_field_edits_and_history_values() {
+        use serde_json::json;
+        let (mut p, _) = create(&scheme(), &tree(27), 12, new(Kind::Designed), "p1".into(), "r1".into()).unwrap();
+        assert_eq!(p.apply_field("name", None, json!("  Flight computer v2 "), false).unwrap(), json!("Flight computer"));
+        assert_eq!(p.name, "Flight computer v2");
+        assert_eq!(p.apply_field("est_price", None, json!("12.5"), false).unwrap(), json!(null));
+        assert_eq!(p.est_price, Some(Qty::parse("12.5").unwrap()));
+        assert!(matches!(p.apply_field("est_price", None, json!("-1"), false), Err(PartError::BadValue(_))));
+        assert_eq!(p.apply_field("est_price", None, json!(""), false).unwrap(), json!("12.5"));
+        p.apply_field("description", Some("r1"), json!("Two **CAN** buses"), false).unwrap();
+        p.apply_field("design_mass", Some("r1"), json!("41.2"), false).unwrap();
+        p.apply_field("parameters", Some("r1"), json!([{ "name": "Voltage", "value": "12", "unit": "V" }]), false).unwrap();
+        assert_eq!(p.revisions[0].parameters[0].name, "Voltage");
+        assert!(matches!(p.apply_field("bom", Some("r1"), json!([]), false), Err(PartError::BadValue(_))));
+        assert!(matches!(p.apply_field("source", None, json!("steal"), false), Err(PartError::BadValue(_))));
+        p.lock(&catalog_of(&[&p]), &tree(27), "r1").unwrap();
+        // Locked: revision fields frozen, part fields still editable (PART-15/16).
+        assert_eq!(p.apply_field("description", Some("r1"), json!("x"), false).unwrap_err(), PartError::Locked("A".into()));
+        p.apply_field("notes", None, json!("Keep dry"), false).unwrap();
+        p.apply_field("lead_days", None, json!("14"), false).unwrap();
+    }
+
+    #[test]
+    fn part_08_09_suppliers_and_alternates() {
+        use serde_json::json;
+        let mut n = new(Kind::Catalogue);
+        n.tracking = Tracking::None;
+        n.form = Form::Liquid;
+        n.factors = Factors { density: Some(Qty::parse("1.1").unwrap()), ..Factors::default() };
+        let (mut p, _) = create(&scheme(), &tree(27), 7, n, "p".into(), "r".into()).unwrap();
+        p.apply_field("alternates", None, json!([{ "manufacturer": "West System", "mpn": "105" }]), false).unwrap();
+        let listing = json!([{
+            "id": "s1", "supplier": "McMaster", "url": "https://example.test/resin", "pack_amount": "200", "pack_unit": "g",
+            "price_breaks": [{ "qty": "1", "usd": "18.40" }, { "qty": "10", "usd": "15" }], "preferred": true
+        }]);
+        p.apply_field("suppliers", None, listing, false).unwrap();
+        assert_eq!(p.suppliers[0].currency, "USD");
+        assert_eq!(p.listing_price(), Some(Qty::parse("18.4").unwrap()));
+        // PART-11: $18.40 per 200 g pack is $0.092/g, unless a price is set by hand.
+        assert_eq!(p.unit_price(), Some((Qty::parse("0.092").unwrap(), PriceSource::Supplier)));
+        p.apply_field("est_price", None, json!("0.1"), false).unwrap();
+        assert_eq!(p.unit_price(), Some((Qty::parse("0.1").unwrap(), PriceSource::Manual)));
+        p.apply_field("est_price", None, json!(null), false).unwrap();
+        // A pack size in a unit the form can't use is refused.
+        let wrong = json!([{ "id": "s2", "supplier": "X", "pack_amount": "2", "pack_unit": "m" }]);
+        assert!(matches!(p.apply_field("suppliers", None, wrong, false), Err(PartError::BadValue(_))));
+        let two_preferred = json!([
+            { "id": "a", "supplier": "A", "pack_amount": "1", "pack_unit": "kg", "preferred": true },
+            { "id": "b", "supplier": "B", "pack_amount": "1", "pack_unit": "kg", "preferred": true }
+        ]);
+        assert!(matches!(p.apply_field("suppliers", None, two_preferred, false), Err(PartError::BadValue(_))));
+        let js = json!([{ "id": "c", "supplier": "C", "url": "javascript:alert(1)", "pack_amount": "1", "pack_unit": "kg" }]);
+        assert!(matches!(p.apply_field("suppliers", None, js, false), Err(PartError::BadValue(_))));
     }
 }

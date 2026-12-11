@@ -218,9 +218,7 @@ pub fn to_canonical(form: Form, factors: &Factors, amount: &str, unit: &str) -> 
     } else {
         lookup(unit).ok_or_else(|| UnitError::UnknownUnit(unit.trim().to_string()))?
     };
-    let base = value
-        .checked_mul(Ratio::parse_decimal(def.to_base).expect("table factors parse"))
-        .ok_or(UnitError::Overflow)?;
+    let base = value.checked_mul(Ratio::parse_decimal(def.to_base).expect("table factors parse")).ok_or(UnitError::Overflow)?;
     let incompatible = || UnitError::Incompatible { unit: def.symbol.to_string(), form: form_name(form) };
     let canonical = match (form, def.dimension) {
         (Form::Count, Dimension::Count) => {
@@ -234,8 +232,12 @@ pub fn to_canonical(form: Form, factors: &Factors, amount: &str, unit: &str) -> 
             Ratio::int(n.round_whole().ok_or(UnitError::Overflow)?)
         }
         (Form::Length, Dimension::Length) | (Form::Area, Dimension::Area) | (Form::Liquid, Dimension::Mass) => base,
-        (Form::Length, Dimension::Mass) => base.checked_div(factor(factors.linear_density, "linear density (g/m)")?).ok_or(UnitError::Overflow)?,
-        (Form::Area, Dimension::Mass) => base.checked_div(factor(factors.areal_density, "areal density (g/m²)")?).ok_or(UnitError::Overflow)?,
+        (Form::Length, Dimension::Mass) => {
+            base.checked_div(factor(factors.linear_density, "linear density (g/m)")?).ok_or(UnitError::Overflow)?
+        }
+        (Form::Area, Dimension::Mass) => {
+            base.checked_div(factor(factors.areal_density, "areal density (g/m²)")?).ok_or(UnitError::Overflow)?
+        }
         (Form::Liquid, Dimension::Volume) => base.checked_mul(factor(factors.density, "density (g/mL)")?).ok_or(UnitError::Overflow)?,
         _ => return Err(incompatible()),
     };
@@ -248,7 +250,10 @@ pub fn from_canonical(form: Form, factors: &Factors, qty: Qty, unit: &str) -> Re
     let base_per_unit = Ratio::parse_decimal(def.to_base).expect("table factors parse");
     let q = qty.as_ratio();
     let in_dim = match (form, def.dimension) {
-        (Form::Count, Dimension::Count) | (Form::Length, Dimension::Length) | (Form::Area, Dimension::Area) | (Form::Liquid, Dimension::Mass) => q,
+        (Form::Count, Dimension::Count)
+        | (Form::Length, Dimension::Length)
+        | (Form::Area, Dimension::Area)
+        | (Form::Liquid, Dimension::Mass) => q,
         (_, Dimension::Mass) => mass_of(form, factors, qty).ok_or(UnitError::MissingFactor("density"))?.as_ratio(),
         (Form::Liquid, Dimension::Volume) => q.checked_div(factor(factors.density, "density (g/mL)")?).ok_or(UnitError::Overflow)?,
         _ => return Err(UnitError::Incompatible { unit: def.symbol.to_string(), form: form_name(form) }),

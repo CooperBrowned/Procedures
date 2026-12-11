@@ -77,7 +77,8 @@
       {/snippet}
       {#snippet meta()}
         You’re {ws!.role === 'admin' ? 'an' : 'a'} {ROLE_LABEL[ws!.role!].toLowerCase()} here ·
-        <a href={`/w/${id}/members`} onclick={navigate}>Members{isAdmin ? ' & invite links' : ''}</a>
+        <a href={`/w/${id}/members`} onclick={navigate}>Members{isAdmin ? ' & invite links' : ''}</a> ·
+        <a href={`/w/${id}/parts`} onclick={navigate}>Parts</a>
       {/snippet}
       {#snippet actions()}
         {#if canEdit}<button class="button primary" onclick={() => (dialogs.procedure = true)}>New procedure</button>{/if}
@@ -85,6 +86,7 @@
           items={[
             { label: 'New folder', onselect: () => (dialogs.folder = true), hidden: !canEdit },
             { label: 'Import procedure…', onselect: () => (dialogs.import = true), hidden: !canEdit },
+            { label: 'Parts', onselect: () => router.go(`/w/${id}/parts`) },
             { label: 'Members & invite links', onselect: () => router.go(`/w/${id}/members`) },
             { label: 'Rename workspace', onselect: () => (dialogs.rename = true), hidden: !isAdmin || ws!.archived },
             { label: 'Archive workspace', onselect: () => setArchived(true), hidden: !isAdmin || ws!.archived },

@@ -11,6 +11,7 @@ mod draftdoc;
 mod exchange;
 mod http;
 mod images;
+mod inventory;
 mod library;
 mod quota;
 mod revisions;
@@ -18,6 +19,7 @@ mod run_room;
 mod runs;
 mod sharing;
 mod util;
+mod workspace_room;
 mod workspaces;
 
 use http::ApiError;
@@ -92,6 +94,7 @@ async fn route(req: Request, env: &Env) -> std::result::Result<Response, ApiErro
         (Method::Get, ["api", "workspaces", id, "invites"]) => workspaces::list_invites(&req, env, id).await,
         (Method::Post, ["api", "workspaces", id, "invites"]) => workspaces::create_invite(req, env, id).await,
         (Method::Post, ["api", "workspaces", id, "invites", lid, "revoke"]) => workspaces::revoke_invite(&req, env, id, lid).await,
+        (_, ["api", "workspaces", id, "inv", rest @ ..]) if !rest.is_empty() => inventory::forward(req, env, id, rest).await,
         (Method::Get, ["api", "invites", token]) => workspaces::preview_invite(&req, env, token).await,
         (Method::Post, ["api", "invites", token, "accept"]) => workspaces::accept_invite(&req, env, token).await,
 
