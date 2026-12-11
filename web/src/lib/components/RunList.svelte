@@ -6,7 +6,13 @@
   import Icon from './Icon.svelte';
   import ProgressBar from './ProgressBar.svelte';
 
-  let { runs, showProcedure = false, empty = 'No runs yet.' }: { runs: RunSummary[]; showProcedure?: boolean; empty?: string } = $props();
+  let {
+    runs,
+    showProcedure = false,
+    empty = 'No runs yet.',
+    assignees,
+  }: { runs: RunSummary[]; showProcedure?: boolean; empty?: string; assignees?: Record<string, string[]> } = $props();
+  const now = Date.now();
 </script>
 
 {#if runs.length === 0}
@@ -25,7 +31,7 @@
               {#if r.inactive}<span class="tag">Inactive</span>{/if}
             </span>
             <span class="item-meta">
-              {#if showProcedure}{r.procedure_title} · {/if}Started {formatTime(r.created_ms)} by {r.creator_name}{#if r.deadline_ms}&nbsp;· due {formatTime(r.deadline_ms)}{/if}
+              {#if showProcedure}{r.procedure_title} · {/if}Started {formatTime(r.created_ms)} by {r.creator_name}{#if assignees?.[r.id]?.length}&nbsp;· for {assignees[r.id]!.join(', ')}{/if}{#if r.deadline_ms}&nbsp;· <span class:overdue={r.state === 'open' && r.deadline_ms < now}>due {formatTime(r.deadline_ms)}</span>{/if}
             </span>
           </span>
           <span class="run-progress"><ProgressBar completed={r.progress_completed} skipped={r.progress_skipped} total={r.progress_total} compact /></span>

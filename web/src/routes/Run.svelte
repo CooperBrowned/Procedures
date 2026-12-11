@@ -16,7 +16,7 @@
   import { deviceTimezone } from '../lib/ids';
   import { flatNodes, runsApi, type Issue, type MakePlan, type Remaining } from '../lib/run/api';
   import CompleteMakeDialog from '../lib/run/CompleteMakeDialog.svelte';
-  import { inventory } from '../lib/inventory/api';
+  import { inventory, itemName, type ItemView } from '../lib/inventory/api';
   import LabelDialog from '../lib/labels/LabelDialog.svelte';
   import type { LabelRecord } from '../lib/labels/layout';
   import CommentThread from '../lib/run/CommentThread.svelte';
@@ -70,13 +70,26 @@
   // LBL-02: one sheet of labels for everything this run made.
   let madeLabels = $state<LabelRecord[]>([]);
   let labelsOpen = $state(false);
+  // What it made, each linked (build-parts-with-a-run.md §4). Loaded once the run is complete.
+  let madeViews = $state<ItemView[]>([]);
+  let madeFor = '';
+  $effect(() => {
+    const ws = proc?.workspace?.id;
+    const made = run?.state.completion?.make?.made ?? [];
+    if (!ws || !made.length || madeFor === id) return;
+    madeFor = id;
+    const api = inventory(ws);
+    Promise.all(made.map((m) => api.item(m)))
+      .then((v) => (madeViews = v))
+      .catch(() => {});
+  });
   async function labelMade() {
     const ws = proc?.workspace?.id;
     const made = run?.state.completion?.make?.made ?? [];
     if (!ws || !made.length) return;
     try {
       const api = inventory(ws);
-      const views = await Promise.all(made.map((m) => api.item(m)));
+      const views = madeViews.length === made.length ? madeViews : await Promise.all(made.map((m) => api.item(m)));
       madeLabels = views.map((v) => ({
         kind: 'item' as const,
         id: v.item.id,
@@ -503,10 +516,17 @@
       </p>
     {/if}
     {#if completed && run.state.completion?.make?.made.length}
-      <p class="small row wrap">
-        <span class="muted">Made {run.state.completion.make.made.length} stock item{run.state.completion.make.made.length === 1 ? '' : 's'}.</span>
-        {#if proc?.workspace}<button class="button small" onclick={labelMade}>Labels for {run.state.completion.make.made.length === 1 ? 'it' : 'them'}</button>{/if}
-      </p>
+      <div class="banner row wrap" role="status">
+        <span class="grow">
+          Made
+          {#if madeViews.length && proc?.workspace}
+            {#each madeViews as v, i (v.item.id)}{i ? ', ' : ' '}<a href={`/w/${proc.workspace.id}/stock/${v.item.id}`} onclick={navigate}>{itemName(v)}</a>{/each}.
+          {:else}
+            {run.state.completion.make.made.length} stock item{run.state.completion.make.made.length === 1 ? '' : 's'}.
+          {/if}
+        </span>
+        {#if proc?.workspace}<button class="button small primary" onclick={labelMade}>Print label{run.state.completion.make.made.length === 1 ? '' : 's'}</button>{/if}
+      </div>
       {#if proc?.workspace}<LabelDialog bind:open={labelsOpen} workspaceId={proc.workspace.id} records={madeLabels} title="Labels for what this run made" />{/if}
     {/if}
     {#if completed}
@@ -701,7 +721,7 @@
     </ol>
   </Dialog>
 
-  <CompleteMakeDialog bind:open={completeMakeOpen} {conn} issues={run.issues.length} />
+  <CompleteMakeDialog bind:open={completeMakeOpen} {conn} issues={run.issues.length} workspaceId={proc?.workspace?.id ?? null} />
 
   <Dialog bind:open={issuesOpen} title={`Issues (${run.issues.length})`}>
     <ul class="list">

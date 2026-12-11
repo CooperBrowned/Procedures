@@ -3,6 +3,11 @@
   import type { MakePlan, VerificationState } from './api';
   import type { RunConnection } from './connection.svelte';
   import type { PartPick } from './events';
+  import Dialog from '../components/Dialog.svelte';
+  import { connection } from '../connection.svelte';
+  import { resolveCode } from '../inventory/api';
+  import { codeFrom } from '../scan/code';
+  import ScanView from '../scan/ScanView.svelte';
 
   // MAKE-04: record which stock went in. Online it's picked from what's in stock; offline (or for
   // a label in hand) a scanned or typed serial or lot number is kept and resolved at completion.
@@ -26,6 +31,38 @@
   let code = $state('');
   let qty = $state('');
   let error = $state('');
+  let scanning = $state(false);
+
+  // MAKE-04 with a label in hand (build-parts-with-a-run.md): a scanned stock label picks that item
+  // when it's one of the candidates; otherwise (offline, or a supplier's barcode) the text is kept
+  // and the server matches it at completion. A serial item is one unit, so it's added at once.
+  async function scanned(text: string) {
+    scanning = false;
+    error = '';
+    choice = '';
+    code = text.trim();
+    const c = codeFrom(text);
+    if (c && connection.online) {
+      try {
+        const r = await resolveCode(c);
+        if (r.kind === 'item' && candidates.some((x) => x.item_id === r.id)) {
+          choice = r.id;
+          code = '';
+        } else if (r.kind === 'item') {
+          error = 'That stock item isn’t available for this part check.';
+          code = '';
+          return;
+        } else {
+          error = 'That’s not a stock item label.';
+          code = '';
+          return;
+        }
+      } catch {
+        // Keep the code; it's resolved at completion.
+      }
+    }
+    if (serial) await add();
+  }
 
   const describe = (p: PartPick) => {
     const c = p.item_id ? candidates.find((x) => x.item_id === p.item_id) : null;
@@ -36,8 +73,8 @@
     await conn.submit({ type: 'verify.part_set', payload: { node_id: nodeId, verification_id: def.id, picks: next } });
   }
 
-  async function add(e: SubmitEvent) {
-    e.preventDefault();
+  async function add(e?: SubmitEvent) {
+    e?.preventDefault();
     error = '';
     const q = serial ? '1' : qty.trim();
     if (!/^\d*\.?\d+$/.test(q) || Number(q) <= 0) {
@@ -91,8 +128,12 @@
           <input class="short" bind:value={qty} inputmode="decimal" placeholder={`qty${input?.unit ? ` (${input.unit})` : ''}`} />
         </label>
       {/if}
+      <button class="button" type="button" onclick={() => (scanning = true)}>Scan</button>
       <button class="button" type="submit">Add</button>
     </form>
+    <Dialog bind:open={scanning} title={`Scan: ${label}`}>
+      {#if scanning}<ScanView onscan={scanned} prompt="Point the camera at the stock item’s label." />{/if}
+    </Dialog>
     {#if error}<p class="field-error" role="alert">{error}</p>{/if}
   {/if}
 </div>

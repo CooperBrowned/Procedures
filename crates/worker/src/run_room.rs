@@ -663,7 +663,9 @@ impl DurableObject for RunRoom {
             }
             (Method::Get, "/make") => {
                 let ws = header(&req, "X-Workspace-Id");
-                let body = self.plan_body()?;
+                let mut body = self.plan_body()?;
+                let db = d1(&self.env).map_err(api_err)?;
+                crate::labels::resolve_pick_codes(&db, &ws, &mut body).await.map_err(api_err)?;
                 let resp = self.workspace_call(&ws, &actor, &header(&req, "X-Session-Name"), "plan", body).await?;
                 Ok(resp)
             }

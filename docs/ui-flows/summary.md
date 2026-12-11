@@ -36,7 +36,7 @@ These came up while mapping and change behaviour, not just layout, so they're yo
 ## Bugs found
 
 **Status (2026-12-11):** steps 1 and 2 fixed every row below except these, which belong to later
-steps: the build check in the Start dialog and scanning in part checks (step 4), copy-a-part
+steps: the build check in the Start dialog and scanning in part checks (step 4, **done**), copy-a-part
 creating instantly (step 5), image paste and **Keep full resolution** (step 6), and remembered label
 size and made-part location (step 3). The browser's own Back button doesn't ask about unsaved
 category edits (in-app links and closing the tab do).
@@ -222,3 +222,30 @@ category edits (in-app links and closing the tab do).
 | [Install the app](workspace/install-app-offline.md) | no in-app path | 2–3 | **Install the app** in the account menu |
 | [Sign out](workspace/sign-out.md) | 2 + long scroll | 2 | Account menu; works offline |
 | [Site admin](workspace/site-admin.md) | 1–2 | 2 | In the account menu |
+
+## Step 4 notes (2026-12-11)
+
+- **Part checks** have a **Scan** button. A scanned stock label picks that item when it's a
+  candidate; a serial item is added at once. Offline, or for a supplier's barcode, the text is kept
+  and the server matches it at completion (`labels::resolve_pick_codes`, called from the run room's
+  `/make`).
+- **Start run** shows "✓ Stock for N runs" or "Short for this run: …" for procedures that make or use
+  parts. Name, deadline and people sit under **More options**; focus starts on **Start run**.
+- **Runs view** at `/w/:id/runs` (`GET /api/workspaces/:id/runs`), reached by the Procedures | Runs
+  switch: Open/Completed, assigned to me/nobody, overdue, with issues; filters remembered. Home's
+  Needs attention counts the workspace's overdue runs and runs with issues, each linking to the
+  filtered view.
+- **After completion:** each made item is linked, with **Print label(s)**. What's made goes to the
+  last location stock went to on this device.
+- **Part page:** **Made by** lists the procedures that build a designed part, or offers **New build
+  procedure** (title "Build <part>", the editor opens with Makes set). Other procedure uses moved to
+  **Used by procedures**.
+
+## Added by Cooper (2026-12-11)
+
+- Images in the editor: paste, drag-and-drop and multi-select upload; the full-screen viewer fills
+  the screen, zooms keeping its aspect ratio, and closes on a click outside the image. Next after
+  step 4.
+- Before the UI is called done: a screenshot of every state on desktop and phone, each with what
+  the user is trying to do, their first instincts and whether each works.
+

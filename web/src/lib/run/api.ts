@@ -165,6 +165,17 @@ export const runsApi = {
     return api<RunSummary[]>(`/api/procedures/${seg(procedureId)}/runs?${q}`);
   },
   assigned: () => api<RunSummary[]>('/api/assigned'),
+  /** The Runs view: every run in a workspace, filtered (check-on-the-teams-runs.md). */
+  inWorkspace: (ws: string, f: { state?: string; assignee?: string; overdue?: boolean; issues?: boolean; procedure?: string } = {}) => {
+    const q = new URLSearchParams();
+    if (f.state) q.set('state', f.state);
+    if (f.assignee) q.set('assignee', f.assignee);
+    if (f.overdue) q.set('overdue', '1');
+    if (f.issues) q.set('issues', '1');
+    if (f.procedure) q.set('procedure', f.procedure);
+    const s = q.toString();
+    return api<{ runs: RunSummary[]; assignees: { run_id: string; user_id: string; display_name: string }[] }>(`/api/workspaces/${seg(ws)}/runs${s ? `?${s}` : ''}`);
+  },
   /** UI-07: runs by serial ("Seal check Rev A Run 3") or name. */
   search: (q: string) => api<RunSummary[]>(`/api/runs/search?q=${encodeURIComponent(q)}`),
   /** MAKE-06/07: the build check and the pre-filled pick panel. */

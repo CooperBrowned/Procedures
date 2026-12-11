@@ -34,7 +34,14 @@
   const canEdit = $derived(!!ws && !ws.archived && (ws.role === 'editor' || ws.role === 'admin'));
   const isAdmin = $derived(ws?.role === 'admin');
   const continueRuns = $derived(recentRuns.filter((r) => !assigned.some((a) => a.id === r.id)));
-  const overdue = $derived(assigned.filter((r) => r.deadline_ms !== null && r.deadline_ms < Date.now()));
+  // The workspace's overdue runs and runs with issues (check-on-the-teams-runs.md §1).
+  let overdueCount = $state(0);
+  let issueCount = $state(0);
+  function showRuns(e: MouseEvent, filters: { overdue?: boolean; issues?: boolean }) {
+    e.preventDefault();
+    localStorage.setItem('procedures.runFilters', JSON.stringify({ state: 'open', assignee: '', overdue: !!filters.overdue, issues: !!filters.issues }));
+    router.go(`/w/${id}/runs`);
+  }
   const title = $derived(ws ? (ws.personal ? 'Personal' : ws.name) : '');
 
   async function load() {
@@ -46,6 +53,14 @@
       else error = e instanceof Error ? e.message : String(e);
       return;
     }
+    runsApi
+      .inWorkspace(id, { overdue: true })
+      .then((r) => (overdueCount = r.runs.length))
+      .catch(() => {});
+    runsApi
+      .inWorkspace(id, { issues: true })
+      .then((r) => (issueCount = r.runs.length))
+      .catch(() => {});
     const inv = inventory(id);
     inv
       .lowStock()
@@ -141,14 +156,17 @@
       <RunList runs={assigned} showProcedure />
     {/if}
 
-    {#if low.length || overdue.length}
+    {#if low.length || overdueCount || issueCount}
       <h2>Needs attention</h2>
       <ul class="card plain-list attention">
         {#if low.length}
           <li><a href={`/w/${id}/low-stock`} onclick={navigate}>{low.length} part{low.length === 1 ? ' is' : 's are'} low on stock</a></li>
         {/if}
-        {#if overdue.length}
-          <li>{overdue.length} run{overdue.length === 1 ? ' assigned to you is' : 's assigned to you are'} past {overdue.length === 1 ? 'its' : 'their'} deadline</li>
+        {#if overdueCount}
+          <li><a href={`/w/${id}/runs`} onclick={(e) => showRuns(e, { overdue: true })}>{overdueCount} open run{overdueCount === 1 ? ' is' : 's are'} past {overdueCount === 1 ? 'its' : 'their'} deadline</a></li>
+        {/if}
+        {#if issueCount}
+          <li><a href={`/w/${id}/runs`} onclick={(e) => showRuns(e, { issues: true })}>{issueCount} open run{issueCount === 1 ? ' has' : 's have'} issues</a></li>
         {/if}
       </ul>
     {/if}

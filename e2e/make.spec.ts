@@ -71,6 +71,8 @@ test('make_07 build a battery pack from stock in the browser', async ({ browser 
 
   // Run it: pick the lot at the part check, complete the step.
   await page.getByRole('button', { name: 'Start run' }).first().click();
+  // MAKE-06 in the dialog: 10 cells, 4 a run.
+  await expect(page.getByRole('dialog').getByText('Stock for 2 runs.')).toBeVisible();
   await page.getByRole('dialog').getByRole('button', { name: 'Start run' }).click();
   await expect(page).toHaveURL(/\/r\//);
   await page.getByLabel('Stock used for Cells').selectOption({ index: 1 });
@@ -90,10 +92,33 @@ test('make_07 build a battery pack from stock in the browser', async ({ browser 
   await axe(page);
   await dialog.getByRole('button', { name: 'Complete run' }).click();
   await expect(page.getByRole('status').filter({ hasText: /Completed by .* read-only/ })).toBeVisible();
-  await expect(page.getByText('Made 1 stock item.')).toBeVisible();
+  // Each made item is linked, with labels one tap away.
+  await expect(page.getByRole('status').getByRole('link', { name: /SN001/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Print label' })).toBeVisible();
 
   // MAKE-10: the pack is in stock and the cells went down.
   expect((await api(page, 'GET', inv(`parts/${cells.id}/stock`))).body.available).toBe('6');
   const packs = (await api(page, 'GET', inv(`parts/${pack.id}/stock`))).body.items;
   expect(packs.map((v: { item: { serial: string } }) => v.item.serial)).toEqual(['SN001']);
+
+  // The pack's page says what builds it (link-a-procedure-to-what-it-builds.md).
+  await page.goto(`/w/${ws}/parts/${pack.id}`);
+  await expect(page.getByRole('heading', { name: 'Made by' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Build a battery pack' })).toBeVisible();
+
+  // The Runs view lists the finished run under Completed.
+  await page.goto(`/w/${ws}/runs`);
+  await page.getByRole('button', { name: 'Completed' }).click();
+  await expect(page.getByRole('link', { name: /Build a battery pack Rev A Run 1/ })).toBeVisible();
+  await axe(page);
+
+  // A designed part nobody builds yet: New build procedure starts one that makes it.
+  const harness = (await api(page, 'POST', inv('parts'), { kind: 'designed', name: 'Wire harness', category_id: 'e-pw', form: 'count', tracking: 'serial' })).body.part;
+  await page.goto(`/w/${ws}/parts/${harness.id}`);
+  await expect(page.getByText('No procedure builds this yet.')).toBeVisible();
+  await page.getByRole('button', { name: 'New build procedure' }).click();
+  await expect(page.getByRole('dialog').getByLabel('Title')).toHaveValue('Build Wire harness');
+  await page.getByRole('dialog').getByRole('button', { name: 'Create' }).click();
+  await expect(page).toHaveURL(/\/p\/[^/]+\/rev\/A$/);
+  await expect(page.locator('.make-panel summary')).toContainText('Makes Wire harness');
 });

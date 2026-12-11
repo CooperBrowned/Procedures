@@ -6,6 +6,7 @@
   import Menu from '../lib/components/Menu.svelte';
   import NameDialog from '../lib/components/NameDialog.svelte';
   import PageHeader from '../lib/components/PageHeader.svelte';
+  import ProceduresSwitch from '../lib/nav/ProceduresSwitch.svelte';
   import { navigate, router } from '../lib/router.svelte';
   import { flag, setFlag } from '../lib/urlstate';
 
@@ -60,6 +61,7 @@
         />
       {/snippet}
     </PageHeader>
+    <ProceduresSwitch workspaceId={id} current="procedures" />
 
     {#if ws.archived}
       <p class="notice small">This workspace is archived, so everything in it is read-only.</p>

@@ -102,6 +102,46 @@ async fn existing(db: &worker::D1Database, ws: &str, r: &Rec) -> Result<Option<S
     Ok(c.map(|c| c.code))
 }
 
+/// The short code in a scanned label (`…/q/{code}`) or a typed one, as the web app's `codeFrom`.
+pub fn label_code(text: &str) -> Option<String> {
+    let t = text.trim();
+    let code = match t.find("/q/") {
+        Some(i) => t[i + 3..].trim_end_matches('/'),
+        None => t,
+    };
+    (code.len() == 8 && code.chars().all(|c| c.is_ascii_alphanumeric())).then(|| code.to_ascii_lowercase())
+}
+
+/// MAKE-05: part checks may hold a scanned label (kept as text when it was scanned offline).
+/// Turn each into the stock item it names, if that label is a stock item of this workspace, so the
+/// pick panel matches it. Anything else stays as typed and is matched by serial or lot number.
+pub async fn resolve_pick_codes(db: &worker::D1Database, workspace_id: &str, body: &mut serde_json::Value) -> Result<(), ApiError> {
+    let Some(groups) = body.get_mut("part_picks").and_then(|v| v.as_array_mut()) else { return Ok(()) };
+    for g in groups {
+        let Some(picks) = g.get_mut("picks").and_then(|v| v.as_array_mut()) else { continue };
+        for p in picks {
+            if p.get("item_id").is_some_and(|v| !v.is_null()) {
+                continue;
+            }
+            let Some(code) = p.get("code").and_then(|v| v.as_str()).and_then(label_code) else { continue };
+            #[derive(serde::Deserialize)]
+            struct R {
+                record_id: String,
+            }
+            let row: Option<R> = first(
+                db,
+                "SELECT record_id FROM qr_codes WHERE code = ?1 AND workspace_id = ?2 AND kind = 'item'",
+                &[s(&code), s(workspace_id)],
+            )
+            .await?;
+            if let Some(r) = row {
+                p["item_id"] = serde_json::Value::String(r.record_id);
+            }
+        }
+    }
+    Ok(())
+}
+
 /// GET /api/q/{code} — LBL-01: where a scanned label points, for members of its workspace.
 pub async fn resolve(req: &Request, env: &Env, code: &str) -> Result<Response, ApiError> {
     let user = require_user(req, env).await?;
@@ -170,4 +210,19 @@ async fn do_get(env: &Env, ws: &str, user: &crate::db::User, role: &str, path: &
         return Ok(serde_json::Value::Null);
     }
     Ok(resp.json().await?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::label_code;
+
+    #[test]
+    fn label_codes_from_scans_and_typing() {
+        assert_eq!(label_code("https://example.test/q/AB3dE7gh").as_deref(), Some("ab3de7gh"));
+        assert_eq!(label_code("https://example.test/q/ab3de7gh/").as_deref(), Some("ab3de7gh"));
+        assert_eq!(label_code(" ab3de7gh ").as_deref(), Some("ab3de7gh"));
+        assert_eq!(label_code("L0001"), None);
+        assert_eq!(label_code("SN000123"), Some("sn000123".to_string()));
+        assert_eq!(label_code("https://example.test/q/short"), None);
+    }
 }

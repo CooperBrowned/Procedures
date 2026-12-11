@@ -411,6 +411,62 @@ pub async fn list(req: &Request, env: &Env, procedure_id: &str) -> Result<Respon
 }
 
 /// GET /api/assigned — RUN-04: open runs assigned to me that I can open.
+/// GET /api/workspaces/{id}/runs?state=open|completed|all&assignee=me|none|{user}&overdue=1&issues=1
+/// &procedure={id} — the Runs view (docs/ui-flows/runs/check-on-the-teams-runs.md). Members see
+/// every run in the workspace (WS-04). Open runs first, soonest deadline first; at most 200.
+pub async fn workspace_runs(req: &Request, env: &Env, ws_id: &str) -> Result<Response, ApiError> {
+    let user = require_user(req, env).await?;
+    let db = d1(env)?;
+    acl::require_ws(&db, &user, ws_id, procedures_core::workspace::WsRole::Viewer).await?;
+    let url = req.url()?;
+    let q = |k: &str| url.query_pairs().find(|(n, _)| n == k).map(|(_, v)| v.into_owned()).filter(|v| !v.is_empty());
+    let mut sql = format!("{RUN_COLS} WHERE p.workspace_id = ?1 AND r.inactive = 0 AND p.inactive = 0");
+    let mut args = vec![s(ws_id)];
+    match q("state").as_deref() {
+        Some("all") => {}
+        Some("completed") => sql += " AND r.state = 'completed'",
+        _ => sql += " AND r.state = 'open'",
+    }
+    match q("assignee").as_deref() {
+        None => {}
+        Some("none") => sql += " AND NOT EXISTS (SELECT 1 FROM run_assignees a WHERE a.run_id = r.id)",
+        Some(who) => {
+            args.push(s(if who == "me" { &user.id } else { who }));
+            sql += &format!(" AND EXISTS (SELECT 1 FROM run_assignees a WHERE a.run_id = r.id AND a.user_id = ?{})", args.len());
+        }
+    }
+    if q("overdue").as_deref() == Some("1") {
+        args.push(n(now_ms()));
+        sql += &format!(" AND r.state = 'open' AND r.deadline_ms IS NOT NULL AND r.deadline_ms < ?{}", args.len());
+    }
+    if q("issues").as_deref() == Some("1") {
+        sql += " AND r.issue_count > 0";
+    }
+    if let Some(pid) = q("procedure") {
+        args.push(s(&pid));
+        sql += &format!(" AND r.procedure_id = ?{}", args.len());
+    }
+    sql += " ORDER BY r.state = 'open' DESC, COALESCE(r.deadline_ms, 9e15), r.created_ms DESC LIMIT 200";
+    let runs: Vec<RunRow> = all(&db, &sql, &args).await?;
+    #[derive(Deserialize, Serialize)]
+    struct Assignee {
+        run_id: String,
+        user_id: String,
+        display_name: String,
+    }
+    let ids: std::collections::BTreeSet<&str> = runs.iter().map(|r| r.id.as_str()).collect();
+    let assignees: Vec<Assignee> = all(
+        &db,
+        "SELECT a.run_id, a.user_id, u.display_name FROM run_assignees a
+         JOIN runs r ON r.id = a.run_id JOIN procedures p ON p.id = r.procedure_id JOIN users u ON u.id = a.user_id
+         WHERE p.workspace_id = ?1 AND r.inactive = 0 LIMIT 2000",
+        &[s(ws_id)],
+    )
+    .await?;
+    let assignees: Vec<Assignee> = assignees.into_iter().filter(|a| ids.contains(a.run_id.as_str())).collect();
+    http::json(&serde_json::json!({ "runs": runs, "assignees": assignees }))
+}
+
 /// GET /api/runs/search?q= — UI-07: runs I can see whose serial ("Seal check Rev A Run 3") or own
 /// name contains the text. Newest first, at most 20.
 pub async fn search(req: &Request, env: &Env) -> Result<Response, ApiError> {

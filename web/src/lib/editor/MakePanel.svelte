@@ -5,6 +5,7 @@
   import { emptyMake, type MakeLine, type MakeSpec } from './content';
   import { setMake } from './doc';
   import type { MakeState } from './make.svelte';
+  import { router } from '../router.svelte';
 
   // MAKE-01/02: what this procedure makes, and what it uses beyond the outputs' BOMs. The server
   // works out the full list of inputs and checks it (MAKE-03); this panel shows that answer.
@@ -48,6 +49,26 @@
     const line: MakeLine = { part_id: p.id, revision_id, qty: '1', name: p.name, ipn };
     save({ ...spec, [key]: [...spec[key], line] });
   }
+
+  // "New build procedure" on a part opens a new procedure with ?makes=<part> (link-a-procedure-to-
+  // what-it-builds.md): Makes starts as that part, with the card open.
+  let prefilled = false;
+  $effect(() => {
+    const partId = router.param('makes');
+    if (prefilled || !partId || !editable || !make.workspaceId) return;
+    prefilled = true;
+    const q = new URLSearchParams(router.search);
+    q.delete('makes');
+    router.go(`${router.path}${q.size ? `?${q}` : ''}`, { replace: true });
+    if (spec.outputs.length) return;
+    inventory(make.workspaceId)
+      .part(partId)
+      .then((d) => {
+        open = true;
+        return add('outputs', d.summary);
+      })
+      .catch((e) => (error = e instanceof Error ? e.message : String(e)));
+  });
 
   const remove = (key: ListKey, i: number) => save({ ...spec, [key]: spec[key].filter((_, j) => j !== i) });
   function setQty(key: ListKey, i: number, qty: string) {

@@ -10,6 +10,7 @@
     submitLabel = 'Save',
     maxlength = 200,
     allowEmpty = false,
+    suggested = false,
     onsubmit,
   }: {
     open: boolean;
@@ -20,6 +21,8 @@
     maxlength?: number;
     /** For optional names: blank clears it. */
     allowEmpty?: boolean;
+    /** `initial` is a suggestion for something new, not a current name: submit it unchanged too. */
+    suggested?: boolean;
     onsubmit: (value: string) => Promise<void>;
   } = $props();
 
@@ -41,7 +44,7 @@
       error = `${label} can’t be blank.`;
       return;
     }
-    if (name === initial.trim()) {
+    if (!suggested && name === initial.trim()) {
       open = false; // nothing changed: no request, no audit entry
       return;
     }

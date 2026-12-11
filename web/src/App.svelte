@@ -37,6 +37,7 @@
   import Terms from './routes/Terms.svelte';
   import WorkspaceHome from './routes/WorkspaceHome.svelte';
   import WorkspaceProcedures from './routes/WorkspaceProcedures.svelte';
+  import WorkspaceRuns from './routes/WorkspaceRuns.svelte';
   import WorkspaceSettings from './routes/WorkspaceSettings.svelte';
   import Workspaces from './routes/Workspaces.svelte';
 
@@ -98,6 +99,7 @@
     ['/w', Workspaces],
     ['/w/:id', WorkspaceHome],
     ['/w/:id/procedures', WorkspaceProcedures],
+    ['/w/:id/runs', WorkspaceRuns],
     ['/w/:id/settings', WorkspaceSettings],
     ['/w/:id/members', Members],
     ['/w/:id/parts', Parts],

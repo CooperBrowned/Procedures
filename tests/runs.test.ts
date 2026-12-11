@@ -213,3 +213,35 @@ describe('real time (RUN-09, RT-04)', () => {
     b.ws.close();
   });
 });
+
+describe('the Runs view and run search (check-on-the-teams-runs.md, UI-07)', () => {
+  it('lists a workspace’s runs with filters, and search finds runs by serial or name', async () => {
+    const me = await Client.login(email('umd.edu'), 'Runs Viewer');
+    const proc = await lockedProcedure(me, 'Igniter check');
+    const meId = (await me.get('/api/me')).body.id as string;
+    const ws = (await me.get('/api/workspaces')).body.find((w: { personal: boolean }) => w.personal).id as string;
+    const dev = device();
+    const a = await startRun(me, dev, proc, { name: 'Night test', assignees: [meId] });
+    const b = await startRun(me, dev, proc, { name: 'Bench' });
+    expect(a.res.status).toBe(201);
+    expect(b.res.status).toBe(201);
+
+    const list = async (q = '') => (await me.get(`/api/workspaces/${ws}/runs${q}`)).body;
+    const all = await list();
+    expect(all.runs.map((r: { id: string }) => r.id).sort()).toEqual([a.runId, b.runId].sort());
+    expect(all.assignees).toEqual([expect.objectContaining({ run_id: a.runId, user_id: meId, display_name: 'Runs Viewer' })]);
+    expect((await list('?assignee=me')).runs.map((r: { id: string }) => r.id)).toEqual([a.runId]);
+    expect((await list('?assignee=none')).runs.map((r: { id: string }) => r.id)).toEqual([b.runId]);
+    expect((await list('?state=completed')).runs).toEqual([]);
+    expect((await list('?overdue=1')).runs).toEqual([]);
+
+    const stranger = await Client.login(email('umd.edu'));
+    expect((await stranger.get(`/api/workspaces/${ws}/runs`)).status).toBe(403);
+
+    const found = (await me.get(`/api/runs/search?q=${encodeURIComponent('Night')}`)).body;
+    expect(found.map((r: { id: string }) => r.id)).toEqual([a.runId]);
+    const bySerial = (await me.get(`/api/runs/search?q=${encodeURIComponent('Igniter check Rev A Run')}`)).body;
+    expect(bySerial).toHaveLength(2);
+    expect((await stranger.get(`/api/runs/search?q=${encodeURIComponent('Igniter')}`)).body).toEqual([]);
+  });
+});

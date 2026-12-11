@@ -5,11 +5,17 @@
   import { runsApi, type MakeCompletion, type MakePlan } from './api';
   import type { RunConnection } from './connection.svelte';
   import { events as device } from './device';
+  import { recentLocations, useLocation } from '../inventory/remember';
 
   // MAKE-07: the completion screen for a run that makes or uses parts. Everything is pre-filled
   // (part checks, linked numbers, then earliest-expiry-first); the server checks it all again and
   // posts the stock and completes the run together, or does neither (MAKE-08, INV-02).
-  let { open = $bindable(false), conn, issues }: { open: boolean; conn: RunConnection; issues: number } = $props();
+  let {
+    open = $bindable(false),
+    conn,
+    issues,
+    workspaceId = null,
+  }: { open: boolean; conn: RunConnection; issues: number; workspaceId?: string | null } = $props();
 
   let plan = $state<MakePlan | null>(null);
   let error = $state('');
@@ -32,7 +38,9 @@
         const p = await runsApi.make(conn.runId);
         plan = p;
         inputs = p.inputs.map((_, k) => (p.picks[k]?.picks ?? []).map((x) => ({ item_id: x.item_id, qty: x.qty, to: 'root' })));
-        outputs = p.outputs.map((o) => ({ good: o.qty, scrapped: '', reason: '', location: 'root' }));
+        // What's made goes where stock last went on this device (remembered defaults).
+        const last = workspaceId ? recentLocations(workspaceId).find((id) => p.locations.some((l) => l.id === id)) : undefined;
+        outputs = p.outputs.map((o) => ({ good: o.qty, scrapped: '', reason: '', location: last ?? 'root' }));
         waste = p.mixes.map(() => '0');
         installInto = '';
       } catch (e) {
@@ -82,6 +90,7 @@
       const status = r.results[0]?.status;
       if (status === 'accepted' || status === 'duplicate') {
         open = false;
+        if (workspaceId) for (const o of outputs) useLocation(workspaceId, o.location);
         toast('Run completed. Stock updated.');
         await conn.load();
       } else error = r.results[0]?.reason ?? 'The run couldn’t be completed.';

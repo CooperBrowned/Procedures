@@ -4,6 +4,8 @@
   import { revisionApi } from '../editor/revisions';
   import { isNetworkError } from '../offline/cache';
   import { runsApi } from '../run/api';
+  import { inventory, type MakeInput } from '../inventory/api';
+  import { touchesStock } from '../editor/content';
   import type { Person } from '../api';
   import { startRunOffline } from '../run/connection.svelte';
   import { events } from '../run/device';
@@ -33,6 +35,33 @@
   const why = (r: ProcedureDetail['revisions'][number]) => (r.inactive ? 'inactive' : r.state === 'draft' ? 'draft — lock it to start a run' : '');
   // RUN-03a: a preview of the number the server will give it (best effort; it decides).
   let nextNumber = $state<number | null>(null);
+
+  // MAKE-06 in the dialog (start-a-run.md, check-what-can-be-built.md): for a revision that makes
+  // or uses parts, one line saying how many runs the stock covers, or what's short for this one.
+  let check = $state<{ runs: number | null; short: MakeInput[] } | null>(null);
+  let checkFor = '';
+  $effect(() => {
+    const rev = chosen;
+    const ws = procedure.workspace?.id;
+    if (!open) {
+      checkFor = '';
+      check = null;
+      return;
+    }
+    if (!rev || !ws || !navigator.onLine || checkFor === rev.id) return;
+    checkFor = rev.id;
+    check = null;
+    revisionApi
+      .get(rev.id)
+      .then(async (r) => {
+        if (!r.content.make || !touchesStock(r.content)) return;
+        const d = await inventory(ws).deriveMake(r.content.make);
+        const used = d.inputs.filter((i) => i.mode !== 'uninstall' && Number(i.qty) > 0);
+        const runs = used.length ? Math.min(...used.map((i) => Math.floor(Number(i.have) / Number(i.qty)))) : null;
+        if (checkFor === rev.id) check = { runs, short: d.inputs.filter((i) => i.short !== '0' && Number(i.short) > 0) };
+      })
+      .catch(() => {});
+  });
 
   $effect(() => {
     if (!open) return;
@@ -107,6 +136,18 @@
           This will be <strong>{procedure.title} Rev {chosen.letter} Run {nextNumber ?? 'N'}</strong>. Runs are numbered automatically.
         </p>
       {/if}
+      {#if check}
+        {#if check.short.length}
+          <p class="banner banner-warn small" role="status">
+            Short for this run: {check.short.map((i) => `${i.name ?? i.ipn} (${i.short}${i.unit && i.unit !== 'ea' ? ` ${i.unit}` : ''})`).join(', ')}. You can still start it.
+          </p>
+        {:else if check.runs !== null}
+          <p class="small" role="status">✓ Stock for {check.runs} run{check.runs === 1 ? '' : 's'}.</p>
+        {/if}
+      {/if}
+      <details>
+        <summary>More options: name, deadline, people</summary>
+        <div class="stack">
       <label>
         Name (optional)
         <input bind:value={name} maxlength="200" placeholder="e.g. Night test, Unit 4" />
@@ -130,11 +171,14 @@
           />
         {/if}
       </fieldset>
+        </div>
+      </details>
 
     {/if}
     <div class="row dialog-actions">
       <button type="button" class="button" onclick={() => (open = false)}>Cancel</button>
-      <button class="button primary" disabled={busy || !chosen}>Start run</button>
+      <!-- svelte-ignore a11y_autofocus -->
+      <button class="button primary" disabled={busy || !chosen} autofocus>Start run</button>
     </div>
   </form>
 </Dialog>

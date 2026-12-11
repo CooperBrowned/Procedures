@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
-  import { isNoAccess, workspaces, type Member, type WorkspaceDetail } from '../lib/api';
+  import { isNoAccess, library, workspaces, type Member, type WorkspaceDetail } from '../lib/api';
+  import NameDialog from '../lib/components/NameDialog.svelte';
   import Dialog from '../lib/components/Dialog.svelte';
   import LoadState from '../lib/components/LoadState.svelte';
   import Markdown from '../lib/components/Markdown.svelte';
@@ -135,6 +136,12 @@
       setParam('rev', null);
     }
   }
+
+  // Made by: one row per procedure (its latest revision that makes this part).
+  const makers = $derived([...new Map(procs.filter((p) => p.role === 'output').map((p) => [p.procedure_id, p])).values()]);
+  const canCreateProcedure = $derived(canEdit);
+  let buildDialog = $state(false);
+  const newBuildProcedure = () => (buildDialog = true);
 
   let revCategory = $state('');
   async function startRevision(category?: string) {
@@ -558,10 +565,39 @@
       </div>
     {/if}
 
-    {#if procs.length}
-      <h2>Procedures</h2>
+    {#if designed && !part.void}
+      <!-- Made by (link-a-procedure-to-what-it-builds.md): the procedures that build it, or a way to start one. -->
+      <h2>Made by</h2>
+      {#if makers.length}
+        <ul class="list card">
+          {#each makers as p (p.revision_id)}
+            <li><a href={`/p/${p.procedure_id}/rev/${p.letter}`} onclick={navigate}>{p.title}</a> <span class="small muted">Rev {p.letter}</span></li>
+          {/each}
+        </ul>
+      {:else}
+        <div class="card stack-tight">
+          <p class="muted">No procedure builds this yet. A build procedure’s runs use the BOM and put what they make into stock.</p>
+          {#if canCreateProcedure}<div class="row"><button class="button" onclick={newBuildProcedure}>New build procedure</button></div>{/if}
+        </div>
+      {/if}
+      <NameDialog
+        bind:open={buildDialog}
+        title="New build procedure"
+        label="Title"
+        submitLabel="Create"
+        initial={`Build ${part.name}`}
+        suggested
+        onsubmit={async (t) => {
+          const { id: pid } = await library.createProcedure(t, null, '', id);
+          router.go(`/p/${pid}/rev/A?makes=${partId}`);
+        }}
+      />
+    {/if}
+
+    {#if procs.some((p) => p.role !== 'output') || (!designed && procs.length)}
+      <h2>Used by procedures</h2>
       <ul class="list card">
-        {#each procs as p (p.revision_id + p.role)}
+        {#each procs.filter((p) => p.role !== 'output') as p (p.revision_id + p.role)}
           <li><a href={`/p/${p.procedure_id}/rev/${p.letter}`} onclick={navigate}>{p.title}</a> <span class="small muted">Rev {p.letter} {ROLE[p.role]}</span></li>
         {/each}
       </ul>
