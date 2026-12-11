@@ -6,7 +6,8 @@
   import { uploadImage } from '../images/upload';
   import { imageUrl } from '../markdown';
   import { confirmAction, feedback } from '../ui/feedback.svelte';
-  import type { VerificationState } from './api';
+  import type { MakePlan, VerificationState } from './api';
+  import PartCheck from './PartCheck.svelte';
   import type { RunConnection } from './connection.svelte';
   import { runPrefs } from './prefs.svelte';
 
@@ -17,7 +18,16 @@
     vs,
     disabled,
     procedureId,
-  }: { conn: RunConnection; nodeId: string; def: VerificationDef; vs: VerificationState | undefined; disabled: boolean; procedureId: string } = $props();
+    plan = null,
+  }: {
+    conn: RunConnection;
+    nodeId: string;
+    def: VerificationDef;
+    vs: VerificationState | undefined;
+    disabled: boolean;
+    procedureId: string;
+    plan?: MakePlan | null;
+  } = $props();
 
   const vid = $derived(def.id);
   const label = $derived(def.label || 'Untitled');
@@ -235,6 +245,8 @@
         {:else if specText(def.kind)}<span class="muted">{specText(def.kind)}</span>{/if}
       </span>
     </label>
+  {:else if def.kind.type === 'part'}
+    <PartCheck {conn} {nodeId} {def} {vs} {disabled} {plan} />
   {:else if def.kind.type === 'text'}
     <label class="stack-tight">
       <span class="vlabel">{label}{#if def.optional}<span class="tag tag-muted">Optional</span>{/if}</span>

@@ -425,6 +425,10 @@ pub async fn move_item(req: Request, env: &Env, kind: Kind, id: &str) -> Result<
     if to_ws != from_ws {
         // WS-10: leaving a workspace needs editor rights there as a member, not just an item grant.
         require_ws(&db, &user, &from_ws, WsRole::Editor).await?;
+        // WS-10: part numbers belong to a workspace, so a procedure that references parts stays.
+        if references_parts(&db, env, kind, id).await? {
+            return Err(ApiError::new(409, "This procedure makes or uses parts from its workspace, so it can't move to another one."));
+        }
     }
     if body.folder_id == access.item.parent_id && to_ws == from_ws {
         return http::json(&serde_json::json!({ "ok": true }));
@@ -471,6 +475,45 @@ pub async fn move_item(req: Request, env: &Env, kind: Kind, id: &str) -> Result<
     }
     db.batch(batch).await?;
     http::json(&serde_json::json!({ "ok": true }))
+}
+
+/// WS-10: does this procedure (or any procedure in this folder) declare parts it makes or uses?
+async fn references_parts(db: &D1Database, env: &Env, kind: Kind, id: &str) -> Result<bool, ApiError> {
+    #[derive(serde::Deserialize)]
+    struct C {
+        c: f64,
+    }
+    let refs = "(r.content_json LIKE '%\"make\":{%' OR r.content_json LIKE '%\"input\":\"%')";
+    let sql = match kind {
+        Kind::Procedure => format!("SELECT COUNT(*) AS c FROM revisions r WHERE r.procedure_id = ?1 AND {refs}"),
+        Kind::Folder => format!(
+            "WITH RECURSIVE sub(id, d) AS (
+               SELECT id, 0 FROM folders WHERE id = ?1
+               UNION ALL SELECT f.id, sub.d + 1 FROM folders f JOIN sub ON f.parent_id = sub.id WHERE sub.d < {MAX_FOLDER_DEPTH}
+             )
+             SELECT COUNT(*) AS c FROM revisions r JOIN procedures p ON p.id = r.procedure_id WHERE p.folder_id IN (SELECT id FROM sub) AND {refs}"
+        ),
+    };
+    let locked: Option<C> = crate::db::first(db, &sql, &[crate::db::s(id)]).await?;
+    if locked.is_some_and(|c| c.c > 0.0) {
+        return Ok(true);
+    }
+    // The draft lives in its Durable Object until it's locked.
+    if kind == Kind::Procedure {
+        let drafts: Vec<crate::revisions::RevisionRow> = crate::db::all(
+            db,
+            "SELECT id, procedure_id, letter, letter_index, state, inactive, NULL AS content_json, content_hash, created_ms, locked_ms FROM revisions WHERE procedure_id = ?1 AND state = 'draft'",
+            &[crate::db::s(id)],
+        )
+        .await?;
+        for d in drafts {
+            let c = crate::revisions::content_of(env, &d).await?;
+            if c.make.is_some() || c.all_nodes().any(|n| n.verifications.iter().any(|v| v.input.is_some())) {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
 }
 
 async fn subtree_height(db: &D1Database, folder_id: &str) -> Result<usize, ApiError> {

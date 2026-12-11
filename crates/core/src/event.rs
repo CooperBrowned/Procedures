@@ -29,6 +29,44 @@ pub struct ImageAttachment {
     pub full_sha256: Option<String>,
 }
 
+/// MAKE-04: one stock item (or, offline, a scanned code resolved at completion) and how much.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PartPick {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+    pub qty: String,
+}
+
+pub const MAX_PART_PICKS: usize = 50;
+
+/// What a completion posted (MAKE-07/10): kept on the run so its record shows what it made.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MakeOutcome {
+    /// The workspace ledger entry of the posting.
+    pub ledger_seq: u64,
+    /// Stock items created by the run.
+    #[serde(default)]
+    pub made: Vec<String>,
+    /// Scrapped outputs, counted as run issues (MAKE-07, RUN-23).
+    #[serde(default)]
+    pub scrapped: Vec<Scrap>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub batch_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Scrap {
+    pub part_id: String,
+    pub name: String,
+    pub qty: String,
+    pub reason: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", content = "payload")]
 pub enum EventBody {
@@ -66,8 +104,15 @@ pub enum EventBody {
     CommentEdited { comment_id: String, text: String },
     #[serde(rename = "comment.hidden")]
     CommentHidden { comment_id: String },
+    /// MAKE-04: the stock items picked (or codes scanned) for a Part verification.
+    #[serde(rename = "verify.part_set")]
+    PartSet { node_id: String, verification_id: String, picks: Vec<PartPick> },
+    /// `make` is filled in by the server only, after the stock posting (MAKE-07/08, INV-02).
     #[serde(rename = "run.completed")]
-    RunCompleted {},
+    RunCompleted {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        make: Option<MakeOutcome>,
+    },
     #[serde(rename = "run.inactive_set")]
     RunInactiveSet { inactive: bool },
 }
@@ -91,7 +136,8 @@ impl EventBody {
             EventBody::CommentAdded { .. } => "comment.added",
             EventBody::CommentEdited { .. } => "comment.edited",
             EventBody::CommentHidden { .. } => "comment.hidden",
-            EventBody::RunCompleted {} => "run.completed",
+            EventBody::PartSet { .. } => "verify.part_set",
+            EventBody::RunCompleted { .. } => "run.completed",
             EventBody::RunInactiveSet { .. } => "run.inactive_set",
         }
     }
@@ -106,6 +152,7 @@ impl EventBody {
             | EventBody::TextCommitted { node_id, .. }
             | EventBody::ImageAdded { node_id, .. }
             | EventBody::ImageRemoved { node_id, .. }
+            | EventBody::PartSet { node_id, .. }
             | EventBody::CommentAdded { node_id, .. } => Some(node_id),
             _ => None,
         }
@@ -117,7 +164,8 @@ impl EventBody {
             | EventBody::NumberSet { verification_id, .. }
             | EventBody::TextCommitted { verification_id, .. }
             | EventBody::ImageAdded { verification_id, .. }
-            | EventBody::ImageRemoved { verification_id, .. } => Some(verification_id),
+            | EventBody::ImageRemoved { verification_id, .. }
+            | EventBody::PartSet { verification_id, .. } => Some(verification_id),
             _ => None,
         }
     }

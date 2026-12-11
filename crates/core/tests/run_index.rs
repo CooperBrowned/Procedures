@@ -89,6 +89,7 @@ proptest! {
                 revision_inactive: false,
                 server_ms: 1_800_000_000_000 + seq as u64,
                 device_connect_wall_ms: None,
+                trusted_completion: false,
             };
             let reference = ingest(&content, &log, draft.clone(), &ctx);
             let duplicate = log.iter().any(|e| e.id == draft.id);

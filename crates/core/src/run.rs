@@ -45,6 +45,9 @@ pub struct VerificationState {
     pub number: Option<String>,
     pub text: String,
     pub images: Vec<Attachment>,
+    /// MAKE-04: Part verification picks.
+    #[serde(default)]
+    pub parts: Vec<crate::event::PartPick>,
     pub last_event: Option<String>,
 }
 
@@ -74,6 +77,13 @@ pub enum Issue {
     Discrepancy {
         node_id: String,
     },
+    /// MAKE-07: outputs scrapped at completion.
+    Scrapped {
+        part_id: String,
+        name: String,
+        qty: String,
+        reason: String,
+    },
 }
 
 /// One thing standing between the run and completion (RUN-06).
@@ -90,6 +100,9 @@ pub struct Completion {
     pub event_id: String,
     pub by: String,
     pub hlc: Hlc,
+    /// MAKE-07/10: what the completion posted to stock.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub make: Option<crate::event::MakeOutcome>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Default)]
@@ -174,6 +187,7 @@ impl RunState {
             VerificationKind::Text => !v.text.trim().is_empty(),
             // EDIT-11 [ASSUMED]: satisfied by ≥ 1 image.
             VerificationKind::Image => !v.images.is_empty(),
+            VerificationKind::Part => !v.parts.is_empty(),
         }
     }
 
@@ -241,6 +255,9 @@ impl RunState {
                 }
             }
         }
+        for s in self.completion.iter().filter_map(|c| c.make.as_ref()).flat_map(|m| &m.scrapped) {
+            out.push(Issue::Scrapped { part_id: s.part_id.clone(), name: s.name.clone(), qty: s.qty.clone(), reason: s.reason.clone() });
+        }
         out
     }
 
@@ -261,8 +278,11 @@ pub fn derive(content: &RevisionContent, events: &[Event]) -> RunState {
     }
 
     // SYNC-11: the lowest-ordered completion wins.
-    let completion =
-        accepted.iter().filter(|e| matches!(e.body, EventBody::RunCompleted {})).min_by(|a, b| a.order_key().cmp(&b.order_key())).copied();
+    let completion = accepted
+        .iter()
+        .filter(|e| matches!(e.body, EventBody::RunCompleted { .. }))
+        .min_by(|a, b| a.order_key().cmp(&b.order_key()))
+        .copied();
 
     let mut sorted = accepted.clone();
     sorted.sort_by(|a, b| a.order_key().cmp(&b.order_key()));
@@ -401,8 +421,13 @@ fn apply(st: &mut RunState, e: &Event) {
                 c.hidden = true;
             }
         }
-        EventBody::RunCompleted {} => {
-            st.completion = Some(Completion { event_id: e.id.clone(), by, hlc: e.hlc });
+        EventBody::RunCompleted { make } => {
+            st.completion = Some(Completion { event_id: e.id.clone(), by, hlc: e.hlc, make: make.clone() });
+        }
+        EventBody::PartSet { verification_id, picks, .. } => {
+            let v = st.verifications.entry(verification_id.clone()).or_default();
+            v.parts = picks.clone();
+            v.last_event = Some(e.id.clone());
         }
         EventBody::RunInactiveSet { inactive } => st.inactive = *inactive,
     }
@@ -442,6 +467,8 @@ pub struct IngestContext<'a> {
     pub server_ms: u64,
     /// Wall-clock reported by the device on its most recent connect (SYNC-06).
     pub device_connect_wall_ms: Option<u64>,
+    /// MAKE-08: the completion comes from the server's own completion path, after posting.
+    pub trusted_completion: bool,
 }
 
 /// An order key that can be kept between requests.
@@ -510,7 +537,7 @@ impl RunIndex {
             st.post_completion.push(e.id.clone());
             st.labels.entry(e.id.clone()).or_default().insert(Label::PostCompletion);
         } else {
-            let completes = matches!(e.body, EventBody::RunCompleted {});
+            let completes = matches!(e.body, EventBody::RunCompleted { .. });
             apply(st, e);
             if completes {
                 self.completion_key = Some(key.clone());
@@ -688,7 +715,7 @@ fn ingest_view(content: &RevisionContent, log: &dyn LogView, draft: EventDraft, 
                 return Decision::Reject { draft, reason: format!("node not completable: {} requirement(s) unmet", blockers.len()) };
             }
         }
-        EventBody::RunCompleted {} => {
+        EventBody::RunCompleted { .. } => {
             let rem = log.state_before(&key).remaining(content);
             if !rem.is_empty() {
                 return Decision::Reject { draft, reason: format!("run not completable: {} item(s) remaining", rem.len()) };
@@ -737,7 +764,37 @@ fn normalise_body(content: &RevisionContent, body: &mut EventBody, ctx: &IngestC
                 return Err("invalid deadline timezone".into());
             }
         }
-        EventBody::RunAssigned { .. } | EventBody::RunUnassigned { .. } | EventBody::RunCompleted {} | EventBody::RunInactiveSet { .. } => {
+        EventBody::RunAssigned { .. } | EventBody::RunUnassigned { .. } | EventBody::RunInactiveSet { .. } => {}
+        EventBody::RunCompleted { make } => {
+            // MAKE-07/08: runs that touch stock are completed only by the server, after posting.
+            let stock = content.make.as_ref().is_some_and(|m| m.touches_stock());
+            if stock && !ctx.trusted_completion {
+                return Err("a run that makes or uses parts is completed from its completion screen, online".into());
+            }
+            if make.is_some() != (stock && ctx.trusted_completion) {
+                return Err("unexpected stock outcome".into());
+            }
+        }
+        EventBody::PartSet { node_id, verification_id, picks } => {
+            if !matches!(verification_kind(node_id, verification_id)?, VerificationKind::Part) {
+                return Err("verification is not a part check".into());
+            }
+            if picks.len() > crate::event::MAX_PART_PICKS {
+                return Err("too many picks".into());
+            }
+            for p in picks.iter_mut() {
+                let long = |s: &Option<String>| s.as_ref().is_some_and(|s| s.trim().is_empty() || s.len() > 200);
+                if p.item_id.is_some() == p.code.is_some() || long(&p.item_id) || long(&p.code) {
+                    return Err("each pick is one stock item or one scanned code".into());
+                }
+                if let Some(c) = &mut p.code {
+                    *c = c.trim().to_string();
+                }
+                let q = crate::inv::qty::Qty::parse(p.qty.trim())
+                    .filter(|q| q.is_positive())
+                    .ok_or("pick quantities must be more than zero")?;
+                p.qty = q.to_string();
+            }
         }
         EventBody::NodeCompleted { node_id } | EventBody::NodeUndone { node_id } => {
             node_of(node_id)?;

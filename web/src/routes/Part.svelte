@@ -6,7 +6,7 @@
   import Markdown from '../lib/components/Markdown.svelte';
   import Menu from '../lib/components/Menu.svelte';
   import PageHeader from '../lib/components/PageHeader.svelte';
-  import { FORMS, inventory, money, pathOf, TRACKING, type LedgerEntry, type Parameter, type Part, type PartDetail, type PartSummary, type Revision, type TreeResponse } from '../lib/inventory/api';
+  import { FORMS, inventory, money, pathOf, TRACKING, type LedgerEntry, type Parameter, type Part, type PartDetail, type PartSummary, type ProcRef, type Revision, type TreeResponse } from '../lib/inventory/api';
   import BomSection from '../lib/inventory/BomSection.svelte';
   import PartPhotos from '../lib/inventory/PartPhotos.svelte';
   import PartStock from '../lib/inventory/PartStock.svelte';
@@ -75,7 +75,13 @@
   load();
   function loadUsedIn() {
     api.whereUsed(partId).then((u) => (usedIn = u)).catch(() => {});
+    api.procedures(partId).then((p) => (procs = p)).catch(() => {});
   }
+  // MAKE-03 prompt: locked procedures that make or use this part.
+  let procs = $state<ProcRef[]>([]);
+  let justLocked = $state<{ letter: string; id: string } | null>(null);
+  const makesOlder = $derived(justLocked ? procs.filter((p) => p.role === 'output' && p.part_rev_id !== justLocked!.id) : []);
+  const ROLE: Record<ProcRef['role'], string> = { output: 'makes it', material: 'uses it', input: 'uses it', install: 'installs it', uninstall: 'removes it' };
   // svelte-ignore state_referenced_locally
   live.view(partId);
   const off = live.on({
@@ -113,7 +119,12 @@
       message: `Rev ${draft.letter} (${draft.ipn}) becomes final: its description, BOM, form and parameters can never change again. Every part in its BOM must already be released. Later changes go in a new revision.`,
       confirmLabel: `Lock Rev ${draft.letter}`,
     });
-    if (ok && (await act(() => api.lock(partId, draft.id), `Rev ${draft.letter} locked`))) setParam('rev', null);
+    const d = draft;
+    if (ok && (await act(() => api.lock(partId, d.id), `Rev ${d.letter} locked`))) {
+      justLocked = { letter: d.letter, id: d.id };
+      loadUsedIn();
+      setParam('rev', null);
+    }
   }
 
   let revCategory = $state('');
@@ -461,6 +472,23 @@
 
     {#if designed && rev && tree}
       <BomSection {live} workspaceId={id} {part} {rev} {tree} editable={revEditable} onchange={(p, summary) => detail && (detail = { ...detail, part: p, summary })} />
+    {/if}
+
+    {#if makesOlder.length}
+      <div class="banner banner-warn stack-tight" role="status">
+        <span>Rev {justLocked?.letter} is locked. {makesOlder.length === 1 ? 'This procedure still makes' : 'These procedures still make'} an earlier revision. Start a new revision of {makesOlder.length === 1 ? 'it' : 'them'} to make Rev {justLocked?.letter}:</span>
+        <ul>{#each makesOlder as p (p.revision_id)}<li><a href={`/p/${p.procedure_id}`} onclick={navigate}>{p.title}</a> <span class="small muted">Rev {p.letter}</span></li>{/each}</ul>
+        <button class="button small" onclick={() => (justLocked = null)}>Dismiss</button>
+      </div>
+    {/if}
+
+    {#if procs.length}
+      <h2>Procedures</h2>
+      <ul class="list card">
+        {#each procs as p (p.revision_id + p.role)}
+          <li><a href={`/p/${p.procedure_id}/rev/${p.letter}`} onclick={navigate}>{p.title}</a> <span class="small muted">Rev {p.letter} {ROLE[p.role]}</span></li>
+        {/each}
+      </ul>
     {/if}
 
     {#if usedIn.length}

@@ -113,7 +113,7 @@ export async function exportRun(detail: RunDetail, history: History, people: Rec
     const lines = ['```result', `status: ${s.status}`];
     if (s.status !== 'unresolved') lines.push(`by: ${quote(name(s.by))}`, `at: ${when(s.hlc.ms)}`);
     if (s.status === 'skipped') lines.push(`skip_reason: ${quote(s.reason)}`);
-    const flags = run.issues.filter((i) => i.node_id === node.id).map((i) => i.kind);
+    const flags = run.issues.filter((i) => 'node_id' in i && i.node_id === node.id).map((i) => i.kind);
     if (flags.length) lines.push(`flags: [${[...new Set(flags)].join(', ')}]`);
     for (const v of node.verifications) {
       const vs: VerificationState | undefined = st.verifications[v.id];
@@ -122,6 +122,7 @@ export async function exportRun(detail: RunDetail, history: History, people: Rec
       if (v.kind.type === 'checkbox') lines.push(`  value: ${vs?.checked ?? false}`);
       if (v.kind.type === 'number') lines.push(`  value: ${vs?.number ?? 'null'}${v.kind.unit ? `\n  unit: ${quote(v.kind.unit)}` : ''}`);
       if (v.kind.type === 'text') lines.push(`  value: ${quote(vs?.text ?? '')}`);
+      if (v.kind.type === 'part') lines.push(`  parts: [${(vs?.parts ?? []).map((p) => quote(`${p.item_id ?? p.code ?? ''} × ${p.qty}`)).join(', ')}]`);
       if (v.kind.type === 'image') {
         lines.push(`  images: [${(vs?.images ?? []).map((a) => quote(img(a.image.sha256))).join(', ')}]`);
         for (const a of vs?.images ?? []) extraImages += ` ${img(a.image.sha256)}`;

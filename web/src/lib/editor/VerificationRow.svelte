@@ -3,6 +3,7 @@
   import type * as Y from 'yjs';
   import { verificationTypeLabel, type VerificationDef, type VerificationType } from './content';
   import { deleteVerification, moveVerification, setVerificationField } from './doc';
+  import { useMake } from './make.svelte';
   import { useUndoable } from './undo';
 
   // EDIT-08..11: one verification's definition. Fields are last-writer-wins map entries.
@@ -18,6 +19,10 @@
   }: { doc: Y.Doc; nodeId: string; v: VerificationDef; editable: boolean; first: boolean; last: boolean; number: string; index: number } = $props();
 
   const undoable = useUndoable();
+  // MAKE-04/05: part checks pick stock for one input; number checks may set how much was used.
+  const make = useMake();
+  const linkable = $derived(v.kind.type === 'part' || v.kind.type === 'number');
+  const makeInputs = $derived(make?.inputs ?? []);
   const name = $derived(v.label || `verification ${index + 1}`);
 
   const set = (field: string, value: string | number | boolean | null) => setVerificationField(doc, nodeId, v.id, field, value);
@@ -94,6 +99,18 @@
       <button class="button icon vrow-remove" aria-label={`Remove ${name}`} onclick={() => undoable(`Removed ${name}`, () => deleteVerification(doc, nodeId, v.id))}>✕</button>
     {/if}
   </div>
+  {#if linkable && make?.workspaceId && (v.kind.type === 'part' || makeInputs.length || v.input)}
+    <label class="row vrow-input">
+      <span class="small">{v.kind.type === 'part' ? 'Stock picked for' : 'Sets how much was used of'}</span>
+      <select value={v.input ?? ''} disabled={!editable} onchange={(e) => set('input', (e.currentTarget as HTMLSelectElement).value || null)}>
+        <option value="">{v.kind.type === 'part' ? 'Choose a part…' : 'Nothing (just a reading)'}</option>
+        {#each makeInputs as i (i.part_id)}<option value={i.part_id}>{i.name}{i.unit ? ` (${i.unit})` : ''}</option>{/each}
+        {#if v.input && !makeInputs.some((i) => i.part_id === v.input)}<option value={v.input}>A part this procedure no longer uses</option>{/if}
+      </select>
+    </label>
+    {#if v.kind.type === 'part' && !makeInputs.length}<p class="small muted">Add what this procedure makes or uses in Parts (top of the page) first.</p>{/if}
+    {#if v.kind.type === 'part' && !v.input && makeInputs.length}<p class="field-error">Choose which part this check picks stock for.</p>{/if}
+  {/if}
   {#if num}
     <fieldset class="vrow-number">
       <legend class="small muted">Range and unit <span class="tag tag-muted">all optional</span></legend>

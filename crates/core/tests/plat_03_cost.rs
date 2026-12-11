@@ -57,6 +57,7 @@ fn run_of(content: &RevisionContent, hash: &str, size: u64) -> (Vec<Event>, RunI
         revision_inactive: false,
         server_ms: 0,
         device_connect_wall_ms: None,
+        trusted_completion: false,
     };
     let mut log: Vec<Event> = Vec::new();
     let mut index = RunIndex::build(content, &log);
@@ -88,6 +89,7 @@ fn batch_cost(content: &RevisionContent, hash: &str, log: &[Event], index: &RunI
         revision_inactive: false,
         server_ms: 0,
         device_connect_wall_ms: None,
+        trusted_completion: false,
     };
     let start_n = log.len() as u64 + 1;
     let mut best = Duration::MAX;

@@ -21,6 +21,8 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use worker::*;
 
+/// The root location's id.
+pub(super) const ROOT: &str = ROOT_ID;
 /// STK-14: the usage window for the projection.
 const USAGE_WINDOW_MS: u64 = 90 * 86_400_000;
 /// Items per list.
@@ -222,7 +224,15 @@ impl WorkspaceRoom {
         Ok(r.first().is_some_and(|n| n.n > 0))
     }
 
-    fn locations(&self) -> Result<BTreeMap<String, Location>> {
+    pub(super) fn location_ids(&self) -> Result<BTreeSet<String>> {
+        Ok(self.locations()?.into_iter().filter(|(_, l)| !l.inactive).map(|(k, _)| k).collect())
+    }
+
+    pub(super) fn location_path(&self, id: &str) -> Result<Vec<String>> {
+        Ok(location::path(&self.locations()?, id))
+    }
+
+    pub(super) fn locations(&self) -> Result<BTreeMap<String, Location>> {
         let rows: Vec<Json> = self.sql().exec("SELECT json FROM locations", None)?.to_array()?;
         let mut out = BTreeMap::new();
         for r in rows {
@@ -246,7 +256,7 @@ impl WorkspaceRoom {
         Ok(())
     }
 
-    fn load_item(&self, id: &str) -> Result<Option<StockItem>> {
+    pub(super) fn load_item(&self, id: &str) -> Result<Option<StockItem>> {
         let rows: Vec<Json> = self.sql().exec("SELECT json FROM items WHERE id = ?", vec![id.into()])?.to_array()?;
         Ok(match rows.into_iter().next() {
             Some(r) => Some(serde_json::from_str(&r.json)?),
@@ -254,12 +264,12 @@ impl WorkspaceRoom {
         })
     }
 
-    fn items_where(&self, clause: &str, args: Vec<SqlStorageValue>, limit: i64) -> Result<Vec<StockItem>> {
+    pub(super) fn items_where(&self, clause: &str, args: Vec<SqlStorageValue>, limit: i64) -> Result<Vec<StockItem>> {
         let rows: Vec<Json> = self.sql().exec(&format!("SELECT json FROM items WHERE {clause} LIMIT {limit}"), args)?.to_array()?;
         rows.into_iter().map(|r| serde_json::from_str(&r.json).map_err(Into::into)).collect()
     }
 
-    fn save_item(&self, i: &StockItem) -> Result<()> {
+    pub(super) fn save_item(&self, i: &StockItem) -> Result<()> {
         let status = serde_json::to_value(i.status)?.as_str().unwrap_or("ok").to_string();
         let opt = |v: &Option<String>| v.as_deref().map_or(SqlStorageValue::Null, SqlStorageValue::from);
         self.sql().exec(
@@ -935,7 +945,7 @@ impl WorkspaceRoom {
     }
 
     /// STK-09: the next serial or lot number for a part (across all its revisions).
-    fn next_number(&self, part_id: &str, series: Series) -> Result<String> {
+    pub(super) fn next_number(&self, part_id: &str, series: Series) -> Result<String> {
         #[derive(Deserialize)]
         struct N {
             n: Option<String>,

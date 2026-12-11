@@ -145,6 +145,8 @@ async fn route(req: Request, env: &Env) -> std::result::Result<Response, ApiErro
         (Method::Get, ["api", "runs", id]) => runs::get(&req, env, id).await,
         (Method::Get, ["api", "runs", id, "events"]) => runs::events(&req, env, id).await,
         (Method::Post, ["api", "runs", id, "events"]) => runs::submit(req, env, id).await,
+        (Method::Get, ["api", "runs", id, "make"]) => runs::make(&req, env, id).await,
+        (Method::Post, ["api", "runs", id, "complete"]) => runs::complete(req, env, id).await,
         (Method::Get, ["api", "runs", id, "ws"]) => runs::socket(req, env, id).await,
         (Method::Get, ["api", "procedures", id, "runs"]) => runs::list(&req, env, id).await,
         (Method::Get, ["api", "assigned"]) => runs::assigned(&req, env).await,

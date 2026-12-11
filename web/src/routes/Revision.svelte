@@ -277,7 +277,7 @@
       <RevisionView content={rev.content} />
     {:else if isDraft && conn}
       {#key conn}
-        <Editor bind:this={editor} {conn} procedureId={proc.id} revisionId={rev.id} />
+        <Editor bind:this={editor} {conn} procedureId={proc.id} revisionId={rev.id} workspaceId={proc.workspace?.id ?? null} />
       {/key}
     {:else}
       <section class="stack-tight" aria-labelledby="rev-runs-h">

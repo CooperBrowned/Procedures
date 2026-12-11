@@ -146,6 +146,9 @@ fn render_node(out: &mut String, heading: &str, node: &Node, links: &ImageLinks,
                     out.push_str(&format!("  decimals: {d}\n"));
                 }
             }
+            if let Some(i) = &v.input {
+                out.push_str(&format!("  input: {}\n", quote(i)));
+            }
             out.push_str(&format!("  optional: {}\n", v.optional));
         }
         out.push_str("```\n\n");
@@ -423,7 +426,7 @@ pub fn parse(input: &str, mut new_id: impl FnMut() -> String) -> Result<Imported
         }
     }
 
-    let mut content = RevisionContent { steps };
+    let mut content = RevisionContent { make: None, steps };
     if p.errors.is_empty() {
         if let Err(e) = content.validate_and_normalise() {
             let line = match &e {
@@ -574,7 +577,7 @@ fn parse_verify(
     for (n, fields) in items {
         let get = |k: &str| fields.iter().find(|(_, key, _)| key == k).map(|(l, _, v)| (*l, v.clone()));
         for (l, k, _) in &fields {
-            if !matches!(k.as_str(), "type" | "label" | "unit" | "min" | "max" | "target" | "decimals" | "optional") {
+            if !matches!(k.as_str(), "type" | "label" | "unit" | "min" | "max" | "target" | "decimals" | "optional" | "input") {
                 p.err(*l, format!("unknown verification field `{k}`"));
             }
         }
@@ -602,6 +605,7 @@ fn parse_verify(
             Some("checkbox") => VerificationKind::Checkbox,
             Some("text") => VerificationKind::Text,
             Some("image") => VerificationKind::Image,
+            Some("part") => VerificationKind::Part,
             Some("number") => {
                 let decimals = match get("decimals") {
                     None => None,
@@ -639,7 +643,12 @@ fn parse_verify(
         }
         let id = new_id();
         lines_of.insert(id.clone(), n);
-        out.push(Verification { id, label, optional, kind });
+        let input = get("input").map(|(_, v)| v).filter(|v| !v.is_empty());
+        if input.is_none() && matches!(kind, VerificationKind::Part) {
+            p.err(n, "a part verification needs `input:` (the part it picks for)");
+            continue;
+        }
+        out.push(Verification { id, label, optional, kind, input });
     }
     out
 }
@@ -712,7 +721,7 @@ mod tests {
             hash: Some(SHA.into()),
             extra: vec![],
         };
-        let mut content = RevisionContent { steps: vec![s1, s2, s3] };
+        let mut content = RevisionContent { make: None, steps: vec![s1, s2, s3] };
         content.validate_and_normalise().unwrap();
         (meta, content)
     }
@@ -873,7 +882,7 @@ mod tests {
             let mut n = node("n", vec![], vec![]);
             n.instructions = text.clone();
             n.title = title;
-            let mut content = RevisionContent { steps: vec![n] };
+            let mut content = RevisionContent { make: None, steps: vec![n] };
             prop_assume!(content.validate_and_normalise().is_ok());
             let meta = ExportMeta { kind: "revision".into(), procedure: "P".into(), revision: "A".into(), ..Default::default() };
             let md = render(&meta, &content, &ImageLinks::default(), &Extras::default());

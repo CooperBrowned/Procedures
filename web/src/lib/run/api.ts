@@ -3,7 +3,8 @@
 import { api, type Role } from '../api';
 import type { NodeDef, RevisionContent } from '../editor/content';
 import type { Hlc } from '../ids';
-import type { EventDraft, ImageAttachment, Label, StoredEvent } from './events';
+import type { EventDraft, ImageAttachment, Label, MakeOutcome, PartPick, StoredEvent } from './events';
+import type { MakeDerived, Tracking } from '../inventory/api';
 
 export interface RunSummary {
   id: string;
@@ -45,6 +46,8 @@ export interface VerificationState {
   number: string | null;
   text: string;
   images: Attachment[];
+  /** MAKE-04: stock picked at a part check. */
+  parts?: PartPick[];
   last_event: string | null;
 }
 
@@ -60,7 +63,8 @@ export interface Comment {
 export type Issue =
   | { kind: 'out_of_range'; node_id: string; verification_id: string; value: string }
   | { kind: 'skipped'; node_id: string }
-  | { kind: 'discrepancy'; node_id: string };
+  | { kind: 'discrepancy'; node_id: string }
+  | { kind: 'scrapped'; part_id: string; name: string; qty: string; reason: string };
 
 export type Remaining =
   | { kind: 'unresolved'; node_id: string }
@@ -72,7 +76,7 @@ export interface RunState {
   deadline: { utc_ms: number; tz: string } | null;
   assignees: string[];
   inactive: boolean;
-  completion: { event_id: string; by: string; hlc: Hlc } | null;
+  completion: { event_id: string; by: string; hlc: Hlc; make?: MakeOutcome | null } | null;
   nodes: Record<string, NodeStatus>;
   verifications: Record<string, VerificationState>;
   comments: Record<string, Comment>;
@@ -112,6 +116,29 @@ export interface EventResult {
   reason?: string;
 }
 
+export interface PickLine {
+  index: number;
+  source: 'check' | 'number' | 'plan';
+  tracking: Tracking;
+  picks: { item_id: string; qty: string }[];
+  candidates: { item_id: string; label: string; qty: string; expiry: string | null; location: string[] | null }[];
+}
+
+export interface MakePlan extends MakeDerived {
+  picks: PickLine[];
+  output_plan: { tracking: Tracking; next: string | null }[];
+  mixes: { part_id: string; name: string | null; mixed: string; unit: string | null }[];
+  locations: { id: string; path: string[] }[];
+  install_targets: { item_id: string; label: string }[];
+}
+
+export interface MakeCompletion {
+  inputs: { key: string; picks: { item_id: string; qty?: string; to_location_id?: string }[] }[];
+  outputs: { index: number; good: string; scrapped?: string; reason?: string; location_id: string }[];
+  install_into?: string;
+  mixes?: { part_id: string; waste: string }[];
+}
+
 export interface RunFilters {
   revision?: string;
   state?: 'open' | 'completed' | '';
@@ -138,6 +165,11 @@ export const runsApi = {
     return api<RunSummary[]>(`/api/procedures/${seg(procedureId)}/runs?${q}`);
   },
   assigned: () => api<RunSummary[]>('/api/assigned'),
+  /** MAKE-06/07: the build check and the pre-filled pick panel. */
+  make: (id: string) => api<MakePlan>(`/api/runs/${seg(id)}/make`),
+  /** MAKE-07/08: online-only completion; stock posting and completion together or not at all. */
+  complete: (id: string, event: EventDraft, completion: MakeCompletion | null) =>
+    api<{ results: EventResult[]; outcome?: MakeOutcome }>(`/api/runs/${seg(id)}/complete`, { method: 'POST', body: JSON.stringify({ event, completion }) }),
 };
 
 /** Every node in display order with its number (EDIT-04). */

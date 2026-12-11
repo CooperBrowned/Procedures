@@ -11,19 +11,25 @@
 //!     verifications: Map { [verificationId]: Map {
 //!         order, type: "checkbox"|"text"|"number"|"image", label, optional,
 //!         min, max, unit, target: string|null, decimals: number|null } } } }
+//! root map "make": { spec: string }  // MAKE-01/02: the MakeSpec as JSON, edited as a whole
 //! ```
+//!
+//! Verifications may also carry `input` (the part id a part or number check is linked to,
+//! MAKE-04/05).
 //!
 //! Nodes live in a map keyed by id rather than in an array, so moving a node is a field change
 //! that merges with concurrent edits to its text. Two levels only (EDIT-01): if concurrent moves
 //! ever leave a node under a substep or a missing parent, it is shown as a step.
 
 use procedures_core::order::sequential_keys;
-use procedures_core::revision::{ImageRef, Node, RevisionContent, Verification, VerificationKind};
+use procedures_core::revision::{ImageRef, MakeSpec, Node, RevisionContent, Verification, VerificationKind};
 use std::collections::HashMap;
 use yrs::any::Number;
 use yrs::{Any, Array, ArrayPrelim, Doc, GetString, In, Map, MapPrelim, MapRef, Out, ReadTxn, TextPrelim, Transact};
 
 pub const ROOT: &str = "nodes";
+/// MAKE-01/02: the stock declaration, one last-writer-wins JSON value.
+pub const MAKE: &str = "make";
 
 fn any_str(v: Option<Out>) -> Option<String> {
     match v? {
@@ -64,7 +70,9 @@ fn read_verification<T: ReadTxn>(txn: &T, id: &str, m: &MapRef) -> (String, Veri
     let label = text_of(txn, m.get(txn, "label"));
     let optional = bool_of(m.get(txn, "optional"));
     let order = any_str(m.get(txn, "order")).unwrap_or_default();
+    let input = any_str(m.get(txn, "input")).filter(|s| !s.is_empty());
     let kind = match any_str(m.get(txn, "type")).as_deref() {
+        Some("part") => VerificationKind::Part,
         Some("text") => VerificationKind::Text,
         Some("image") => VerificationKind::Image,
         Some("number") => VerificationKind::Number {
@@ -76,7 +84,7 @@ fn read_verification<T: ReadTxn>(txn: &T, id: &str, m: &MapRef) -> (String, Veri
         },
         _ => VerificationKind::Checkbox,
     };
-    (order, Verification { id: id.to_string(), label, optional, kind })
+    (order, Verification { id: id.to_string(), label, optional, kind, input })
 }
 
 fn read_node<T: ReadTxn>(txn: &T, id: &str, m: &MapRef) -> RawNode {
@@ -120,7 +128,10 @@ fn read_node<T: ReadTxn>(txn: &T, id: &str, m: &MapRef) -> RawNode {
 /// [`RevisionContent::validate_and_normalise`] before locking.
 pub fn content(doc: &Doc) -> RevisionContent {
     let root = doc.get_or_insert_map(ROOT);
+    let make_map = doc.get_or_insert_map(MAKE);
     let txn = doc.transact();
+    // A spec that doesn't parse is treated as none; lock validates what remains.
+    let make = any_str(make_map.get(&txn, "spec")).and_then(|j| serde_json::from_str::<MakeSpec>(&j).ok());
     let mut raw: Vec<RawNode> = root
         .iter(&txn)
         .filter_map(|(id, v)| match v {
@@ -146,7 +157,7 @@ pub fn content(doc: &Doc) -> RevisionContent {
             step.children = kids;
         }
     }
-    RevisionContent { steps }
+    RevisionContent { make, steps }
 }
 
 fn verification_prelim(order: &str, v: &Verification) -> MapPrelim {
@@ -157,6 +168,9 @@ fn verification_prelim(order: &str, v: &Verification) -> MapPrelim {
         ("optional", In::Any(Any::Bool(v.optional))),
         ("type", In::Any(Any::String(v.kind.name().into()))),
     ];
+    if let Some(i) = &v.input {
+        fields.push(("input", In::Any(Any::String(i.as_str().into()))));
+    }
     if let VerificationKind::Number { min, max, unit, target, decimals } = &v.kind {
         fields.push(("min", s(min)));
         fields.push(("max", s(max)));
@@ -196,7 +210,11 @@ fn node_prelim(parent: Option<&str>, order: &str, n: &Node) -> MapPrelim {
 /// latest locked revision).
 pub fn seed(doc: &Doc, content: &RevisionContent) {
     let root = doc.get_or_insert_map(ROOT);
+    let make_map = doc.get_or_insert_map(MAKE);
     let mut txn = doc.transact_mut();
+    if let Some(m) = &content.make {
+        make_map.insert(&mut txn, "spec", serde_json::to_string(m).unwrap_or_default());
+    }
     let step_keys = sequential_keys(content.steps.len());
     for (step, key) in content.steps.iter().zip(&step_keys) {
         root.insert(&mut txn, step.id.as_str(), node_prelim(None, key, step));
@@ -214,7 +232,13 @@ mod tests {
     use yrs::{StateVector, Text, Update};
 
     fn sample() -> RevisionContent {
-        let v = |id: &str, kind: VerificationKind, optional: bool| Verification { id: id.into(), label: format!("L {id}"), optional, kind };
+        let v = |id: &str, kind: VerificationKind, optional: bool| Verification {
+            id: id.into(),
+            label: format!("L {id}"),
+            optional,
+            kind,
+            input: None,
+        };
         let node = |id: &str, children: Vec<Node>, verifications: Vec<Verification>| Node {
             id: id.into(),
             title: format!("T {id}"),
@@ -224,6 +248,7 @@ mod tests {
             children,
         };
         RevisionContent {
+            make: None,
             steps: vec![
                 node(
                     "s1",

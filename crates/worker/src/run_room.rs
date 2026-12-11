@@ -13,8 +13,8 @@
 
 use crate::db::{audit, d1, first, n, opt, s, stmt, User, USER_COLUMNS};
 use procedures_core::access::Role;
-use procedures_core::event::{verify_chain, Event, EventBody, EventDraft, EventStatus};
-use procedures_core::revision::RevisionContent;
+use procedures_core::event::{verify_chain, Event, EventBody, EventDraft, EventStatus, MakeOutcome};
+use procedures_core::revision::{RevisionContent, VerificationKind};
 use procedures_core::run::{ingest_indexed, Decision, IngestContext, Issue, Progress, Remaining, RunIndex, RunState};
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
@@ -70,6 +70,15 @@ struct Loaded {
     index: RunIndex,
     /// The newest event, which the next one chains to (HIST-03).
     last: Option<Event>,
+}
+
+#[derive(Deserialize)]
+struct CompleteBody {
+    event: EventDraft,
+    workspace_id: String,
+    title: String,
+    #[serde(default)]
+    completion: Option<serde_json::Value>,
 }
 
 #[derive(Serialize)]
@@ -244,6 +253,7 @@ impl RunRoom {
         role: Option<Role>,
         connect_wall_ms: Option<u64>,
         revision_inactive: bool,
+        trusted_completion: bool,
     ) -> Result<(Vec<EventResult>, bool)> {
         if drafts.len() > MAX_BATCH {
             return Err(Error::RustError(format!("at most {MAX_BATCH} events per submission")));
@@ -281,6 +291,7 @@ impl RunRoom {
                     revision_inactive,
                     server_ms: now,
                     device_connect_wall_ms: connect_wall_ms,
+                    trusted_completion,
                 };
                 let full_log = || self.read_log().unwrap_or_default();
                 ingest_indexed(&l.content, &l.index, duplicate, &full_log, draft, &ctx)
@@ -307,6 +318,152 @@ impl RunRoom {
             self.sync_index(&db, &appended, actor, now).await?;
         }
         Ok((results, changed))
+    }
+
+    /// MAKE-04/05: what part checks picked and linked numbers say, for the pick panel.
+    fn plan_body(&self) -> Result<serde_json::Value> {
+        let guard = self.loaded.borrow();
+        let l = guard.as_ref().ok_or_else(|| Error::RustError("run not created".into()))?;
+        let mut part_picks = Vec::new();
+        let mut linked = Vec::new();
+        for n in l.content.all_nodes() {
+            for v in &n.verifications {
+                let (Some(input), Some(st)) = (&v.input, l.index.state.verifications.get(&v.id)) else { continue };
+                match &v.kind {
+                    VerificationKind::Part if !st.parts.is_empty() => {
+                        part_picks.push(serde_json::json!({ "input": input, "picks": st.parts }))
+                    }
+                    VerificationKind::Number { unit, .. } => {
+                        if let Some(val) = &st.number {
+                            linked.push(serde_json::json!({ "input": input, "value": val, "unit": unit }));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        Ok(serde_json::json!({ "spec": l.content.make.clone().unwrap_or_default(), "part_picks": part_picks, "linked": linked }))
+    }
+
+    /// Call the procedure's Workspace DO on an internal make route (INV-02).
+    async fn workspace_call(&self, workspace_id: &str, actor: &str, name: &str, route: &str, body: serde_json::Value) -> Result<Response> {
+        let headers = Headers::new();
+        headers.set("X-Internal", "1")?;
+        headers.set("X-Workspace-Id", workspace_id)?;
+        headers.set("X-Session-User", actor)?;
+        headers.set("X-Session-Name", name)?;
+        headers.set("X-Session-Role", "editor")?;
+        headers.set("Content-Type", "application/json")?;
+        let mut init = RequestInit::new();
+        init.with_method(Method::Post).with_headers(headers).with_body(Some(worker::wasm_bindgen::JsValue::from_str(&body.to_string())));
+        let req = Request::new_with_init(&format!("https://workspace/internal/make/{route}"), &init)?;
+        let mut resp = self.env.durable_object("WORKSPACES")?.id_from_name(workspace_id)?.get_stub()?.fetch_with_request(req).await?;
+        let status = resp.status_code();
+        let text = resp.text().await?;
+        let out = Headers::new();
+        out.set("Content-Type", "application/json")?;
+        Ok(Response::ok(text)?.with_status(status).with_headers(out))
+    }
+
+    fn pending(&self) -> Result<Option<String>> {
+        #[derive(Deserialize)]
+        struct V {
+            value: String,
+        }
+        let rows: Vec<V> = self.sql().exec("SELECT value FROM meta WHERE key = 'pending_completion'", None)?.to_array()?;
+        Ok(rows.into_iter().next().map(|r| r.value))
+    }
+
+    fn set_pending(&self, id: Option<&str>) -> Result<()> {
+        match id {
+            Some(id) => self.sql().exec("INSERT OR REPLACE INTO meta (key, value) VALUES ('pending_completion', ?)", vec![id.into()])?,
+            None => self.sql().exec("DELETE FROM meta WHERE key = 'pending_completion'", None)?,
+        };
+        Ok(())
+    }
+
+    /// MAKE-07/08, INV-02: complete a run online. For runs that touch stock: post through the
+    /// Workspace DO first (idempotent on the completion event id), then record the completion.
+    /// A retry after a failure between the two posts nothing new and records it once.
+    async fn complete(&self, body: CompleteBody, actor: &str, name: &str, role: Option<Role>, fail_after_post: bool) -> Result<Response> {
+        let mut event = body.event;
+        if !matches!(event.body, EventBody::RunCompleted { make: None }) {
+            return json_response(&serde_json::json!({ "error": "expected a run.completed event" }), 400);
+        }
+        let (stock, spec, run_id, remaining, measurements) = {
+            let guard = self.loaded.borrow();
+            let l = guard.as_ref().ok_or_else(|| Error::RustError("run not created".into()))?;
+            let measurements: Vec<serde_json::Value> = l
+                .content
+                .all_nodes()
+                .flat_map(|n| n.verifications.iter())
+                .filter_map(|v| match &v.kind {
+                    VerificationKind::Number { unit, .. } => l
+                        .index
+                        .state
+                        .verifications
+                        .get(&v.id)
+                        .and_then(|s| s.number.clone())
+                        .map(|val| serde_json::json!({ "label": v.label, "value": val, "unit": unit })),
+                    _ => None,
+                })
+                .collect();
+            (
+                l.content.make.as_ref().is_some_and(|m| m.touches_stock()),
+                l.content.make.clone(),
+                l.meta.run_id.clone(),
+                l.index.state.remaining(&l.content).len(),
+                measurements,
+            )
+        };
+        if stock && !self.is_stored(&event.id)? {
+            if self.loaded.borrow().as_ref().is_some_and(|l| l.index.state.is_completed()) {
+                return json_response(&serde_json::json!({ "error": "this run is already complete" }), 409);
+            }
+            if remaining > 0 {
+                return json_response(&serde_json::json!({ "error": format!("run not completable: {remaining} item(s) remaining") }), 409);
+            }
+            if role.is_none_or(|r| !r.can_edit()) {
+                return json_response(&serde_json::json!({ "error": "no_access" }), 403);
+            }
+            match self.pending()? {
+                Some(p) if p != event.id => {
+                    return json_response(&serde_json::json!({ "error": "someone else is completing this run right now" }), 409);
+                }
+                _ => self.set_pending(Some(&event.id))?,
+            }
+            let post = serde_json::json!({
+                "completion_id": event.id,
+                "run_id": run_id,
+                "title": body.title,
+                "spec": spec.unwrap_or_default(),
+                "completion": body.completion.unwrap_or(serde_json::json!({ "inputs": [], "outputs": [] })),
+                "measurements": measurements,
+            });
+            let mut resp = self.workspace_call(&body.workspace_id, actor, name, "post", post).await?;
+            if resp.status_code() != 200 {
+                self.set_pending(None)?;
+                return Ok(resp);
+            }
+            #[derive(Deserialize)]
+            struct Posted {
+                outcome: MakeOutcome,
+            }
+            let posted: Posted = resp.json().await?;
+            if fail_after_post {
+                // MAKE-08 test hook: the posting happened, the completion record didn't.
+                return json_response(&serde_json::json!({ "error": "injected failure after posting" }), 500);
+            }
+            event.body = EventBody::RunCompleted { make: Some(posted.outcome) };
+        }
+        let (results, changed) = self.submit(vec![event], actor, role, None, false, stock).await?;
+        if stock {
+            self.set_pending(None)?;
+        }
+        if changed {
+            self.broadcast(&self.payload_json()?);
+        }
+        json_response(&serde_json::json!({ "results": results }), 200)
     }
 
     fn append(
@@ -380,7 +537,7 @@ impl RunRoom {
             let action = match (&e.status, &e.body) {
                 (EventStatus::Rejected(_), _) => Some("sync.rejected"),
                 (_, EventBody::RunCreated { .. }) => Some("run.created"),
-                (_, EventBody::RunCompleted {}) => Some("run.completed"),
+                (_, EventBody::RunCompleted { .. }) => Some("run.completed"),
                 (_, EventBody::RunInactiveSet { .. }) => Some("run.inactive_set"),
                 (_, EventBody::RunAssigned { .. }) => Some("run.assigned"),
                 (_, EventBody::RunUnassigned { .. }) => Some("run.unassigned"),
@@ -469,7 +626,7 @@ impl DurableObject for RunRoom {
                     let index = RunIndex::build(&body.content, &[]);
                     *self.loaded.borrow_mut() = Some(Loaded { meta: body.meta, content: body.content, index, last: None });
                 }
-                let (results, changed) = self.submit(vec![body.event], &actor, role, None, body.revision_inactive).await?;
+                let (results, changed) = self.submit(vec![body.event], &actor, role, None, body.revision_inactive, false).await?;
                 if changed {
                     self.broadcast(&self.payload_json()?);
                 }
@@ -498,11 +655,23 @@ impl DurableObject for RunRoom {
             }
             (Method::Post, "/events") => {
                 let body: SubmitBody = req.json().await?;
-                let (results, changed) = self.submit(body.events, &actor, role, body.connect_wall_ms, false).await?;
+                let (results, changed) = self.submit(body.events, &actor, role, body.connect_wall_ms, false, false).await?;
                 if changed {
                     self.broadcast(&self.payload_json()?);
                 }
                 json_response(&serde_json::json!({ "results": results }), 200)
+            }
+            (Method::Get, "/make") => {
+                let ws = header(&req, "X-Workspace-Id");
+                let body = self.plan_body()?;
+                let resp = self.workspace_call(&ws, &actor, &header(&req, "X-Session-Name"), "plan", body).await?;
+                Ok(resp)
+            }
+            (Method::Post, "/complete") => {
+                let body: CompleteBody = req.json().await?;
+                let fail_after_post = header(&req, "X-Test-Fail-After-Post") == "1"
+                    && self.env.var("TEST_LOGIN").map(|v| v.to_string()).unwrap_or_default() == "enabled";
+                self.complete(body, &actor, &header(&req, "X-Session-Name"), role, fail_after_post).await
             }
             (Method::Get, "/ws") => {
                 let session = Session {
@@ -545,7 +714,7 @@ impl DurableObject for RunRoom {
                     return Ok(());
                 }
                 let role = self.current_role(&ws, &mut session).await?;
-                match self.submit(events, &session.user_id, role, session.connect_wall_ms, false).await {
+                match self.submit(events, &session.user_id, role, session.connect_wall_ms, false, false).await {
                     Ok((results, changed)) => {
                         // New state first, then the ack: on the ack the client drops its
                         // optimistic copy, so the state it falls back to must already include

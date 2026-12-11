@@ -3,7 +3,7 @@
 
   // How a verification reads in a locked revision or preview: what to record and its limits.
   let { v }: { v: VerificationDef } = $props();
-  const icon = { checkbox: '☑', text: '✎', number: '#', image: '📷' } as const;
+  const icon = { checkbox: '☑', text: '✎', number: '#', image: '📷', part: '⚙' } as const;
 </script>
 
 <li class="vsum">

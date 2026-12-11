@@ -7,7 +7,7 @@
 
 import * as Y from 'yjs';
 import { uuidv7 } from '../ids';
-import type { NodeDef, RevisionContent, VerificationDef, VerificationKind, VerificationType } from './content';
+import { emptyMake, type MakeSpec, type NodeDef, type RevisionContent, type VerificationDef, type VerificationKind, type VerificationType } from './content';
 import { keyBetween, keysBetween } from './order';
 
 export const ROOT = 'nodes';
@@ -65,9 +65,10 @@ export function readVerification(id: string, m: Y.Map<unknown>): VerificationDef
   if (type === 'number') {
     const d = m.get('decimals');
     kind = { type, min: opt('min'), max: opt('max'), unit: opt('unit'), target: opt('target'), decimals: typeof d === 'number' ? d : null };
-  } else if (type === 'text' || type === 'image') kind = { type };
+  } else if (type === 'text' || type === 'image' || type === 'part') kind = { type };
   else kind = { type: 'checkbox' };
-  return { id, label: textOf(m.get('label')), optional: m.get('optional') === true, kind };
+  const input = opt('input');
+  return { id, label: textOf(m.get('label')), optional: m.get('optional') === true, kind, ...(input ? { input } : {}) };
 }
 
 export function readNode(n: OutlineNode): NodeDef {
@@ -83,7 +84,31 @@ export function readNode(n: OutlineNode): NodeDef {
 }
 
 /** The document as plain content (what the server locks). */
-export const toContent = (doc: Y.Doc): RevisionContent => ({ steps: outline(doc).map(readNode) });
+export const toContent = (doc: Y.Doc): RevisionContent => {
+  const make = readMake(doc);
+  return make ? { steps: outline(doc).map(readNode), make } : { steps: outline(doc).map(readNode) };
+};
+
+/** MAKE-01/02: the stock declaration lives in root map "make" as one JSON value. */
+export const MAKE = 'make';
+
+export function readMake(doc: Y.Doc): MakeSpec | null {
+  const raw = doc.getMap<string>(MAKE).get('spec');
+  if (typeof raw !== 'string' || !raw) return null;
+  try {
+    return { ...emptyMake(), ...(JSON.parse(raw) as Partial<MakeSpec>) };
+  } catch {
+    return null;
+  }
+}
+
+export function setMake(doc: Y.Doc, spec: MakeSpec | null) {
+  doc.transact(() => {
+    const m = doc.getMap<string>(MAKE);
+    if (spec) m.set('spec', JSON.stringify(spec));
+    else m.delete('spec');
+  });
+}
 
 export const verificationMaps = verificationsOf;
 
@@ -95,6 +120,7 @@ function verificationMap(order: string, v: Omit<VerificationDef, 'id'>): Y.Map<u
   m.set('type', v.kind.type);
   m.set('label', v.label);
   m.set('optional', v.optional);
+  if (v.input) m.set('input', v.input);
   if (v.kind.type === 'number') {
     m.set('min', v.kind.min);
     m.set('max', v.kind.max);
@@ -333,6 +359,9 @@ export function replaceContent(doc: Y.Doc, content: RevisionContent) {
       const childKeys = keysBetween(null, null, s.children.length);
       s.children.forEach((c, j) => nodes.set(c.id, nodeMap(s.id, childKeys[j]!, c, false)));
     });
+    const make = doc.getMap<string>(MAKE);
+    if (content.make) make.set('spec', JSON.stringify(content.make));
+    else make.delete('spec');
   });
 }
 

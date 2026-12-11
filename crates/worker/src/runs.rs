@@ -149,6 +149,7 @@ pub async fn create(req: Request, env: &Env) -> Result<Response, ApiError> {
         revision_inactive: rev.inactive,
         server_ms: now_ms(),
         device_connect_wall_ms: None,
+        trusted_completion: false,
     };
     let name = match procedures_core::run::ingest(&content, &[], body.event.clone(), &ctx) {
         Decision::Accept { draft: EventDraft { body: EventBody::RunCreated { name, .. }, .. }, .. } => name,
@@ -189,6 +190,60 @@ pub async fn create(req: Request, env: &Env) -> Result<Response, ApiError> {
         return Err(ApiError::bad_request(result.reason.unwrap_or_else(|| "run could not be created".into())));
     }
     Ok(http::json(&serde_json::json!({ "id": run_id }))?.with_status(201))
+}
+
+/// GET /api/runs/{id}/make — MAKE-06/07: the build check and pick panel for a run that makes
+/// or uses parts.
+pub async fn make(req: &Request, env: &Env, id: &str) -> Result<Response, ApiError> {
+    let user = require_user(req, env).await?;
+    let db = d1(env)?;
+    let (row, role) = require_run(&db, &user, id, Role::Viewer).await?;
+    let (ws, _) = crate::inventory::procedure_workspace(&db, &row.procedure_id).await?;
+    let headers = Headers::new();
+    headers.set("X-Session-User", &user.id)?;
+    headers.set("X-Session-Name", &user.display_name)?;
+    headers.set("X-Session-Role", role.as_str())?;
+    headers.set("X-Workspace-Id", &ws)?;
+    let mut init = RequestInit::new();
+    init.with_method(Method::Get).with_headers(headers);
+    relay(stub(env, id)?.fetch_with_request(Request::new_with_init("https://run/make", &init)?).await?).await
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Complete {
+    event: EventDraft,
+    #[serde(default)]
+    completion: Option<serde_json::Value>,
+}
+
+/// POST /api/runs/{id}/complete — MAKE-07/08: completing a run is online-only; for runs that
+/// make or use parts the stock posting and the completion succeed together or not at all.
+pub async fn complete(req: Request, env: &Env, id: &str) -> Result<Response, ApiError> {
+    let user = require_user(&req, env).await?;
+    let fail_hook = req.headers().get("X-Test-Fail-After-Post")?.unwrap_or_default();
+    let body: Complete = http::read_json(req).await?;
+    let db = d1(env)?;
+    let (row, role) = require_run(&db, &user, id, Role::Editor).await?;
+    if body.event.run_id != id {
+        return Err(ApiError::bad_request("event is for another run"));
+    }
+    let (ws, title) = crate::inventory::procedure_workspace(&db, &row.procedure_id).await?;
+    let payload = serde_json::json!({ "event": body.event, "workspace_id": ws, "title": title, "completion": body.completion });
+    let headers = Headers::new();
+    headers.set("X-Session-User", &user.id)?;
+    headers.set("X-Session-Name", &user.display_name)?;
+    headers.set("X-Session-Role", role.as_str())?;
+    headers.set("Content-Type", "application/json")?;
+    if fail_hook == "1" {
+        headers.set("X-Test-Fail-After-Post", "1")?;
+    }
+    let mut init = RequestInit::new();
+    init.with_method(Method::Post).with_headers(headers).with_body(Some(JsValue::from_str(&payload.to_string())));
+    let resp = stub(env, id)?.fetch_with_request(Request::new_with_init("https://run/complete", &init)?).await?;
+    let out = relay(resp).await?;
+    // Keep the list row in step (RUN-08): the Run DO's own sync covers accepted events.
+    Ok(out)
 }
 
 /// GET /api/runs/{id} — the run with its frozen content and derived state (RUN-02).

@@ -5,6 +5,8 @@ export type VerificationKind =
   | { type: 'checkbox' }
   | { type: 'text' }
   | { type: 'image' }
+  /** MAKE-04: pick or scan the stock used for an input. */
+  | { type: 'part' }
   | { type: 'number'; min: string | null; max: string | null; unit: string | null; target: string | null; decimals: number | null };
 
 export type VerificationType = VerificationKind['type'];
@@ -14,6 +16,8 @@ export interface VerificationDef {
   label: string;
   optional: boolean;
   kind: VerificationKind;
+  /** MAKE-04/05: the input (part id) a part or number check is linked to. */
+  input?: string | null;
 }
 
 export interface ImageRef {
@@ -30,9 +34,35 @@ export interface NodeDef {
   children: NodeDef[];
 }
 
+/** MAKE-01/02: one line of what a procedure makes or uses, in the part's canonical unit. */
+export interface MakeLine {
+  part_id: string;
+  revision_id?: string | null;
+  qty: string;
+  /** STK-15: as written, so a cached revision renders offline. */
+  name: string;
+  ipn: string;
+}
+
+export interface MakeSpec {
+  outputs: MakeLine[];
+  materials: MakeLine[];
+  installs: MakeLine[];
+  uninstalls: MakeLine[];
+  build_hours?: string | null;
+}
+
+export const emptyMake = (): MakeSpec => ({ outputs: [], materials: [], installs: [], uninstalls: [], build_hours: null });
+
 export interface RevisionContent {
   steps: NodeDef[];
+  /** MAKE-01: absent for procedures that don't touch stock. */
+  make?: MakeSpec | null;
 }
+
+/** True when a run of this content makes or uses stock (needs the online completion screen). */
+export const touchesStock = (c: RevisionContent): boolean =>
+  !!c.make && c.make.outputs.length + c.make.materials.length + c.make.installs.length + c.make.uninstalls.length > 0;
 
 /** EDIT-04: "1", "1.2" … in display order. */
 export function numbered(content: RevisionContent): { number: string; node: NodeDef; parent: NodeDef | null }[] {
@@ -49,6 +79,7 @@ export const verificationTypeLabel: Record<VerificationType, string> = {
   text: 'Text',
   number: 'Number',
   image: 'Photo',
+  part: 'Part used',
 };
 
 /** One-line description of a number verification's range, e.g. "1.0 – 2.5 Ω". */

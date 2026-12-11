@@ -153,6 +153,23 @@ pub async fn lock(req: Request, env: &Env, id: &str) -> Result<Response, ApiErro
     if rev.inactive {
         return Err(ApiError::new(409, "inactive drafts can't be locked"));
     }
+    // MAKE-03: a revision that makes or uses parts locks only when every part revision it
+    // references is locked and in this procedure's workspace.
+    let (ws, title) = crate::inventory::procedure_workspace(&db, &rev.procedure_id).await?;
+    let mut draft = content_of(env, &rev).await?;
+    let _ = draft.validate_and_normalise();
+    let checks: Vec<String> = draft.all_nodes().flat_map(|n| n.verifications.iter().filter_map(|v| v.input.clone())).collect();
+    if draft.make.is_some() || !checks.is_empty() {
+        let body = serde_json::json!({ "spec": draft.make.clone().unwrap_or_default(), "verification_inputs": checks });
+        let (status, v) = crate::inventory::internal(env, &ws, &user, "refs", body).await?;
+        if status != 200 {
+            return Err(ApiError::new(status, v["error"].as_str().unwrap_or("the part check failed").to_string()));
+        }
+        let problems: Vec<String> = v["problems"].as_array().into_iter().flatten().filter_map(|p| p.as_str().map(String::from)).collect();
+        if !problems.is_empty() {
+            return Err(ApiError::new(409, format!("Can't lock yet: {}", problems.join(" "))));
+        }
+    }
     let mut resp = call_draft(env, &rev, Method::Post, "/lock", None).await?;
     #[derive(Deserialize)]
     struct Locked {
@@ -185,6 +202,11 @@ pub async fn lock(req: Request, env: &Env, id: &str) -> Result<Response, ApiErro
         )?);
     }
     db.batch(batch).await?;
+    // MAKE-03 prompt, TRC-01: the workspace remembers which procedures make and use which parts.
+    if content.make.is_some() {
+        let body = serde_json::json!({ "procedure_id": rev.procedure_id, "revision_id": id, "letter": rev.letter, "title": title, "spec": content.make });
+        let _ = crate::inventory::internal(env, &ws, &user, "register", body).await;
+    }
     http::json(&serde_json::json!({ "letter": rev.letter, "hash": hash }))
 }
 

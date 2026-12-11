@@ -1,0 +1,177 @@
+<script lang="ts">
+  import type * as Y from 'yjs';
+  import { inventory, type PartSummary } from '../inventory/api';
+  import PartPicker from '../inventory/PartPicker.svelte';
+  import { emptyMake, type MakeLine, type MakeSpec } from './content';
+  import { setMake } from './doc';
+  import type { MakeState } from './make.svelte';
+
+  // MAKE-01/02: what this procedure makes, and what it uses beyond the outputs' BOMs. The server
+  // works out the full list of inputs and checks it (MAKE-03); this panel shows that answer.
+  let { doc, make, editable }: { doc: Y.Doc; make: MakeState; editable: boolean } = $props();
+
+  type ListKey = 'outputs' | 'materials' | 'installs' | 'uninstalls';
+  const SECTIONS: { key: ListKey; title: string; hint: string; add: string }[] = [
+    { key: 'outputs', title: 'Makes', hint: 'What a run of this procedure produces. Its BOM decides what gets used.', add: 'Add something it makes' },
+    { key: 'materials', title: 'Also uses', hint: 'Consumables and materials not in any BOM, like flux or sandpaper.', add: 'Add a material' },
+    { key: 'installs', title: 'Installs', hint: 'Serial-numbered parts fitted into something (an upgrade or repair).', add: 'Add a part it installs' },
+    { key: 'uninstalls', title: 'Removes', hint: 'Serial-numbered parts taken out (teardown or repair). They go back into storage.', add: 'Add a part it removes' },
+  ];
+
+  const spec = $derived(make.spec ?? emptyMake());
+  const empty = $derived(!make.spec || (spec.outputs.length + spec.materials.length + spec.installs.length + spec.uninstalls.length === 0 && !spec.build_hours));
+  let open = $state(false);
+  let error = $state('');
+
+  function save(next: MakeSpec) {
+    const isEmpty = next.outputs.length + next.materials.length + next.installs.length + next.uninstalls.length === 0 && !next.build_hours;
+    setMake(doc, isEmpty ? null : next);
+  }
+
+  async function add(key: ListKey, p: PartSummary) {
+    error = '';
+    if (!make.workspaceId) return;
+    let revision_id: string | null = null;
+    let ipn = p.ipn;
+    if (p.kind === 'designed') {
+      try {
+        const d = await inventory(make.workspaceId).part(p.id);
+        const revs = d.part.revisions;
+        const r = [...revs].reverse().find((x) => x.locked) ?? revs.at(-1);
+        revision_id = r?.id ?? null;
+        ipn = r?.ipn ?? ipn;
+      } catch (e) {
+        error = e instanceof Error ? e.message : String(e);
+        return;
+      }
+    }
+    const line: MakeLine = { part_id: p.id, revision_id, qty: '1', name: p.name, ipn };
+    save({ ...spec, [key]: [...spec[key], line] });
+  }
+
+  const remove = (key: ListKey, i: number) => save({ ...spec, [key]: spec[key].filter((_, j) => j !== i) });
+  function setQty(key: ListKey, i: number, qty: string) {
+    const v = qty.trim();
+    if (!/^\d*\.?\d+$/.test(v) || Number(v) <= 0) {
+      error = 'Quantities are positive numbers, like 2 or 0.5.';
+      return;
+    }
+    error = '';
+    save({ ...spec, [key]: spec[key].map((l, j) => (j === i ? { ...l, qty: v } : l)) });
+  }
+  function setHours(v: string) {
+    const h = v.trim();
+    if (h && !/^\d*\.?\d+$/.test(h)) {
+      error = 'Build time is a number of hours, like 1.5.';
+      return;
+    }
+    error = '';
+    save({ ...spec, build_hours: h || null });
+  }
+
+  // Ask the server for the derived inputs whenever the declaration or a linked check changes.
+  let loading = $state(false);
+  $effect(() => {
+    const s = make.spec;
+    const checks = make.checks;
+    const ws = make.workspaceId;
+    if (!ws || !s) {
+      make.derived = null;
+      return;
+    }
+    const t = setTimeout(async () => {
+      loading = true;
+      try {
+        make.derived = await inventory(ws).deriveMake(s, checks);
+      } catch {
+        // Offline or no access: keep the last answer.
+      } finally {
+        loading = false;
+      }
+    }, 300);
+    return () => clearTimeout(t);
+  });
+
+  const unitOf = (partId: string) => make.derived?.inputs.find((i) => i.part_id === partId)?.unit ?? make.derived?.outputs.find((o) => o.part_id === partId)?.unit ?? '';
+  const exclude = (key: ListKey) => spec[key].map((l) => l.part_id);
+</script>
+
+{#if make.workspaceId}
+  <details class="card make-panel" bind:open>
+    <summary>
+      <strong>Parts</strong>
+      <span class="small muted">
+        {#if empty}This procedure doesn’t make or use stock.
+        {:else}Makes {spec.outputs.length ? spec.outputs.map((o) => o.name).join(', ') : 'nothing'}{#if make.derived?.inputs.length} · uses {make.derived.inputs.length} part{make.derived.inputs.length === 1 ? '' : 's'}{/if}{/if}
+      </span>
+      {#if make.derived?.problems.length}<span class="tag tag-warn">{make.derived.problems.length} to fix before locking</span>{/if}
+    </summary>
+    <div class="stack">
+      {#if empty}
+        <p class="small muted">
+          If this procedure builds something, add what it makes: finishing a run then adds it to stock and uses up what its BOM lists. A teardown or repair
+          can instead list parts it removes or installs, with nothing made.
+        </p>
+      {/if}
+      {#each SECTIONS as sec (sec.key)}
+        <section class="stack-tight" aria-labelledby={`make-${sec.key}`}>
+          <h3 id={`make-${sec.key}`} class="small">{sec.title}</h3>
+          {#if spec[sec.key].length}
+            <ul class="list make-lines">
+              {#each spec[sec.key] as l, i (l.part_id + i)}
+                <li class="row">
+                  <span class="grow">{l.name} <span class="small muted">{l.ipn}</span></span>
+                  <label class="row">
+                    <span class="sr-only">Quantity of {l.name}</span>
+                    <input class="short" inputmode="decimal" value={l.qty} readonly={!editable} onchange={(e) => setQty(sec.key, i, (e.currentTarget as HTMLInputElement).value)} />
+                    <span class="small muted">{unitOf(l.part_id)}</span>
+                  </label>
+                  {#if editable}<button class="button icon" aria-label={`Remove ${l.name}`} onclick={() => remove(sec.key, i)}>✕</button>{/if}
+                </li>
+              {/each}
+            </ul>
+          {:else}
+            <p class="small muted">{sec.hint}</p>
+          {/if}
+          {#if editable}
+            <PartPicker workspaceId={make.workspaceId} label={sec.add} kind={sec.key === 'outputs' ? 'designed' : undefined} exclude={exclude(sec.key)} onpick={(p) => add(sec.key, p)} />
+          {/if}
+        </section>
+      {/each}
+      <label class="row">
+        <span>Build time per run (hours)</span>
+        <input class="short" inputmode="decimal" value={spec.build_hours ?? ''} readonly={!editable} placeholder="optional" onchange={(e) => setHours((e.currentTarget as HTMLInputElement).value)} />
+      </label>
+      {#if error}<p class="field-error" role="alert">{error}</p>{/if}
+
+      {#if make.derived && make.derived.inputs.length}
+        <section class="stack-tight" aria-labelledby="make-uses">
+          <h3 id="make-uses" class="small">Each run uses {#if loading}<span class="muted">(updating…)</span>{/if}</h3>
+          <table class="bom-table make-uses">
+            <thead><tr><th>Part</th><th>Qty</th><th>In stock</th><th></th></tr></thead>
+            <tbody>
+              {#each make.derived.inputs as i (i.key)}
+                <tr class:short={i.short !== '0'}>
+                  <td>{i.name}{#if i.via_mix} <span class="small muted">in {i.via_mix}</span>{/if}{#if i.mode !== 'consume'} <span class="tag tag-muted">{i.mode === 'install' ? 'installs' : 'removes'}</span>{/if}</td>
+                  <td>{i.qty} {i.unit ?? ''}</td>
+                  <td>{i.have} {i.unit ?? ''}</td>
+                  <td>{#if i.short !== '0'}<span class="range-out">Short {i.short}</span>{/if}</td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </section>
+      {/if}
+      {#if make.derived?.problems.length}
+        <ul class="stack-tight make-problems" aria-label="To fix before locking">
+          {#each make.derived.problems as p (p)}<li class="field-error">{p}</li>{/each}
+        </ul>
+      {/if}
+      {#if make.derived?.notes.length}
+        <ul class="stack-tight">
+          {#each make.derived.notes as n (n)}<li class="small muted">{n}</li>{/each}
+        </ul>
+      {/if}
+    </div>
+  </details>
+{/if}

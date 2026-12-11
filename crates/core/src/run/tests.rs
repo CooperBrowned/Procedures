@@ -9,6 +9,7 @@ const REV: &str = "rev-a";
 
 fn content() -> RevisionContent {
     RevisionContent {
+        make: None,
         steps: vec![
             node(
                 "s1",
@@ -87,6 +88,7 @@ impl Harness {
             revision_inactive: self.revision_inactive,
             server_ms: self.now,
             device_connect_wall_ms: self.connect_wall,
+            trusted_completion: false,
         };
         let decision = ingest(&self.content, &self.events, d, &ctx);
         self.now += 1;
@@ -253,10 +255,10 @@ fn run_type_mismatch_and_unknown_refs_rejected() {
 fn run_06_remaining_list_until_everything_resolved() {
     let mut h = Harness::new();
     assert_eq!(h.state().remaining(&h.content).len(), 4);
-    assert!(h.rejected(1, 5, EventBody::RunCompleted {}).contains("4 item(s)"));
+    assert!(h.rejected(1, 5, EventBody::RunCompleted { make: None }).contains("4 item(s)"));
     fill_everything(&mut h, 10);
     assert!(h.state().remaining(&h.content).is_empty());
-    h.ok(1, 100, EventBody::RunCompleted {});
+    h.ok(1, 100, EventBody::RunCompleted { make: None });
     let st = h.state();
     assert!(st.is_completed());
     assert_eq!(st.progress(), Progress { total: 4, completed: 4, skipped: 0 });
@@ -266,7 +268,7 @@ fn run_06_remaining_list_until_everything_resolved() {
 fn run_07_completed_run_ignores_inputs_but_accepts_comments() {
     let mut h = Harness::new();
     fill_everything(&mut h, 10);
-    h.ok(1, 100, EventBody::RunCompleted {});
+    h.ok(1, 100, EventBody::RunCompleted { make: None });
     let late = h.ok(1, 101, undo("s2"));
     h.ok(
         1,
@@ -338,6 +340,7 @@ fn rev_09_run_from_inactive_revision_refused() {
         revision_inactive: true,
         server_ms: 0,
         device_connect_wall_ms: None,
+        trusted_completion: false,
     };
     assert!(matches!(ingest(&content, &[], d, &ctx), Decision::Reject { reason, .. } if reason.contains("inactive")));
 }
@@ -369,6 +372,7 @@ fn run_02_run_must_match_locked_revision_hash() {
         revision_inactive: false,
         server_ms: 0,
         device_connect_wall_ms: None,
+        trusted_completion: false,
     };
     assert!(matches!(ingest(&content, &[], d, &ctx), Decision::Reject { .. }));
 }
@@ -422,7 +426,7 @@ fn rt_06_offline_text_edits_greatest_hlc_wins_loser_superseded() {
 fn sync_08_late_synced_events_merge_and_are_labelled() {
     let mut h = Harness::new();
     fill_everything(&mut h, 10);
-    h.ok(1, 100, EventBody::RunCompleted {});
+    h.ok(1, 100, EventBody::RunCompleted { make: None });
     // Offline comment-free input from before completion arrives after it.
     let late = h.ok(2, 50, check("s1", "chk", true));
     let st = h.state();
@@ -434,7 +438,7 @@ fn sync_08_late_synced_events_merge_and_are_labelled() {
 fn sync_10_late_undo_creates_discrepancy_but_run_stays_completed() {
     let mut h = Harness::new();
     fill_everything(&mut h, 10);
-    h.ok(1, 100, EventBody::RunCompleted {});
+    h.ok(1, 100, EventBody::RunCompleted { make: None });
     h.ok(2, 90, undo("s1.2"));
     let st = h.state();
     assert!(st.is_completed());
@@ -448,8 +452,8 @@ fn sync_10_late_undo_creates_discrepancy_but_run_stays_completed() {
 fn sync_11_lowest_hlc_completion_wins() {
     let mut h = Harness::new();
     fill_everything(&mut h, 10);
-    let first_synced = h.ok(1, 200, EventBody::RunCompleted {});
-    let earlier = h.ok(2, 150, EventBody::RunCompleted {});
+    let first_synced = h.ok(1, 200, EventBody::RunCompleted { make: None });
+    let earlier = h.ok(2, 150, EventBody::RunCompleted { make: None });
     let st = h.state();
     assert_eq!(st.completion.as_ref().unwrap().event_id, earlier);
     assert_eq!(st.post_completion, [first_synced]);

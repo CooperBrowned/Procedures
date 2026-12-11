@@ -15,6 +15,21 @@ export interface Deadline {
   tz: string;
 }
 
+/** MAKE-04: a stock item (or, offline, a scanned code resolved at completion) and how much. */
+export interface PartPick {
+  item_id?: string;
+  code?: string;
+  qty: string;
+}
+
+/** MAKE-07/10: what a completion posted. Filled in by the server only. */
+export interface MakeOutcome {
+  ledger_seq: number;
+  made: string[];
+  scrapped: { part_id: string; name: string; qty: string; reason: string }[];
+  batch_id?: string;
+}
+
 export type EventBody =
   | { type: 'run.created'; payload: { revision_id: string; content_hash: string; name: string; deadline: Deadline | null; assignees: string[] } }
   | { type: 'run.renamed'; payload: { name: string } }
@@ -32,7 +47,8 @@ export type EventBody =
   | { type: 'comment.added'; payload: { node_id: string; comment_id: string; text: string; images: ImageAttachment[] } }
   | { type: 'comment.edited'; payload: { comment_id: string; text: string } }
   | { type: 'comment.hidden'; payload: { comment_id: string } }
-  | { type: 'run.completed'; payload: Record<string, never> }
+  | { type: 'verify.part_set'; payload: { node_id: string; verification_id: string; picks: PartPick[] } }
+  | { type: 'run.completed'; payload: { make?: MakeOutcome } }
   | { type: 'run.inactive_set'; payload: { inactive: boolean } };
 
 export type EventDraft = EventBody & {

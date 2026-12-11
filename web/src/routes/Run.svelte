@@ -11,10 +11,11 @@
   import PeoplePicker from '../lib/components/PeoplePicker.svelte';
   import PageHeader from '../lib/components/PageHeader.svelte';
   import ProgressBar from '../lib/components/ProgressBar.svelte';
-  import type { NodeDef } from '../lib/editor/content';
+  import { touchesStock, type NodeDef } from '../lib/editor/content';
   import { exportRun, type ExportFormat } from '../lib/exchange';
   import { deviceTimezone } from '../lib/ids';
-  import { flatNodes, runsApi, type Issue, type Remaining } from '../lib/run/api';
+  import { flatNodes, runsApi, type Issue, type MakePlan, type Remaining } from '../lib/run/api';
+  import CompleteMakeDialog from '../lib/run/CompleteMakeDialog.svelte';
   import CommentThread from '../lib/run/CommentThread.svelte';
   import { RunConnection, type PreviewSetup } from '../lib/run/connection.svelte';
   import { runExtraName, runSerial } from '../lib/run/title';
@@ -48,6 +49,22 @@
   const nodes = $derived(run ? flatNodes(run.content) : []);
   const completed = $derived(!!run?.state.completion);
   const canAct = $derived(conn.canEdit && !completed);
+
+  // MAKE-06: a run that makes or uses parts shows its build check, and part checks pick from stock.
+  const stockRun = $derived(!!run && !preview && touchesStock(run.content));
+  let plan = $state<MakePlan | null>(null);
+  let planFor = '';
+  $effect(() => {
+    if (!stockRun || conn.status !== 'online') return;
+    const key = `${id}:${completed}`;
+    if (planFor === key) return;
+    planFor = key;
+    runsApi
+      .make(id)
+      .then((p) => (plan = p))
+      .catch(() => {});
+  });
+  const shortages = $derived(!completed && plan ? plan.inputs.filter((i) => i.short !== '0') : []);
 
   // Breadcrumb from the procedure's real place in the library (it may be shared, or in a folder).
   let proc = $state<ProcedureDetail | null>(null);
@@ -138,7 +155,9 @@
             ? typed !== undefined || s?.number != null
             : v.kind.type === 'text'
               ? !!(typed ?? s?.text ?? '').trim()
-              : (s?.images.length ?? 0) > 0;
+              : v.kind.type === 'part'
+                ? (s?.parts?.length ?? 0) > 0
+                : (s?.images.length ?? 0) > 0;
       if (!ok) out.push(v.label || 'a required verification');
     }
     const open = node.children.filter((c) => !resolved(c.id)).length;
@@ -147,7 +166,7 @@
   }
 
   const currentBlockers = $derived(current ? blockers(current.node) : []);
-  const issuesFor = (nodeId: string) => (run?.issues ?? []).filter((i) => i.node_id === nodeId);
+  const issuesFor = (nodeId: string) => (run?.issues ?? []).filter((i) => 'node_id' in i && i.node_id === nodeId);
 
   // One action at a time, so a double tap can't complete and then undo.
   let busy = $state(false);
@@ -218,10 +237,21 @@
 
   let remainingOpen = $state(false);
 
+  let completeMakeOpen = $state(false);
+
   async function completeRun() {
     if (!run) return;
     if (run.remaining.length) {
       remainingOpen = true;
+      return;
+    }
+    if (stockRun) {
+      // MAKE-07: online only, from the completion screen.
+      if (conn.status !== 'online') {
+        toast('This run updates stock, so it can only be completed online.', 'info');
+        return;
+      }
+      completeMakeOpen = true;
       return;
     }
     const ok = await confirmAction({
@@ -244,6 +274,8 @@
   };
 
   const describeIssue = (i: Issue) => {
+    // MAKE-10: scrap recorded at completion.
+    if (i.kind === 'scrapped') return `Scrapped ${i.qty} × ${i.name}: “${i.reason}”`;
     const n = nodes.find((x) => x.node.id === i.node_id);
     const label = `${n?.number ?? ''} ${n?.node.title ?? ''}`.trim();
     if (i.kind === 'skipped') {
@@ -438,6 +470,14 @@
       </span>
     </div>
 
+    {#if shortages.length}
+      <p class="banner banner-warn" role="status">
+        Not enough in stock for this run: {shortages.map((i) => `${i.name} (short ${i.short}${i.unit ? ` ${i.unit}` : ''})`).join(', ')}. You can still work through it.
+      </p>
+    {/if}
+    {#if completed && run.state.completion?.make?.made.length}
+      <p class="small muted">Made {run.state.completion.make.made.length} stock item{run.state.completion.make.made.length === 1 ? '' : 's'}.</p>
+    {/if}
     {#if completed}
       <p class="banner" role="status">
         Completed by {conn.name(run.state.completion?.by)}. The run is read-only; comments can still be added.
@@ -522,7 +562,7 @@
           {#if current.node.verifications.length}
             <div class="stack">
               {#each current.node.verifications as v (v.id)}
-                <VerificationInput {conn} nodeId={current.node.id} def={v} vs={run.state.verifications[v.id]} disabled={!canAct || resolved(current.node.id)} procedureId={summary.procedure_id} />
+                <VerificationInput {conn} nodeId={current.node.id} def={v} vs={run.state.verifications[v.id]} disabled={!canAct || resolved(current.node.id)} procedureId={summary.procedure_id} {plan} />
               {/each}
             </div>
             {#if canAct && resolved(current.node.id)}<p class="muted small">Undo this step to change its values.</p>{/if}
@@ -630,10 +670,12 @@
     </ol>
   </Dialog>
 
+  <CompleteMakeDialog bind:open={completeMakeOpen} {conn} issues={run.issues.length} />
+
   <Dialog bind:open={issuesOpen} title={`Issues (${run.issues.length})`}>
     <ul class="list">
       {#each run.issues as issue, i (i)}
-        <li><button class="button wide" onclick={() => ((issuesOpen = false), go(issue.node_id))}>⚠ {describeIssue(issue)}</button></li>
+        <li><button class="button wide" onclick={() => ((issuesOpen = false), 'node_id' in issue && go(issue.node_id))}>⚠ {describeIssue(issue)}</button></li>
       {:else}
         <li class="muted">No issues.</li>
       {/each}

@@ -1012,7 +1012,8 @@ textarea.invalid {
 
 .tag-draft {
   background: var(--accent-bg);
-  color: var(--accent);
+  /* --accent on the tint over the grey page background is 4.4:1; this is 5.6:1. */
+  color: var(--accent-strong);
 }
 
 .tag-locked,
@@ -4100,4 +4101,67 @@ input.short {
 
 .locations-layout .chip-toggle {
   align-self: flex-start;
+}
+
+/* ---- Make (M16): the editor's Parts panel, part checks and the completion screen ----------- */
+.banner-warn {
+  background: var(--warn-bg);
+  color: var(--text);
+}
+
+.make-panel {
+  margin-bottom: 12px;
+}
+
+.make-panel > summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: baseline;
+  cursor: pointer;
+  padding: 4px 0;
+}
+
+.make-panel > .stack {
+  margin-top: 12px;
+}
+
+.make-panel h3 {
+  margin: 0;
+}
+
+.make-lines li,
+.part-check li {
+  padding: 6px 0;
+}
+
+.make-uses tr.short td {
+  background: var(--warn-bg);
+}
+
+.vrow-input {
+  margin-top: 6px;
+  gap: 8px;
+}
+
+.vrow-input select {
+  max-width: 100%;
+}
+
+.complete-make fieldset {
+  border: 1px solid var(--border);
+  padding: 10px 12px;
+}
+
+.complete-make legend {
+  font-weight: 600;
+  padding: 0 4px;
+}
+
+.complete-make select {
+  max-width: 100%;
+}
+
+.complete-make legend .muted {
+  font-weight: 400;
 }

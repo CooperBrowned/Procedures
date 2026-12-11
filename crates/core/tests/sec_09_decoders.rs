@@ -56,6 +56,7 @@ fn run_all(drafts: Vec<EventDraft>) {
             revision_inactive: false,
             server_ms: 1_800_000_000_000,
             device_connect_wall_ms: Some(1_800_000_000_000),
+            trusted_completion: false,
         };
         match ingest(&content, &log, draft, &ctx) {
             Decision::Accept { draft, labels } => {

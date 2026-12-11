@@ -1,3 +1,4 @@
+import type { MakeSpec } from '../editor/content';
 // Inventory API (§20–§29): everything lives under /api/workspaces/{id}/inv/ and is answered by
 // that workspace's Durable Object. Inventory is online-only (OFF-03 amended), so nothing here
 // reads through the offline cache.
@@ -144,6 +145,42 @@ export interface Part {
   factors: Factors;
   parameters: Parameter[];
   photos: string[];
+}
+
+/** MAKE-02: one part line in the derived view. */
+export interface MakePartLine {
+  part_id: string;
+  revision_id: string | null;
+  name: string | null;
+  ipn: string;
+  letter: string | null;
+  unit: string | null;
+  tracking: Tracking | null;
+  qty: string;
+}
+
+export interface MakeInput extends MakePartLine {
+  key: string;
+  mode: 'consume' | 'install' | 'uninstall';
+  via_mix: string | null;
+  have: string;
+  short: string;
+}
+
+export interface MakeDerived {
+  outputs: MakePartLine[];
+  inputs: MakeInput[];
+  problems: string[];
+  notes: string[];
+}
+
+export interface ProcRef {
+  procedure_id: string;
+  revision_id: string;
+  letter: string;
+  title: string;
+  part_rev_id: string | null;
+  role: 'output' | 'material' | 'install' | 'uninstall' | 'input';
 }
 
 export interface PartSummary {
@@ -525,6 +562,10 @@ export function inventory(ws: string) {
     kicadPreview: (id: string, rev: string, csv: string) => call<KicadPreview>(`${part(id)}/revisions/${enc(rev)}/bom/kicad`, post({ csv })),
     kicadApply: (id: string, rev: string, csv: string, category_id: string | null) =>
       call<{ part: Part; summary: PartSummary; created: number }>(`${part(id)}/revisions/${enc(rev)}/bom/kicad`, post({ csv, apply: true, ...(category_id ? { category_id } : {}) })),
+    /** MAKE-02/03/06: what a procedure's make spec uses, with stock on hand and any problems. */
+    deriveMake: (spec: MakeSpec, verification_inputs: string[] = []) => call<MakeDerived>(`${base}/make/derive`, post({ spec, verification_inputs })),
+    /** MAKE-03 prompt: locked procedures that make or use this part. */
+    procedures: (id: string) => call<ProcRef[]>(`${part(id)}/procedures`),
     whereUsed: (id: string) => call<{ part: PartSummary; revisions: string[] }[]>(`${part(id)}/where-used`),
     locations: () => call<{ root: string; locations: { location: Location; items: number }[] }>(`${base}/locations`),
     addLocation: (name: string, parent_id: string | null) => call<{ location: Location }>(`${base}/locations`, post({ name, parent_id })),

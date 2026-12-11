@@ -8,6 +8,7 @@ pub mod ipn;
 pub mod kicad;
 pub mod ledger;
 pub mod location;
+pub mod make;
 pub mod part;
 pub mod qty;
 pub mod serials;

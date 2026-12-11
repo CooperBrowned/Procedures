@@ -75,6 +75,7 @@ pub fn run_state(
             revision_inactive: false,
             server_ms: now,
             device_connect_wall_ms: None,
+            trusted_completion: false,
         };
         match ingest(&content, &events, draft, &ctx) {
             Decision::Accept { draft, labels } => {
@@ -109,6 +110,7 @@ mod tests {
 
     fn content() -> RevisionContent {
         RevisionContent {
+            make: None,
             steps: vec![Node {
                 id: "s1".into(),
                 title: "One".into(),
@@ -147,7 +149,7 @@ mod tests {
             },
         );
         let done = draft("01a16411-9dfb-7cc5-9cd0-3495a36ea902", 2, EventBody::NodeCompleted { node_id: "s1".into() });
-        let finish = draft("01a16411-9dfb-7cc5-9cd0-3495a36ea903", 3, EventBody::RunCompleted {});
+        let finish = draft("01a16411-9dfb-7cc5-9cd0-3495a36ea903", 3, EventBody::RunCompleted { make: None });
         let pending = serde_json::to_string(&vec![created, done, finish]).unwrap();
         let out: serde_json::Value =
             serde_json::from_str(&run_state(&serde_json::to_string(&c).unwrap(), "[]", &pending, "me", "editor", 10.0).unwrap()).unwrap();

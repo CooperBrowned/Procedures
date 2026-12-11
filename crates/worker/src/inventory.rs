@@ -18,13 +18,51 @@ fn stub(env: &Env, workspace_id: &str) -> Result<Stub, ApiError> {
     Ok(env.durable_object("WORKSPACES")?.id_from_name(workspace_id)?.get_stub()?)
 }
 
+/// The workspace a procedure is in, and its title.
+pub async fn procedure_workspace(db: &worker::D1Database, procedure_id: &str) -> Result<(String, String), ApiError> {
+    #[derive(serde::Deserialize)]
+    struct P {
+        workspace_id: Option<String>,
+        title: String,
+    }
+    let p: Option<P> =
+        crate::db::first(db, "SELECT workspace_id, title FROM procedures WHERE id = ?1", &[crate::db::s(procedure_id)]).await?;
+    let p = p.ok_or_else(ApiError::no_access)?;
+    Ok((p.workspace_id.unwrap_or_default(), p.title))
+}
+
+/// Call an internal make route of a workspace's DO (the lock check, MAKE-03).
+pub async fn internal(
+    env: &Env,
+    workspace_id: &str,
+    user: &crate::db::User,
+    route: &str,
+    body: serde_json::Value,
+) -> Result<(u16, serde_json::Value), ApiError> {
+    let headers = Headers::new();
+    headers.set("X-Internal", "1")?;
+    headers.set("X-Workspace-Id", workspace_id)?;
+    headers.set("X-Session-User", &user.id)?;
+    headers.set("X-Session-Name", &user.display_name)?;
+    headers.set("X-Session-Role", "editor")?;
+    headers.set("Content-Type", "application/json")?;
+    let mut init = RequestInit::new();
+    init.with_method(Method::Post).with_headers(headers).with_body(Some(JsValue::from_str(&body.to_string())));
+    let req = Request::new_with_init(&format!("https://workspace/internal/make/{route}"), &init)?;
+    let mut resp = stub(env, workspace_id)?.fetch_with_request(req).await?;
+    let status = resp.status_code();
+    let v: serde_json::Value = resp.json().await.unwrap_or(serde_json::Value::Null);
+    Ok((status, v))
+}
+
 /// Forward one inventory request. `rest` is the path after `/inv/`.
 pub async fn forward(mut req: Request, env: &Env, workspace_id: &str, rest: &[&str]) -> Result<Response, ApiError> {
     let user = require_user(&req, env).await?;
     let db = d1(env)?;
     let method = req.method();
     let socket = rest == ["ws"];
-    let min = if matches!(method, Method::Get) { WsRole::Viewer } else { WsRole::Editor };
+    // MAKE-02: working out what a procedure makes and uses is a read, though it's a POST.
+    let min = if matches!(method, Method::Get) || rest == ["make", "derive"] { WsRole::Viewer } else { WsRole::Editor };
     let ws = require_ws(&db, &user, workspace_id, min).await?;
     let role = ws.ws_role().ok_or_else(ApiError::no_access)?;
     // WS-09: in an archived workspace everyone is read-only, admins included.

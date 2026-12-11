@@ -15,6 +15,7 @@
 //! `ping`. Server → client: `hello`, `part`, `parts`, `tree`, `presence`, `typing`,
 //! `lease_denied`, `pong`, `error`.
 
+mod make;
 mod stock;
 
 use crate::db::{audit, d1, first, s, User, USER_COLUMNS};
@@ -247,6 +248,7 @@ impl WorkspaceRoom {
             None,
         )?;
         self.init_stock_schema()?;
+        self.init_make_schema()?;
         Ok(())
     }
 
@@ -722,9 +724,17 @@ impl DurableObject for WorkspaceRoom {
             .collect();
         let segs: Vec<&str> = decoded.iter().map(String::as_str).collect();
         let method = req.method();
-        let write = !matches!(method, Method::Get);
+        // Internal calls (the Run DO and the Worker's lock check) carry a header the
+        // browser-facing forwarder never sets.
+        let internal = header(&req, "X-Internal") == "1";
+        // MAKE-02: anyone who can see a procedure can see what it makes and uses.
+        let read_only_post = segs.as_slice() == ["make", "derive"];
+        let write = !matches!(method, Method::Get) && !read_only_post && !internal;
         if write && !caller.at_least(WsRole::Editor) {
             return fail(403, "workspace editor access required");
+        }
+        if let Some(r) = self.make_route(&mut req, &settings, &caller, &segs, internal).await? {
+            return Ok(r);
         }
         if let Some(r) = self.stock_route(&mut req, &settings, &caller, &segs, &url).await? {
             return Ok(r);

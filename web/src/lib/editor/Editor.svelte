@@ -24,18 +24,30 @@
     nudgeNode,
     outline,
     promote,
+    readMake,
     readNode,
     replaceContent,
+    toContent,
     targetAfter,
     type InsertTarget,
     type OutlineNode,
   } from './doc';
+  import { MakeState, provideMake } from './make.svelte';
+  import MakePanel from './MakePanel.svelte';
   import NodeCard from './NodeCard.svelte';
   import { revisionApi, type Snapshot } from './revisions';
   import { startSort } from './sortable';
   import { createUndoManager, provideUndo, useUndoable } from './undo';
 
-  let { conn, procedureId, revisionId }: { conn: DraftConnection; procedureId: string; revisionId: string } = $props();
+  let {
+    conn,
+    procedureId,
+    revisionId,
+    workspaceId = null,
+  }: { conn: DraftConnection; procedureId: string; revisionId: string; workspaceId?: string | null } = $props();
+
+  // svelte-ignore state_referenced_locally
+  const make = provideMake(new MakeState(workspaceId));
 
   let steps = $state<OutlineNode[]>([]);
   let version = $state(0);
@@ -211,6 +223,13 @@
     const refresh = () => {
       steps = outline(c.doc);
       version++;
+      // MAKE-01..05: only a real change to the declaration or a linked check re-asks the server.
+      const spec = readMake(c.doc);
+      if (JSON.stringify(spec) !== JSON.stringify(make.spec)) make.spec = spec;
+      const checks = toContent(c.doc)
+        .steps.flatMap((n) => [n, ...n.children])
+        .flatMap((n) => n.verifications.map((v) => v.input).filter((x): x is string => !!x));
+      if (checks.join() !== make.checks.join()) make.checks = checks;
     };
     c.doc.on('update', refresh);
     const unsubscribe = c.subscribe((s) => (status = s));
@@ -650,6 +669,7 @@
 <svelte:window onkeydown={onKey} />
 
 <div class="editor-root" bind:this={root}>
+<MakePanel doc={conn.doc} {make} {editable} />
 {#if !editable}
   <div class="banner" role="status">
     {#if status.status === 'offline'}
