@@ -1,7 +1,6 @@
 <script lang="ts">
   import { isNoAccess, ROLE_LABEL, workspaces, type Member, type WorkspaceDetail } from '../lib/api';
   import LoadState from '../lib/components/LoadState.svelte';
-  import NameDialog from '../lib/components/NameDialog.svelte';
   import PageHeader from '../lib/components/PageHeader.svelte';
   import { navigate, router } from '../lib/router.svelte';
   import { session } from '../lib/session.svelte';
@@ -15,7 +14,7 @@
   let ws = $state<WorkspaceDetail | null>(null);
   let members = $state<Member[]>([]);
   let error = $state('');
-  let renaming = $state(false);
+  let nameDraft = $state('');
 
   const isAdmin = $derived(ws?.role === 'admin');
   const me = $derived(members.find((m) => m.user_id === session.me?.id));
@@ -25,6 +24,7 @@
   async function load() {
     try {
       ws = await workspaces.get(id);
+      nameDraft = ws.name;
       members = await workspaces.members(id);
       error = '';
     } catch (e) {
@@ -78,10 +78,31 @@
 
     <div class="card stack">
       <h2>Name</h2>
-      <div class="row wrap">
-        <span class="grow">{ws.personal ? 'Personal' : ws.name}</span>
-        {#if isAdmin && !ws.personal && !ws.archived}<button class="button" onclick={() => (renaming = true)}>Rename</button>{/if}
-      </div>
+      {#if isAdmin && !ws.archived}
+        <!-- rename-workspace.md: the field itself, Enter or Save. -->
+        <form
+          class="row wrap"
+          onsubmit={async (e) => {
+            e.preventDefault();
+            const name = nameDraft.trim();
+            if (!name || name === ws!.name) return;
+            const ok = await feedback.attempt(async () => {
+              await workspaces.update(id, { name });
+              return true;
+            });
+            if (ok) {
+              await current.load(true);
+              await load();
+              feedback.toast('Renamed');
+            }
+          }}
+        >
+          <label class="grow"><span class="sr-only">Workspace name</span><input bind:value={nameDraft} maxlength="100" required /></label>
+          <button class="button" disabled={!nameDraft.trim() || nameDraft.trim() === ws.name}>Save</button>
+        </form>
+      {:else}
+        <p>{ws.personal ? 'Personal' : ws.name}</p>
+      {/if}
       <p class="muted small">
         {#if ws.personal}Your personal workspace: only you can see it.{:else}You’re {ws.role === 'admin' ? 'an' : 'a'} {ROLE_LABEL[ws.role!].toLowerCase()} here.{/if}
         {#if !isAdmin && !ws.personal}Only its admins can rename or archive it.{/if}
@@ -112,18 +133,6 @@
     {/if}
   </section>
 
-  <NameDialog
-    bind:open={renaming}
-    title="Rename workspace"
-    label="Name"
-    initial={ws.name}
-    maxlength={100}
-    onsubmit={async (name) => {
-      await workspaces.update(id, { name });
-      await current.load(true);
-      await load();
-    }}
-  />
 {:else}
   <LoadState {error} onretry={load} />
 {/if}

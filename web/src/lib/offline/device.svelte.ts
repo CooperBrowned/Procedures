@@ -9,6 +9,33 @@ class DeviceStorage {
   /** null until asked; false means the browser may clear offline data under storage pressure. */
   persisted = $state<boolean | null>(null);
   showInstallHint = $state(false);
+  /** install-app-offline.md: running as the installed app (then "Install the app" is hidden). */
+  standalone = $state(false);
+  ios = $state(false);
+  /** Chrome/Edge's install prompt, kept for the account menu's Install the app. */
+  installPrompt = $state<(Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> }) | null>(null);
+
+  constructor() {
+    if (typeof window === 'undefined') return;
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      this.installPrompt = e as DeviceStorage['installPrompt'];
+    });
+    window.addEventListener('appinstalled', () => {
+      this.installPrompt = null;
+      this.standalone = true;
+    });
+  }
+
+  /** True when the browser's own install prompt was shown (else the caller explains the steps). */
+  async install(): Promise<boolean> {
+    const p = this.installPrompt;
+    if (!p) return false;
+    await p.prompt();
+    const { outcome } = await p.userChoice;
+    if (outcome === 'accepted') this.installPrompt = null;
+    return true;
+  }
 
   async start() {
     startOutbox();
@@ -28,6 +55,8 @@ class DeviceStorage {
     } catch {
       // ignore
     }
+    this.ios = ios;
+    this.standalone = standalone;
     this.showInstallHint = ios && !standalone && !dismissed;
   }
 

@@ -124,6 +124,34 @@ pub async fn get(req: &Request, env: &Env, id: &str) -> Result<Response, ApiErro
     http::json(&WsDetail { ws, folders: listing.folders, procedures: listing.procedures })
 }
 
+/// GET /api/workspaces/{id}/drafts — the drafts being written in this workspace, for Home's "Drafts
+/// in progress" (edit-draft-procedure.md). Editors only: a viewer can't open a draft to edit it.
+/// The caller's own first, then newest; at most 10.
+pub async fn drafts(req: &Request, env: &Env, id: &str) -> Result<Response, ApiError> {
+    let user = require_user(req, env).await?;
+    let db = d1(env)?;
+    require_ws(&db, &user, id, WsRole::Editor).await?;
+    #[derive(Serialize, Deserialize)]
+    struct Draft {
+        procedure_id: String,
+        title: String,
+        letter: String,
+        created_by: String,
+        creator_name: String,
+        created_ms: f64,
+    }
+    let rows: Vec<Draft> = all(
+        &db,
+        "SELECT p.id AS procedure_id, p.title, v.letter, v.created_by, u.display_name AS creator_name, v.created_ms
+         FROM revisions v JOIN procedures p ON p.id = v.procedure_id JOIN users u ON u.id = v.created_by
+         WHERE p.workspace_id = ?1 AND v.state = 'draft' AND v.inactive = 0 AND p.inactive = 0
+         ORDER BY v.created_by = ?2 DESC, v.created_ms DESC LIMIT 10",
+        &[s(id), s(&user.id)],
+    )
+    .await?;
+    http::json(&rows)
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct UpdateWs {

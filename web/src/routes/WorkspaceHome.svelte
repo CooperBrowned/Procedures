@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { isNoAccess, library, workspaces, type WorkspaceDetail } from '../lib/api';
+  import NewProcedureDialog from '../lib/components/NewProcedureDialog.svelte';
+  import { isNoAccess, workspaces, type WorkspaceDetail } from '../lib/api';
   import LoadState from '../lib/components/LoadState.svelte';
-  import NameDialog from '../lib/components/NameDialog.svelte';
   import PageHeader from '../lib/components/PageHeader.svelte';
   import RunList from '../lib/components/RunList.svelte';
   import { inventory, type LowStockRow } from '../lib/inventory/api';
@@ -10,6 +10,8 @@
   import { runsApi, type RunSummary } from '../lib/run/api';
   import ScanDialog from '../lib/scan/ScanDialog.svelte';
   import { current } from '../lib/workspace/current.svelte';
+  import { formatTime } from '../lib/time';
+  import { session } from '../lib/session.svelte';
 
   // docs/ui-flows/navigation.md §4: what someone opening the app wants first.
   let { id }: { id: string } = $props();
@@ -23,6 +25,8 @@
   // 1. Continue where you left off: open runs this device worked on.
   let recentRuns = $state<RunSummary[]>([]);
   let recentProcs = $state<{ id: string; title: string }[]>([]);
+  // Drafts being written in this workspace (editors), so getting back to one is one tap.
+  let drafts = $state<Awaited<ReturnType<typeof workspaces.drafts>>>([]);
   // 2. Assigned to me: from every workspace, so assignments don't hide behind the switcher.
   let assigned = $state<RunSummary[]>([]);
   // 3. Needs attention.
@@ -53,6 +57,11 @@
       else error = e instanceof Error ? e.message : String(e);
       return;
     }
+    if (ws.role === 'editor' || ws.role === 'admin')
+      workspaces
+        .drafts(id)
+        .then((d) => (drafts = d))
+        .catch(() => {});
     runsApi
       .inWorkspace(id, { overdue: true })
       .then((r) => (overdueCount = r.runs.length))
@@ -171,6 +180,22 @@
       </ul>
     {/if}
 
+    {#if drafts.length}
+      <h2>Drafts in progress</h2>
+      <ul class="items card">
+        {#each drafts as d (d.procedure_id)}
+          <li>
+            <a class="item" href={`/p/${d.procedure_id}/rev/${d.letter}`} onclick={navigate}>
+              <span class="item-text">
+                <span class="item-title-line"><span class="item-name">{d.title}</span> <span class="tag tag-draft">Rev {d.letter}</span></span>
+                <span class="item-meta">Started {formatTime(d.created_ms)} by {d.created_by === session.me?.id ? 'you' : d.creator_name}</span>
+              </span>
+            </a>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+
     {#if recentProcs.length}
       <h2>Recent procedures</h2>
       <ul class="card plain-list">
@@ -180,7 +205,7 @@
       </ul>
     {/if}
 
-    {#if !continueRuns.length && !assigned.length && !recentProcs.length && !(steps.length && !hidden)}
+    {#if !continueRuns.length && !assigned.length && !recentProcs.length && !drafts.length && !(steps.length && !hidden)}
       <p class="muted">
         Nothing waiting for you here. Your procedures are under <a href={`/w/${id}/procedures`} onclick={navigate}>Procedures</a>, parts under
         <a href={`/w/${id}/parts`} onclick={navigate}>Parts</a> and stock under <a href={`/w/${id}/stock`} onclick={navigate}>Stock</a>.
@@ -189,16 +214,7 @@
   </section>
 
   <ScanDialog bind:open={scanning} />
-  <NameDialog
-    bind:open={newProcedure}
-    title="New procedure"
-    label="Title"
-    submitLabel="Create"
-    onsubmit={async (t) => {
-      const { id: pid } = await library.createProcedure(t, null, '', id);
-      router.go(`/p/${pid}/rev/A`);
-    }}
-  />
+  <NewProcedureDialog bind:open={newProcedure} workspaceId={id} />
 {:else}
   <LoadState {error} onretry={load} />
 {/if}

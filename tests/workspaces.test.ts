@@ -295,3 +295,15 @@ describe('system admins (WS-12)', () => {
     expect((await owner.get('/api/admin/workspaces')).status).toBe(403);
   });
 });
+
+describe('Home: drafts in progress', () => {
+  it('lists the workspace’s drafts for its editors, theirs first; others are refused', async () => {
+    const me = await Client.login(email('umd.edu'), 'Drafter');
+    const ws = (await me.post('/api/workspaces', { name: 'Draft shop' })).body.id as string;
+    const pid = (await me.post('/api/procedures', { title: 'Fill the tank', workspace_id: ws })).body.id as string;
+    const list = (await me.get(`/api/workspaces/${ws}/drafts`)).body;
+    expect(list).toEqual([expect.objectContaining({ procedure_id: pid, title: 'Fill the tank', letter: 'A', creator_name: 'Drafter' })]);
+    const stranger = await Client.login(email('umd.edu'));
+    expect((await stranger.get(`/api/workspaces/${ws}/drafts`)).status).toBe(403);
+  });
+});

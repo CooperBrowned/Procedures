@@ -20,7 +20,13 @@
   let busy = $state(false);
 
   let email = $state('');
-  let role = $state<'editor' | 'viewer'>('editor');
+  // add-member-by-email.md: the role last used here is the default (remembered on this device).
+  // svelte-ignore state_referenced_locally
+  let role = $state<'editor' | 'viewer'>(localStorage.getItem(`procedures.addRole:${id}`) === 'viewer' ? 'viewer' : 'editor');
+  let filter = $state('');
+  const shown = $derived(
+    filter.trim() ? members.filter((m) => `${m.name ?? ''} ${m.email ?? ''}`.toLowerCase().includes(filter.trim().toLowerCase())) : members,
+  );
 
   let linkRole = $state<'editor' | 'viewer'>('viewer');
   let linkDays = $state('7');
@@ -59,14 +65,32 @@
     }
   }
 
-  function add(e: SubmitEvent) {
-    e.preventDefault();
-    const target = email.trim();
-    if (!target) return;
+  // Several at once: pasted from a spreadsheet or an email, separated by commas, spaces or lines.
+  function add(e?: SubmitEvent) {
+    e?.preventDefault();
+    const targets = [...new Set(email.split(/[\s,;]+/).map((x) => x.trim().replace(/^<|>$/g, '')).filter(Boolean))];
+    if (!targets.length) return;
+    localStorage.setItem(`procedures.addRole:${id}`, role);
     run(async () => {
-      members = await workspaces.addMember(id, target, role);
-      email = '';
-      feedback.toast(`Added ${target}`);
+      const added: string[] = [];
+      const failed: string[] = [];
+      for (const t of targets) {
+        try {
+          members = await workspaces.addMember(id, t, role);
+          added.push(t);
+        } catch (err) {
+          failed.push(`${t}: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+      email = failed.length ? targets.filter((t) => !added.includes(t)).join('\n') : '';
+      if (failed.length) error = `Not added: ${failed.join('; ')}`;
+      if (added.length) {
+        const who = added.length === 1 ? added[0] : `${added.length} people`;
+        feedback.toast(`Added ${who}. They aren’t notified: send them the app’s address.`, 'info', {
+          label: 'Copy address',
+          run: () => navigator.clipboard.writeText(location.origin).then(() => feedback.toast('Address copied')),
+        });
+      }
     });
   }
 
@@ -181,8 +205,22 @@
     {#if isAdmin}
       <form class="row wrap" onsubmit={add}>
         <label class="grow">
-          <span class="sr-only">Email address</span>
-          <input type="email" bind:value={email} placeholder="Add someone by email" autocomplete="off" autocapitalize="off" />
+          <span class="sr-only">Email addresses</span>
+          <textarea
+            class="add-emails"
+            rows="1"
+            bind:value={email}
+            placeholder="Add people by email (paste several at once)"
+            autocomplete="off"
+            autocapitalize="off"
+            spellcheck="false"
+            onkeydown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                add();
+              }
+            }}
+          ></textarea>
         </label>
         <label>
           <span class="sr-only">Role for the person you add</span>
@@ -196,9 +234,13 @@
       <p class="muted small">People who haven’t signed in yet join when they first do. To make someone an admin, add them first, then change their role.</p>
     {/if}
 
-    <h2>{members.length} member{members.length === 1 ? '' : 's'}</h2>
+    <div class="row wrap">
+      <h2 class="grow">{members.length} member{members.length === 1 ? '' : 's'}</h2>
+      {#if members.length > 10}<input type="search" class="member-filter" aria-label="Find a member" placeholder="Find a member" bind:value={filter} />{/if}
+    </div>
+    {#if filter.trim() && !shown.length}<p class="muted small">No member matches “{filter.trim()}”.</p>{/if}
     <ul class="list card">
-      {#each members as m (m.id)}
+      {#each shown as m (m.id)}
         <li class="row wrap">
           <div class="grow">
             <div>{m.name ?? m.email}{#if m.user_id === session.me?.id}<span class="muted"> (you)</span>{/if}</div>

@@ -259,3 +259,24 @@ category edits (in-app links and closing the tab do).
 - Before the UI is called done: a screenshot of every state on desktop and phone, each with what
   the user is trying to do, their first instincts and whether each works.
 
+
+## Steps 5–7 notes (2026-12-11)
+
+- **Parts (step 5):** the Parts tab browses by category (drill-down rows with part counts,
+  breadcrumbs), shows **Recently opened**, and keeps kind / obsolete / void / category behind
+  **Filters**. **Copy to a new part** opens a prefilled dialog; nothing is created until Create (the
+  server copy takes `name` and `category_id`). **New part** remembers kind, category and form per
+  workspace and takes a supplier, link and pack price for catalogue parts. Parameters, Notes and the
+  BOM have their own **Edit** buttons; on a locked revision the BOM's offers to start the next one.
+- **Instructions:** Ctrl/⌘+B, I, K, E and Shift+7/8 (again to undo), a small formatting toolbar, and
+  list continuation on Enter.
+- **Procedures (step 6):** one **New procedure** dialog everywhere: "In: workspace › folder" with
+  **Change**, defaulting to the folder on screen, else the last one used on this device; optional
+  description. A locked procedure has a plain **Edit** that explains and starts the next revision.
+  Home lists **Drafts in progress** (`GET /api/workspaces/:id/drafts`, editors only).
+- **Workspace (step 7):** Members takes several addresses at once (pasted lists), remembers the role,
+  and says the people aren't notified, with **Copy address**; a **Find a member** box past 10
+  members. Workspace settings renames in place (Enter saves). **Install the app** in the account
+  menu: the browser's prompt, or the steps (iPhone/iPad Safari, other browsers); hidden when
+  installed.
+- Invite-link changes stay deferred (decision 1).

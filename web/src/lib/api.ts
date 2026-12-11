@@ -306,6 +306,9 @@ const ws = (id: string) => `/api/workspaces/${seg(id)}`;
 export const workspaces = {
   list: () => api<WorkspaceSummary[]>('/api/workspaces'),
   get: (id: string, showInactive = false) => api<WorkspaceDetail>(`${ws(id)}${inactiveQuery(showInactive)}`),
+  /** Drafts being written here (editors only), mine first. */
+  drafts: (id: string) =>
+    api<{ procedure_id: string; title: string; letter: string; created_by: string; creator_name: string; created_ms: number }[]>(`${ws(id)}/drafts`),
   create: (name: string) => api<{ id: string }>('/api/workspaces', json('POST', { name })),
   /** WS-03: make my personal workspace (only ever on request); returns the existing one if any. */
   createPersonal: () => api<{ id: string; created: boolean }>('/api/workspaces/personal', json('POST', {})),

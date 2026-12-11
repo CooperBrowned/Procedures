@@ -1,4 +1,5 @@
 <script lang="ts">
+  import NewProcedureDialog from '../lib/components/NewProcedureDialog.svelte';
   import { isNoAccess, library, type FolderDetail } from '../lib/api';
   import Breadcrumb from '../lib/components/Breadcrumb.svelte';
   import ImportDialog from '../lib/components/ImportDialog.svelte';
@@ -99,16 +100,20 @@
       await load();
     }}
   />
-  <NameDialog
-    bind:open={dialogs.newProcedure}
-    title="New procedure"
-    label="Title"
-    submitLabel="Create"
-    onsubmit={async (title) => {
-      const created = await library.createProcedure(title, id);
-      router.go(`/p/${created.id}/rev/A`);
-    }}
-  />
+  {#if folder.workspace}
+    <NewProcedureDialog bind:open={dialogs.newProcedure} workspaceId={folder.workspace.id} folderId={id} />
+  {:else}
+    <NameDialog
+      bind:open={dialogs.newProcedure}
+      title="New procedure"
+      label="Title"
+      submitLabel="Create"
+      onsubmit={async (title) => {
+        const created = await library.createProcedure(title, id);
+        router.go(`/p/${created.id}/rev/A`);
+      }}
+    />
+  {/if}
   <NameDialog
     bind:open={dialogs.newFolder}
     title="New folder"

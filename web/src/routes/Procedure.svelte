@@ -75,6 +75,17 @@
     if (res) router.go(`/p/${id}/rev/${res.letter}`);
   }
 
+  async function editLocked() {
+    const from = latestLocked!.letter;
+    const next = from.length === 1 && from < 'Z' ? `Rev ${String.fromCharCode(from.charCodeAt(0) + 1)}` : 'a new revision';
+    const ok = await confirmAction({
+      title: `Start ${next}?`,
+      message: `Rev ${from} is locked, so changes go into a new revision. Runs keep using Rev ${from} until ${next} is locked.`,
+      confirmLabel: next === 'a new revision' ? 'Start revision' : `Start ${next}`,
+    });
+    if (ok) await newRevision();
+  }
+
   async function toggleInactive() {
     if (!proc) return;
     const next = !proc.inactive;
@@ -160,6 +171,9 @@
           <a class="button" class:primary={!latestLocked && canEdit} href={`/p/${proc!.id}/rev/${draft.letter}`} onclick={navigate}>
             {canEdit ? 'Edit' : 'View'} draft Rev {draft.letter}
           </a>
+        {:else if canEdit && latestLocked}
+          <!-- "I want to change this" looks for Edit (edit-a-locked-procedure.md); it starts the next revision. -->
+          <button class="button" onclick={editLocked}>Edit</button>
         {/if}
         <Menu items={menu} />
       {/snippet}

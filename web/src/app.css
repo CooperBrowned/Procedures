@@ -1322,6 +1322,18 @@ textarea.invalid {
   box-shadow: 0 8px 24px rgb(0 0 0 / 14%);
 }
 
+/* Members: one line that grows when several addresses are pasted. */
+.add-emails {
+  min-height: 44px;
+  resize: vertical;
+  field-sizing: content;
+  max-height: 160px;
+}
+
+.member-filter {
+  max-width: 220px;
+}
+
 .overdue {
   color: var(--danger);
   font-weight: 600;

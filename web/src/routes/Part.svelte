@@ -1,7 +1,7 @@
 <script lang="ts">
+  import NewProcedureDialog from '../lib/components/NewProcedureDialog.svelte';
   import { onDestroy, tick } from 'svelte';
-  import { isNoAccess, library, workspaces, type Member, type WorkspaceDetail } from '../lib/api';
-  import NameDialog from '../lib/components/NameDialog.svelte';
+  import { isNoAccess, workspaces, type Member, type WorkspaceDetail } from '../lib/api';
   import CopyPartDialog from '../lib/inventory/CopyPartDialog.svelte';
   import { openedPart } from '../lib/inventory/remember';
   import Dialog from '../lib/components/Dialog.svelte';
@@ -601,18 +601,7 @@
           {#if canCreateProcedure}<div class="row"><button class="button" onclick={newBuildProcedure}>New build procedure</button></div>{/if}
         </div>
       {/if}
-      <NameDialog
-        bind:open={buildDialog}
-        title="New build procedure"
-        label="Title"
-        submitLabel="Create"
-        initial={`Build ${part.name}`}
-        suggested
-        onsubmit={async (t) => {
-          const { id: pid } = await library.createProcedure(t, null, '', id);
-          router.go(`/p/${pid}/rev/A?makes=${partId}`);
-        }}
-      />
+      <NewProcedureDialog bind:open={buildDialog} workspaceId={id} initialTitle={`Build ${part.name}`} destination={(pid) => `/p/${pid}/rev/A?makes=${partId}`} />
     {/if}
 
     {#if procs.some((p) => p.role !== 'output') || (!designed && procs.length)}

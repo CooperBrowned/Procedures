@@ -8,6 +8,8 @@
   import ScanDialog from '../scan/ScanDialog.svelte';
   import { session } from '../session.svelte';
   import { current, sameTabIn } from '../workspace/current.svelte';
+  import Dialog from '../components/Dialog.svelte';
+  import { deviceStorage } from '../offline/device.svelte';
 
   // docs/ui-flows/navigation.md §2: the top bar on every page.
   let { onpending, backTo }: { onpending: () => void; backTo: string | null } = $props();
@@ -39,8 +41,15 @@
     return items;
   });
 
+  // install-app-offline.md: the browser's own prompt where there is one, otherwise the steps.
+  let installHelp = $state(false);
+  async function install() {
+    if (!(await deviceStorage.install())) installHelp = true;
+  }
+
   const accountItems = $derived<MenuItem[]>([
     { label: 'Settings', onselect: () => router.go('/settings') },
+    { label: 'Install the app', hidden: deviceStorage.standalone, onselect: install },
     { label: 'Admin', hidden: !session.me?.is_admin, onselect: () => router.go('/admin') },
     { label: 'Sign out', divider: true, onselect: signOut },
   ]);
@@ -87,3 +96,18 @@
 </header>
 
 {#if session.me}<ScanDialog bind:open={scanning} />{/if}
+
+<Dialog bind:open={installHelp} title="Install the app">
+  {#if deviceStorage.ios}
+    <ol class="stack-tight">
+      <li>Tap the <strong>Share</strong> button (the square with an arrow) in Safari’s toolbar.</li>
+      <li>Scroll down and tap <strong>Add to Home Screen</strong>.</li>
+      <li>Tap <strong>Add</strong>, then open Procedures from your Home Screen.</li>
+    </ol>
+    <p class="small muted">Installed, procedures and runs you’ve opened stay available offline; Safari alone may clear them after a while.</p>
+  {:else}
+    <p>Use your browser’s menu: look for <strong>Install Procedures</strong>, <strong>Install app</strong> or <strong>Add to Home screen</strong>.</p>
+    <p class="small muted">Chrome and Edge offer it from the address bar or the ⋮ menu; Firefox on a computer can’t install web apps.</p>
+  {/if}
+  <div class="row dialog-actions"><button class="button primary" onclick={() => (installHelp = false)}>OK</button></div>
+</Dialog>

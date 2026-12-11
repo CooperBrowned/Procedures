@@ -1,4 +1,5 @@
 <script lang="ts">
+  import NewProcedureDialog from '../lib/components/NewProcedureDialog.svelte';
   import { isNoAccess, library, workspaces, type WorkspaceDetail } from '../lib/api';
   import ImportDialog from '../lib/components/ImportDialog.svelte';
   import ItemList from '../lib/components/ItemList.svelte';
@@ -75,16 +76,7 @@
   </section>
 
   <ImportDialog bind:open={dialogs.import} workspaceId={id} />
-  <NameDialog
-    bind:open={dialogs.procedure}
-    title="New procedure"
-    label="Title"
-    submitLabel="Create"
-    onsubmit={async (title) => {
-      const { id: pid } = await library.createProcedure(title, null, '', id);
-      router.go(`/p/${pid}/rev/A`);
-    }}
-  />
+  <NewProcedureDialog bind:open={dialogs.procedure} workspaceId={id} folderId={null} />
   <NameDialog
     bind:open={dialogs.folder}
     title="New folder"

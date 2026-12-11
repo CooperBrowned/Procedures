@@ -32,7 +32,7 @@ test('off_01 the app reopens offline after the tab was closed', async ({ context
   await expect(again.getByRole('heading', { name: 'Personal' })).toBeVisible();
   await expect(again.getByText('Offline', { exact: true })).toBeVisible();
   // Home lists it under Recent procedures.
-  await expect(again.getByText('Offline check')).toBeVisible();
+  await expect(again.getByRole('link', { name: 'Offline check', exact: true })).toBeVisible();
   await again.goto(`/p/${id}`);
   await expect(again.getByRole('heading', { name: 'Offline check' })).toBeVisible();
 });
