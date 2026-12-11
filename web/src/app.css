@@ -2057,13 +2057,16 @@ details.card > summary {
   padding-left: 1.4em;
 }
 
-/* Up to the text's width, and no taller than 3/4 of the screen so a tall photo still fits with
-   the step around it. svh is the screen without the phone's browser bars, so the cap doesn't
-   change as they slide away; vh is the fallback. Tapping opens the full image. */
+/* Always on a line of its own, even when written mid-sentence. Up to the text's width, and no
+   taller than half the screen so a tall photo still fits with the step around it. svh is the
+   screen without the phone's browser bars, so the cap doesn't change as they slide away; vh is
+   the fallback. Tapping opens the full image. */
 .markdown img {
+  display: block;
+  margin: 8px 0;
   max-width: 100%;
-  max-height: 75vh;
-  max-height: 75svh;
+  max-height: 50vh;
+  max-height: 50svh;
   width: auto;
   height: auto;
   border-radius: 10px;
