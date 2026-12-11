@@ -2,7 +2,10 @@
 //! the Workspace Durable Object and the client derive the same answers (INV-03).
 
 pub mod bom;
+pub mod csv;
+pub mod export;
 pub mod ipn;
+pub mod kicad;
 pub mod ledger;
 pub mod part;
 pub mod qty;

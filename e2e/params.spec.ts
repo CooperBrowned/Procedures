@@ -1,0 +1,85 @@
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Page } from '@playwright/test';
+
+// M14 (moved from M13): parameter templates on a category prompt new parts for values, the
+// parts list filters on them, and part photos upload and show (PART-04, PART-06).
+
+async function api(page: Page, method: string, path: string, body?: unknown) {
+  return page.evaluate(
+    async ([method, path, body]) => {
+      const r = await fetch(path as string, { method: method as string, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+      return { status: r.status, body: await r.json().catch(() => null) };
+    },
+    [method, path, body] as const,
+  );
+}
+
+async function axe(page: Page) {
+  const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+  expect(r.violations.map((v) => `${v.id} ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([]);
+}
+
+test('part_06 parameter templates, filters and photos', async ({ browser }) => {
+  const page = await (await browser.newContext()).newPage();
+  await page.goto('/');
+  const email = `pt-${test.info().project.name}-${Date.now()}@example.test`;
+  expect(await page.evaluate(async (email) => (await fetch('/auth/test-login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, name: 'Pat' }) })).status, email)).toBe(200);
+  const ws = (await api(page, 'POST', '/api/workspaces', { name: 'Electronics bench' })).body.id as string;
+  const inv = (p: string) => `/api/workspaces/${ws}/inv/${p}`;
+  expect((await api(page, 'PUT', inv('tree'), { level_widths: [1, 2], categories: [{ id: 'e', parent_id: null, code: 'E', name: 'Electronics' }, { id: 'e-r', parent_id: 'e', code: 'RS', name: 'Resistors' }] })).status).toBe(200);
+
+  // An admin adds templates in the categories editor.
+  await page.goto(`/w/${ws}/categories`);
+  await page.getByRole('button', { name: 'Parameters' }).nth(1).click();
+  await page.getByRole('button', { name: 'Add parameter' }).click();
+  await page.getByLabel('Parameter 1 name').fill('Resistance');
+  await page.getByLabel('Parameter 1 unit').fill('Ω');
+  await page.getByRole('button', { name: 'Add parameter' }).click();
+  await page.getByLabel('Parameter 2 name').fill('Package');
+  await axe(page);
+  await page.getByRole('button', { name: 'Save categories' }).click();
+  await expect(page.getByRole('button', { name: 'Parameters (2)' })).toBeVisible();
+
+  // New parts in Resistors are asked for them.
+  for (const [value, pkg] of [
+    ['4700', '0603'],
+    ['100', '0402'],
+  ]) {
+    await page.goto(`/w/${ws}/parts?category=e-r`);
+    await page.getByRole('button', { name: 'New part' }).click();
+    const dlg = page.getByRole('dialog', { name: 'New part' });
+    await dlg.getByRole('button', { name: 'Catalogue' }).click();
+    await dlg.getByLabel('Name').fill(`${value} Ω ${pkg}`);
+    await dlg.getByLabel('Resistance (Ω)').fill(value);
+    await dlg.getByLabel('Package').fill(pkg);
+    await dlg.getByRole('button', { name: 'Create' }).click();
+    await expect(page.getByRole('heading', { name: `${value} Ω ${pkg}` })).toBeVisible();
+  }
+  await expect(page.getByText('Package')).toBeVisible();
+
+  // A photo, made on the page as a real JPEG so it goes through compression (IMG-01).
+  const jpeg = await page.evaluate(async () => {
+    const c = document.createElement('canvas');
+    c.width = 64;
+    c.height = 48;
+    const g = c.getContext('2d')!;
+    g.fillStyle = '#c33';
+    g.fillRect(0, 0, 64, 48);
+    const blob: Blob = await new Promise((r) => c.toBlob((b) => r(b!), 'image/jpeg', 0.9));
+    return Array.from(new Uint8Array(await blob.arrayBuffer()));
+  });
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.getByLabel('Add photos of 100 Ω 0402').setInputFiles({ name: 'r.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(jpeg) });
+  const thumb = page.getByRole('button', { name: 'View photo 1 of 100 Ω 0402' });
+  await expect(thumb).toBeVisible();
+  await expect.poll(() => thumb.locator('img').evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(64);
+  await axe(page);
+
+  // The list filters on a range.
+  await page.goto(`/w/${ws}/parts?category=e-r`);
+  await page.getByText('Filter by parameter').click();
+  await page.getByLabel('Resistance (Ω)').fill('1000..10000');
+  await expect(page.getByRole('link', { name: /4700 Ω 0603/ })).toBeVisible();
+  await expect(page.getByRole('link', { name: /100 Ω 0402/ })).toHaveCount(0);
+  expect(new URL(page.url()).searchParams.get('p:Resistance')).toBe('1000..10000');
+});

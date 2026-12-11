@@ -1,5 +1,6 @@
+import { createHash, randomBytes } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { Client, email, sql } from './client';
+import { BASE, Client, email, sql } from './client';
 
 // M13: the Workspace Durable Object — IPN settings, category trees, parts, revisions, ledger.
 
@@ -242,5 +243,83 @@ describe('parts (PART-01..24)', () => {
     await admin.patch(`/api/workspaces/${ws}`, { archived: true });
     expect((await editor.post(inv(ws, 'parts'), catalogue('Late'))).status).toBe(403);
     expect((await editor.get(inv(ws, 'parts'))).status).toBe(200);
+  });
+});
+
+describe('Photos and parameter templates (PART-04, PART-06)', () => {
+  async function upload(c: Client, query: string) {
+    const bytes = new Uint8Array(randomBytes(1024));
+    const sha = `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
+    const res = await fetch(`${BASE}/api/images?${query}&variant=compressed&sha256=${sha}&width=4&height=4`, {
+      method: 'POST',
+      headers: { Cookie: c.cookie, Origin: BASE, 'Content-Type': 'image/jpeg' },
+      body: bytes,
+    });
+    return { status: res.status, sha };
+  }
+
+  it('PART-04 photos upload to the workspace; members see them, outsiders and viewers-turned-uploaders do not', async () => {
+    const { admin, editor, viewer, ws } = await team();
+    await seedTree(admin, ws);
+    const part = (await editor.post(inv(ws, 'parts'), catalogue('Torque wrench'))).body.part;
+    const up = await upload(editor, `workspace_id=${ws}`);
+    expect(up.status).toBe(201);
+    expect((await upload(viewer, `workspace_id=${ws}`)).status).toBe(403);
+    const r = await editor.patch(inv(ws, `parts/${part.id}`), { field: 'photos', value: [up.sha] });
+    expect(r.status).toBe(200);
+    expect(r.body.part.photos).toEqual([up.sha]);
+    expect((await editor.patch(inv(ws, `parts/${part.id}`), { field: 'photos', value: ['https://example.com/a.jpg'] })).status).toBe(400);
+    // IMG-07: every member can load it; someone outside the workspace can't.
+    const get = (c: Client) => fetch(`${BASE}/api/images/${up.sha}`, { headers: { Cookie: c.cookie } }).then((x) => x.status);
+    expect(await get(viewer)).toBe(200);
+    expect(await get(admin)).toBe(200);
+    const outsider = await Client.login(email('gmail.com'));
+    expect(await get(outsider)).toBe(404);
+    expect((await upload(outsider, `workspace_id=${ws}`)).status).toBe(403);
+    // A designed part keeps photos per revision.
+    const d = (await editor.post(inv(ws, 'parts'), designed('Nose cone'))).body.part;
+    const dr = await editor.patch(inv(ws, `parts/${d.id}`), { field: 'photos', revision_id: d.revisions[0].id, value: [up.sha] });
+    expect(dr.body.part.revisions[0].photos).toEqual([up.sha]);
+  });
+
+  it('PART-06 categories prompt for parameters; parts can be filtered on them', async () => {
+    const { admin, editor, ws } = await team();
+    const categories = [
+      { id: 'e', parent_id: null, code: 'E', name: 'Electronics', params: [{ name: 'Voltage', unit: 'V' }] },
+      { id: 'e-r', parent_id: 'e', code: 'RS', name: 'Resistors', params: [{ name: 'Resistance', unit: 'Ω' }, { name: 'Package', unit: null }] },
+    ];
+    expect((await editor.put(inv(ws, 'tree'), { level_widths: [1, 2], categories })).status).toBe(403);
+    expect((await admin.put(inv(ws, 'tree'), { level_widths: [1, 2], categories })).status).toBe(200);
+    const tree = (await editor.get(inv(ws, 'tree'))).body.tree;
+    expect(tree.categories[1].params.map((p: any) => p.name)).toEqual(['Resistance', 'Package']);
+    const dup = [{ ...categories[0], params: [{ name: 'Voltage' }, { name: 'voltage' }] }, categories[1]];
+    expect((await admin.put(inv(ws, 'tree'), { level_widths: [1, 2], categories: dup })).status).toBe(400);
+
+    const resistor = (value: string, pkg: string) =>
+      editor.post(inv(ws, 'parts'), {
+        kind: 'catalogue',
+        name: `${value} ${pkg}`,
+        category_id: 'e-r',
+        form: 'count',
+        tracking: 'none',
+        parameters: [
+          { name: 'Resistance', value, unit: 'Ω' },
+          { name: 'Package', value: pkg, unit: null },
+          { name: 'Voltage', value: '', unit: 'V' }, // left blank: dropped
+        ],
+      });
+    const a = (await resistor('4700', '0603')).body.part;
+    await resistor('10000', '0603');
+    await resistor('100', '0402');
+    expect(a.parameters.map((p: any) => p.name)).toEqual(['Resistance', 'Package']);
+
+    const names = async (...filters: string[]) =>
+      (await editor.get(inv(ws, `parts?${filters.map((f) => `param=${encodeURIComponent(f)}`).join('&')}`))).body.map((p: any) => p.name).sort();
+    expect(await names('Resistance=1000..20000')).toEqual(['10000 0603', '4700 0603']);
+    expect(await names('Resistance=..1000', 'package=0402')).toEqual(['100 0402']);
+    expect(await names('Resistance=4700.0')).toEqual(['4700 0603']);
+    expect(await names('Package=0805')).toEqual([]);
+    // Search covers parameters too.
+    expect((await editor.get(inv(ws, 'parts?q=0402'))).body.map((p: any) => p.name)).toEqual(['100 0402']);
   });
 });

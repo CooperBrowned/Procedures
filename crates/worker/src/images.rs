@@ -2,13 +2,14 @@
 //! (PLAT-03); the server checks size, type and access, and R2 verifies the SHA-256 on upload so
 //! a client can't store bytes under someone else's hash (IMG-06).
 
-use crate::acl::{require, resolve, Kind};
+use crate::acl::{require, require_ws, resolve, workspace_for, Kind};
 use crate::auth::require_user;
 use crate::db::{self, all, audit, d1, first, n, opt, s, stmt};
 use crate::http::{self, ApiError};
 use crate::util::now_ms;
 use procedures_core::access::Role;
 use procedures_core::hash::is_tagged_sha256;
+use procedures_core::workspace::WsRole;
 use serde::{Deserialize, Serialize};
 use worker::{Data, Env, Headers, HttpMetadata, Request, Response};
 
@@ -76,13 +77,18 @@ pub async fn meter(req: &Request, env: &Env) -> Result<Response, ApiError> {
     http::json(&storage(storage_used(&d1(env)?).await?, storage_cap(env)))
 }
 
-/// POST /api/images?procedure_id=&variant=compressed|thumb|full&sha256=&width=&height=
+/// POST /api/images?(procedure_id=|workspace_id=)&variant=compressed|thumb|full&sha256=&width=&height=
 /// Body: the image bytes. Optional `X-Image-Metadata`: base64url JSON of extracted metadata.
 pub async fn upload(req: Request, env: &Env) -> Result<Response, ApiError> {
     let user = require_user(&req, env).await?;
     let url = req.url()?;
     let q = |k: &str| url.query_pairs().find(|(name, _)| name == k).map(|(_, v)| v.to_string());
-    let procedure_id = q("procedure_id").ok_or_else(|| ApiError::bad_request("procedure_id is required"))?;
+    // Procedure images (IMG-07) or part photos (PART-04), never both.
+    let target = match (q("procedure_id"), q("workspace_id")) {
+        (Some(p), None) => (p, false),
+        (None, Some(w)) => (w, true),
+        _ => return Err(ApiError::bad_request("procedure_id or workspace_id is required")),
+    };
     let variant = q("variant").unwrap_or_default();
     let sha = q("sha256").unwrap_or_default();
     if !is_tagged_sha256(&sha) {
@@ -108,7 +114,11 @@ pub async fn upload(req: Request, env: &Env) -> Result<Response, ApiError> {
     }
 
     let db = d1(env)?;
-    require(&db, &user, Kind::Procedure, &procedure_id, Role::Editor).await?;
+    if target.1 {
+        require_ws(&db, &user, &target.0, WsRole::Editor).await?;
+    } else {
+        require(&db, &user, Kind::Procedure, &target.0, Role::Editor).await?;
+    }
     let now = now_ms();
     if !db::rate_limit(&db, &format!("upload:{}", user.id), UPLOAD_LIMIT, 60 * 60 * 1000, now).await? {
         return Err(ApiError::too_many());
@@ -119,7 +129,11 @@ pub async fn upload(req: Request, env: &Env) -> Result<Response, ApiError> {
         bytes: f64,
     }
     let existing: Option<Existing> = first(&db, "SELECT bytes FROM images WHERE sha256 = ?1", &[s(&sha)]).await?;
-    let ref_stmt = stmt(&db, "INSERT OR IGNORE INTO image_refs (sha256, procedure_id) VALUES (?1, ?2)", &[s(&sha), s(&procedure_id)])?;
+    let ref_stmt = if target.1 {
+        stmt(&db, "INSERT OR IGNORE INTO image_ws_refs (sha256, workspace_id) VALUES (?1, ?2)", &[s(&sha), s(&target.0)])?
+    } else {
+        stmt(&db, "INSERT OR IGNORE INTO image_refs (sha256, procedure_id) VALUES (?1, ?2)", &[s(&sha), s(&target.0)])?
+    };
     if let Some(e) = existing {
         // IMG-06: same bytes, same object.
         db.batch(vec![ref_stmt]).await?;
@@ -208,7 +222,8 @@ pub async fn upload(req: Request, env: &Env) -> Result<Response, ApiError> {
     Ok(http::json(&serde_json::json!({ "sha256": sha, "bytes": len, "existing": false }))?.with_status(201))
 }
 
-/// May this user see image `sha`? True if they can view any procedure that references it (IMG-07).
+/// May this user see image `sha`? True if they can view any procedure that references it, or are
+/// a member of a workspace whose parts use it (IMG-07, PART-04).
 pub(crate) async fn can_view(db: &worker::D1Database, user: &crate::db::User, sha: &str) -> Result<bool, ApiError> {
     #[derive(Deserialize)]
     struct R {
@@ -217,6 +232,16 @@ pub(crate) async fn can_view(db: &worker::D1Database, user: &crate::db::User, sh
     let refs: Vec<R> = all(db, "SELECT procedure_id FROM image_refs WHERE sha256 = ?1 LIMIT 50", &[s(sha)]).await?;
     for r in refs {
         if resolve(db, user, Kind::Procedure, &r.procedure_id).await?.is_some() {
+            return Ok(true);
+        }
+    }
+    #[derive(Deserialize)]
+    struct W {
+        workspace_id: String,
+    }
+    let refs: Vec<W> = all(db, "SELECT workspace_id FROM image_ws_refs WHERE sha256 = ?1 LIMIT 50", &[s(sha)]).await?;
+    for r in refs {
+        if workspace_for(db, &user.id, &r.workspace_id).await?.is_some_and(|w| w.ws_role().is_some()) {
             return Ok(true);
         }
     }

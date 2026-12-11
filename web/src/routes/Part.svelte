@@ -6,7 +6,9 @@
   import Markdown from '../lib/components/Markdown.svelte';
   import Menu from '../lib/components/Menu.svelte';
   import PageHeader from '../lib/components/PageHeader.svelte';
-  import { FORMS, inventory, money, pathOf, TRACKING, type LedgerEntry, type Parameter, type Part, type PartDetail, type Revision, type TreeResponse } from '../lib/inventory/api';
+  import { FORMS, inventory, money, pathOf, TRACKING, type LedgerEntry, type Parameter, type Part, type PartDetail, type PartSummary, type Revision, type TreeResponse } from '../lib/inventory/api';
+  import BomSection from '../lib/inventory/BomSection.svelte';
+  import PartPhotos from '../lib/inventory/PartPhotos.svelte';
   import { InventoryLive } from '../lib/inventory/live.svelte';
   import CategoryPicker from '../lib/inventory/CategoryPicker.svelte';
   import LiveField from '../lib/inventory/LiveField.svelte';
@@ -26,6 +28,8 @@
   let detail = $state<PartDetail | null>(null);
   let members = $state<Member[]>([]);
   let history = $state<LedgerEntry[] | null>(null);
+  // PART-20, BOM-02: the parts whose BOMs use this one.
+  let usedIn = $state<{ part: PartSummary; revisions: string[] }[]>([]);
   let error = $state('');
   let noAccess = $state(false);
   let editing = $state(false);
@@ -61,12 +65,16 @@
       detail = d;
       error = '';
       workspaces.members(id).then((m) => (members = m)).catch(() => {});
+      loadUsedIn();
     } catch (e) {
       if (isNoAccess(e)) noAccess = true;
       else error = e instanceof Error ? e.message : String(e);
     }
   }
   load();
+  function loadUsedIn() {
+    api.whereUsed(partId).then((u) => (usedIn = u)).catch(() => {});
+  }
   // svelte-ignore state_referenced_locally
   live.view(partId);
   const off = live.on({
@@ -75,6 +83,7 @@
       if (dialogs.history) loadHistory();
     },
     tree: () => api.tree().then((t) => (tree = t)),
+    parts: loadUsedIn,
   });
   onDestroy(off);
 
@@ -437,6 +446,32 @@
       <p class="muted small">None.</p>
     {/if}
 
+    {#if designed ? rev : part}
+      <PartPhotos
+        workspaceId={id}
+        name={part.name}
+        photos={(designed ? rev?.photos : part.photos) ?? []}
+        editable={designed ? revEditable : partEditable}
+        onsave={(list) => save('photos', designed)(list)}
+      />
+    {/if}
+
+    {#if designed && rev && tree}
+      <BomSection {live} workspaceId={id} {part} {rev} {tree} editable={revEditable} onchange={(p, summary) => detail && (detail = { ...detail, part: p, summary })} />
+    {/if}
+
+    {#if usedIn.length}
+      <h2>Used in</h2>
+      <ul class="list card used-in">
+        {#each usedIn as u (u.part.id)}
+          <li>
+            <a href={`/w/${id}/parts/${u.part.id}`} onclick={navigate}><span class="mono small">{u.part.ipn}</span> {u.part.name}</a>
+            <span class="small muted">Rev {u.revisions.join(', ')}</span>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+
     <h2>Notes</h2>
     {#if partEditable}
       <LiveField {live} {partId} field="notes" label="Notes" value={part.notes} editable multiline maxlength={10000} help="Plain text. Notes stay editable after a revision is locked." onsave={save('notes')} />
@@ -492,6 +527,15 @@
   <Dialog bind:open={dialogs.void} title="Void this part?">
     <form class="stack" onsubmit={doVoid}>
       <p>Voiding is final. The part stays on record but can’t be changed or used, and its number is never reused. Use <em>Mark obsolete</em> instead if it might come back.</p>
+      {#if usedIn.length}
+        <div class="notice stack-tight">
+          <strong>{usedIn.length} part{usedIn.length === 1 ? ' uses' : 's use'} it in a BOM</strong>
+          <ul class="small">
+            {#each usedIn as u (u.part.id)}<li><span class="mono">{u.part.ipn}</span> {u.part.name} (Rev {u.revisions.join(', ')})</li>{/each}
+          </ul>
+          <span class="small">Their BOMs will flag it as void.</span>
+        </div>
+      {/if}
       <label>Type <strong class="mono">{detail.summary.ipn}</strong> to confirm <input bind:value={voidIpn} autocomplete="off" /></label>
       <label>Reason <input bind:value={voidReason} maxlength="500" required /></label>
       {#if voidError}<p class="error" role="alert">{voidError}</p>{/if}

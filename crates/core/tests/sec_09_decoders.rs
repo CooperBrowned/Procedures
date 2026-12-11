@@ -87,3 +87,14 @@ proptest! {
         run_all(drafts);
     }
 }
+
+// BOM-08: a KiCad BOM file is untrusted text; any input parses or is refused, never panics.
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(512))]
+    #[test]
+    fn sec_09_kicad_bom_never_panics(body in "(\"|,|;|\n|\r|R[0-9]{1,3}|-|[A-Za-z0-9 _:.]{0,12}|DNP|\u{feff}){0,80}") {
+        let text = format!("Refs,Value,Footprint,Qty,DNP,MPN\n{body}");
+        let _ = procedures_core::inv::kicad::parse(&text);
+        let _ = procedures_core::inv::kicad::parse(&body);
+    }
+}

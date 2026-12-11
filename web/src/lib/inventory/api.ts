@@ -24,11 +24,18 @@ export interface Settings {
   years: { year: number; archived: boolean }[];
 }
 
+export interface ParamTemplate {
+  name: string;
+  unit?: string | null;
+}
+
 export interface Category {
   id: string;
   parent_id: string | null;
   code: string;
   name: string;
+  /** PART-06: parameters parts created here (or below) are prompted for. */
+  params?: ParamTemplate[];
 }
 
 export interface YearTree {
@@ -190,6 +197,82 @@ export interface NewPart {
   description?: string;
   manufacturer?: string;
   mpn?: string;
+  parameters?: Parameter[];
+}
+
+export interface BomLine {
+  id: string;
+  child_part_id: string;
+  child_revision_id: string | null;
+  qty: string;
+  ref_des: string;
+  notes: string;
+  substitutes: string[];
+}
+
+export type LineFlag = { flag: 'superseded'; detail: string } | { flag: 'obsolete' } | { flag: 'void' } | { flag: 'unlocked' };
+
+export interface PartRef {
+  id: string;
+  ipn?: string;
+  name?: string;
+}
+
+export interface BomViewLine {
+  line: BomLine;
+  child: {
+    id: string;
+    name: string;
+    kind: Kind;
+    is_mix: boolean;
+    form: Form;
+    unit: string;
+    ipn: string;
+    letter: string;
+    latest: { id: string; letter: string } | null;
+    obsolete: boolean;
+    void: boolean;
+  } | null;
+  flags: LineFlag[];
+  unit_cost: string | null;
+  unit_mass: string | null;
+  ext_cost: string | null;
+  ext_mass: string | null;
+  substitutes: PartRef[];
+}
+
+export interface BomView {
+  revision_id: string;
+  letter: string;
+  locked: boolean;
+  lines: BomViewLine[];
+  total: { cost: string; mass: string; missing_cost: PartRef[]; missing_mass: PartRef[] };
+}
+
+/** What the BOM editor sends: a quantity in any unit the child accepts (BOM-01). */
+export interface LineIn {
+  id?: string;
+  child_part_id: string;
+  child_revision_id?: string | null;
+  qty: string;
+  unit?: string;
+  ref_des?: string;
+  notes?: string;
+  substitutes?: string[];
+}
+
+export interface KicadLine {
+  refs: string[];
+  qty: number;
+  value: string;
+  footprint: string;
+  manufacturer: string;
+  mpn: string;
+}
+
+export interface KicadPreview {
+  lines: { line: KicadLine; match: PartSummary | null; new_name: string }[];
+  to_create: number;
 }
 
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -213,13 +296,14 @@ export function inventory(ws: string) {
     tree: (year?: number) => call<TreeResponse>(`${base}/tree${year ? `?year=${year}` : ''}`),
     saveTree: (t: { level_widths: number[]; categories: Category[] }) => call<{ tree: YearTree }>(`${base}/tree`, { method: 'PUT', body: JSON.stringify(t) }),
     newYear: (year: number) => call<{ year: number }>(`${base}/year`, post({ year })),
-    parts: (q: { q?: string; category?: string[]; kind?: Kind; obsolete?: boolean; void?: boolean } = {}) => {
+    parts: (q: { q?: string; category?: string[]; kind?: Kind; obsolete?: boolean; void?: boolean; params?: [string, string][] } = {}) => {
       const p = new URLSearchParams();
       if (q.q) p.set('q', q.q);
       if (q.category?.length) p.set('category', q.category.join(','));
       if (q.kind) p.set('kind', q.kind);
       if (q.obsolete) p.set('obsolete', '1');
       if (q.void) p.set('void', '1');
+      for (const [name, value] of q.params ?? []) p.append('param', `${name}=${value}`);
       const s = p.toString();
       return call<PartSummary[]>(`${base}/parts${s ? `?${s}` : ''}`);
     },
@@ -236,6 +320,15 @@ export function inventory(ws: string) {
     void: (id: string, ipn: string, reason: string) => call<{ part: Part }>(`${part(id)}/void`, post({ ipn, reason })),
     refile: (id: string, category_id: string) => call<{ part: Part; summary: PartSummary }>(`${part(id)}/refile`, post({ category_id })),
     copy: (id: string) => call<{ part: Part; summary: PartSummary }>(`${part(id)}/copy`, post()),
+    bom: (id: string, rev: string) => call<BomView>(`${part(id)}/revisions/${enc(rev)}/bom`),
+    setBom: (id: string, rev: string, lines: LineIn[]) =>
+      call<{ part: Part; summary: PartSummary }>(`${part(id)}/revisions/${enc(rev)}/bom`, { method: 'PUT', body: JSON.stringify({ lines }) }),
+    bump: (id: string, rev: string, line_id?: string) => call<{ part: Part; summary: PartSummary }>(`${part(id)}/revisions/${enc(rev)}/bom/bump`, post(line_id ? { line_id } : {})),
+    bomCsvUrl: (id: string, rev: string, mode: 'indented' | 'flat') => `${part(id)}/revisions/${enc(rev)}/bom.csv?mode=${mode}`,
+    kicadPreview: (id: string, rev: string, csv: string) => call<KicadPreview>(`${part(id)}/revisions/${enc(rev)}/bom/kicad`, post({ csv })),
+    kicadApply: (id: string, rev: string, csv: string, category_id: string | null) =>
+      call<{ part: Part; summary: PartSummary; created: number }>(`${part(id)}/revisions/${enc(rev)}/bom/kicad`, post({ csv, apply: true, ...(category_id ? { category_id } : {}) })),
+    whereUsed: (id: string) => call<{ part: PartSummary; revisions: string[] }[]>(`${part(id)}/where-used`),
     verify: () => call<{ ok: boolean; entries?: number; broken_at?: number }>(`${base}/ledger/verify`),
   };
 }
@@ -286,3 +379,52 @@ export function leavesUnder(tree: YearTree, id: string): string[] {
 }
 
 export const money = (usd: string | null) => (usd === null ? '' : `$${Number(usd).toFixed(2)}`);
+
+/** PART-06: the templates for a category, its ancestors' first; the first of each name wins. */
+export function paramTemplates(tree: YearTree, id: string): ParamTemplate[] {
+  const out: ParamTemplate[] = [];
+  for (const c of pathOf(tree, id)) {
+    for (const t of c.params ?? []) {
+      if (!out.some((o) => o.name.trim().toLowerCase() === t.name.trim().toLowerCase())) out.push(t);
+    }
+  }
+  return out;
+}
+
+/** Small unit prices keep three significant figures ($0.092), others show cents. */
+export function unitMoney(usd: string | null): string {
+  if (usd === null) return '';
+  const n = Number(usd);
+  return `$${n >= 1 || n === 0 ? n.toFixed(2) : String(Number(n.toPrecision(3)))}`;
+}
+
+/** UNIT-05: grams shown as g or kg. */
+export function grams(g: string | null): string {
+  if (g === null) return '';
+  const n = Number(g);
+  return n >= 1000 ? `${Number((n / 1000).toPrecision(4))} kg` : `${Number(n.toPrecision(4))} g`;
+}
+
+/** "300 mm" gives { qty: '300', unit: 'mm' }; a bare number keeps the canonical unit. */
+export function splitQty(text: string): { qty: string; unit: string } {
+  const m = /^\s*([-+]?(?:\d+\.?\d*|\.\d+))\s*(.*?)\s*$/.exec(text);
+  return m ? { qty: m[1]!, unit: m[2]! } : { qty: text.trim(), unit: '' };
+}
+
+/** Exact decimal-point shift: shiftDecimal('0.3', 3) is '300' (BOM-04 recipes shown per kg). */
+export function shiftDecimal(v: string, n: number): string {
+  const m = /^([+-]?)(\d*)(?:\.(\d*))?$/.exec(v.trim());
+  if (!m || (!m[2] && !m[3])) return v;
+  const sign = m[1]!;
+  const int = m[2]!;
+  let digits = int + (m[3] ?? '');
+  let point = int.length + n;
+  if (point < 0) {
+    digits = '0'.repeat(-point) + digits;
+    point = 0;
+  }
+  if (point > digits.length) digits += '0'.repeat(point - digits.length);
+  const ip = digits.slice(0, point).replace(/^0+(?=\d)/, '') || '0';
+  const fp = digits.slice(point).replace(/0+$/, '');
+  return sign + ip + (fp ? `.${fp}` : '');
+}

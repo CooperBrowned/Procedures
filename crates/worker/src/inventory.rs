@@ -67,6 +67,11 @@ pub async fn forward(mut req: Request, env: &Env, workspace_id: &str, rest: &[&s
         return Err(ApiError::no_access());
     }
     let out = Headers::new();
-    out.set("Content-Type", "application/json")?;
+    // JSON, or a CSV download (BOM-07): keep what the Durable Object said.
+    let content_type = resp.headers().get("Content-Type")?.unwrap_or_else(|| "application/json".into());
+    out.set("Content-Type", &content_type)?;
+    if let Some(d) = resp.headers().get("Content-Disposition")? {
+        out.set("Content-Disposition", &d)?;
+    }
     Ok(Response::ok(text)?.with_status(status).with_headers(out))
 }

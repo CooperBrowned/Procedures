@@ -14,8 +14,12 @@ function b64url(text: string): string {
   return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-async function put(procedureId: string, variant: 'compressed' | 'thumb' | 'full', blob: Blob, sha: string, p: ProcessedImage) {
-  const q = new URLSearchParams({ procedure_id: procedureId, variant, sha256: sha, width: String(p.width), height: String(p.height) });
+/** Where an image belongs: a procedure (IMG-07), or a workspace's parts (PART-04). */
+type Target = { procedure_id: string } | { workspace_id: string };
+
+async function put(target: string | Target, variant: 'compressed' | 'thumb' | 'full', blob: Blob, sha: string, p: ProcessedImage) {
+  const t: Target = typeof target === 'string' ? { procedure_id: target } : target;
+  const q = new URLSearchParams({ ...t, variant, sha256: sha, width: String(p.width), height: String(p.height) });
   const headers: Record<string, string> = { 'Content-Type': blob.type || 'image/jpeg' };
   if (variant === 'compressed') headers['X-Image-Metadata'] = b64url(JSON.stringify(p.metadata));
   const res = await fetch(`/api/images?${q}`, { method: 'POST', body: blob, headers, credentials: 'same-origin' });
@@ -58,6 +62,16 @@ export async function uploadImage(procedureId: string, file: File, keepFull: boo
     await outbox.addBlob({ sha, procedureId, variant, blob, width: p.width, height: p.height, metadata: variant === 'compressed' ? p.metadata : undefined });
   }
   return { attachment: { sha256: p.compressedSha, thumb_sha256: p.thumbSha, full_sha256: p.fullSha }, processed: p };
+}
+
+/**
+ * PART-04: a part photo. Inventory is online-only, so nothing waits in the outbox; returns the
+ * compressed image's hash, which the part stores.
+ */
+export async function uploadPartPhoto(workspaceId: string, file: File): Promise<string> {
+  const p = await processImage(file, false);
+  await put({ workspace_id: workspaceId }, 'compressed', p.compressed, p.compressedSha, p);
+  return p.compressedSha;
 }
 
 export interface StorageMeter {

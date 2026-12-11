@@ -22,6 +22,8 @@
   let widths = $state('');
   let saveError = $state('');
   let busy = $state(false);
+  // PART-06: which category's parameter templates are open for editing.
+  let paramsOpen = $state<string | null>(null);
 
   // svelte-ignore state_referenced_locally
   const api = inventory(id);
@@ -68,11 +70,17 @@
     cats = cats.filter((x) => !ids.has(x.id));
   }
 
+  function normalise(c: Category): Category {
+    const params = (c.params ?? []).map((t) => ({ name: t.name.trim(), unit: t.unit?.trim() || null })).filter((t) => t.name);
+    const { params: _, ...rest } = c;
+    return { ...rest, code: c.code.trim().toUpperCase(), name: c.name.trim(), ...(params.length ? { params } : {}) };
+  }
+
   async function save() {
     busy = true;
     saveError = '';
     try {
-      await api.saveTree({ level_widths: levelWidths, categories: cats.map((c) => ({ ...c, code: c.code.trim().toUpperCase(), name: c.name.trim() })) });
+      await api.saveTree({ level_widths: levelWidths, categories: cats.map(normalise) });
       feedback.toast('Categories saved');
       await load();
     } catch (e) {
@@ -131,14 +139,29 @@
           <input class="grow" aria-label="Name" bind:value={c.name} maxlength="100" placeholder="Name" />
           </span>
           {#if depth(c) + 1 < levelWidths.length && !used}<button class="button small" onclick={() => add(c.id)}>Add sub-category</button>{/if}
+          <button class="button small" aria-expanded={paramsOpen === c.id} onclick={() => (paramsOpen = paramsOpen === c.id ? null : c.id)}>Parameters{c.params?.length ? ` (${c.params.length})` : ''}</button>
           {#if !used && !childrenOf(working, c.id).some((k) => tree?.used[k.id])}<button class="button icon" aria-label={`Remove ${c.name || 'category'}`} onclick={() => remove(c)}>×</button>{/if}
         {:else}
           <span class="cat-code mono">{c.code}</span>
           <span class="grow">{c.name}</span>
+          {#if c.params?.length}<span class="small muted">Asks for {c.params.map((p) => (p.unit ? `${p.name} (${p.unit})` : p.name)).join(', ')}</span>{/if}
         {/if}
         {#if info?.leaf && info.next_designed && !dirty}<span class="small muted mono" title="Next part numbers here">{info.next_designed} · {info.next_catalogue}</span>{/if}
         {#if used}<span class="tag">{used} part{used === 1 ? '' : 's'}</span>{/if}
       </div>
+      {#if editable && paramsOpen === c.id}
+        <div class="card stack-tight param-templates">
+          <p class="small muted">Parts created in {c.name || 'this category'} or below are asked for these. Changing them doesn’t touch existing parts.</p>
+          {#each c.params ?? [] as t, i (i)}
+            <div class="row">
+              <input class="grow" aria-label={`Parameter ${i + 1} name`} placeholder="Name, e.g. Voltage" bind:value={t.name} maxlength="100" />
+              <input class="short" aria-label={`Parameter ${i + 1} unit`} placeholder="Unit" bind:value={t.unit} maxlength="20" />
+              <button class="button icon" aria-label={`Remove parameter ${t.name || i + 1}`} onclick={() => (c.params = c.params!.filter((_, j) => j !== i))}>×</button>
+            </div>
+          {/each}
+          <div><button class="button small" disabled={(c.params?.length ?? 0) >= 50} onclick={() => (c.params = [...(c.params ?? []), { name: '', unit: '' }])}>Add parameter</button></div>
+        </div>
+      {/if}
       <ul class="cat-tree">{@render branch(c.id)}</ul>
     </li>
   {/each}

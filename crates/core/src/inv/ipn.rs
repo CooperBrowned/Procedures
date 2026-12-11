@@ -15,6 +15,8 @@ pub const MIN_NUMBER_WIDTH: u8 = 4;
 pub const MAX_NUMBER_WIDTH: u8 = 6;
 pub const DEFAULT_NUMBER_WIDTH: u8 = 5;
 pub const MAX_CATEGORY_NAME: usize = 100;
+/// PART-06: parameters a category prompts for.
+pub const MAX_PARAM_TEMPLATES: usize = 50;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -46,6 +48,18 @@ pub struct Category {
     pub parent_id: Option<String>,
     pub code: String,
     pub name: String,
+    /// PART-06: parameters that parts created here (or under here) are prompted for.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub params: Vec<ParamTemplate>,
+}
+
+/// PART-06: a parameter a category asks for, with its usual unit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ParamTemplate {
+    pub name: String,
+    #[serde(default)]
+    pub unit: Option<String>,
 }
 
 /// One year's category tree (IPN-05).
@@ -93,6 +107,8 @@ pub enum IpnError {
     DuplicateCode(String),
     #[error("category names must be 1–{MAX_CATEGORY_NAME} characters")]
     BadName,
+    #[error("category \"{0}\": parameter templates need unique names of 1–100 characters, units of at most 20, and at most {MAX_PARAM_TEMPLATES} of them")]
+    BadParamTemplate(String),
     #[error("parts can only go in a category with no subcategories")]
     NotALeaf,
     #[error("no such category")]
@@ -187,6 +203,20 @@ impl YearTree {
         Some(out)
     }
 
+    /// PART-06: the parameters a part in `id` is prompted for: its own templates and its
+    /// ancestors', top first, the first of each name winning.
+    pub fn param_templates(&self, id: &str) -> Vec<ParamTemplate> {
+        let mut out: Vec<ParamTemplate> = Vec::new();
+        for c in self.path(id).unwrap_or_default() {
+            for t in &c.params {
+                if !out.iter().any(|o| o.name.trim().eq_ignore_ascii_case(t.name.trim())) {
+                    out.push(t.clone());
+                }
+            }
+        }
+        out
+    }
+
     /// The concatenated codes for a category (IPN-11).
     pub fn prefix(&self, id: &str) -> Option<String> {
         Some(self.path(id)?.iter().map(|c| c.code.as_str()).collect())
@@ -215,6 +245,18 @@ impl YearTree {
             }
             if c.code.is_empty() || !c.code.chars().all(is_code_char) {
                 return Err(IpnError::BadCode(c.code.clone()));
+            }
+            let mut names = BTreeSet::new();
+            let bad_template = c.params.len() > MAX_PARAM_TEMPLATES
+                || c.params.iter().any(|t| {
+                    let n = t.name.trim();
+                    n.is_empty()
+                        || n.chars().count() > 100
+                        || t.unit.as_deref().is_some_and(|u| u.chars().count() > 20)
+                        || !names.insert(n.to_lowercase())
+                });
+            if bad_template {
+                return Err(IpnError::BadParamTemplate(c.name.clone()));
             }
             // Walk to the root to find the depth and catch loops or dangling parents.
             let mut depth = 0usize;
@@ -274,6 +316,7 @@ impl YearTree {
                 parent_id: c.parent_id.as_ref().map(|p| map.get(p).cloned().unwrap_or_default()),
                 code: c.code.clone(),
                 name: c.name.clone(),
+                params: c.params.clone(),
             })
             .collect();
         (YearTree { year, level_widths: self.level_widths.clone(), categories }, map)
@@ -395,7 +438,7 @@ mod tests {
     use super::*;
 
     fn cat(id: &str, parent: Option<&str>, code: &str) -> Category {
-        Category { id: id.into(), parent_id: parent.map(Into::into), code: code.into(), name: format!("{id} name") }
+        Category { id: id.into(), parent_id: parent.map(Into::into), code: code.into(), name: format!("{id} name"), params: vec![] }
     }
 
     /// 27: L (Liquids) → AV, SM; C (Competition) → AV, AB; G (General) as a single-level leaf.
@@ -558,7 +601,7 @@ mod tests {
                     }
                     id += 1;
                     let cid = format!("c{id}");
-                    cats.push(Category { id: cid.clone(), parent_id: parent.clone(), code, name: cid.clone() });
+                    cats.push(Category { id: cid.clone(), parent_id: parent.clone(), code, name: cid.clone(), params: vec![] });
                     if next(2) == 0 {
                         frontier.push((Some(cid), level + 1));
                     }

@@ -2,7 +2,7 @@
 //! freezes, obsolete/void, re-filing. Pure rules; the Workspace DO stores the records and
 //! appends ledger entries for every change (PART-23).
 
-use super::bom::{lock_blockers, BomLine, Catalog, LockBlocker, PartInfo, RevInfo};
+use super::bom::{check_structure, lock_blockers, BomLine, Catalog, LockBlocker, PartInfo, RevInfo};
 use super::ipn::{format_ipn, IpnError, Kind, Scheme, YearTree};
 use super::qty::Qty;
 use super::stock::Tracking;
@@ -266,6 +266,9 @@ pub struct NewPart {
     pub mpn: String,
     #[serde(default)]
     pub copied_from: Option<String>,
+    /// PART-06: values for the category's parameter templates; blank ones are dropped.
+    #[serde(default)]
+    pub parameters: Vec<Parameter>,
 }
 
 /// IPN-01/02/10, PART-02..05, PART-13: make a part with the next number. A designed part
@@ -287,6 +290,8 @@ pub fn create(
     if new.is_mix && new.tracking != Tracking::None {
         return Err(PartError::MixTracking);
     }
+    let parameters: Vec<Parameter> = new.parameters.into_iter().filter(|p| !p.value.trim().is_empty()).collect();
+    check_parameters(&parameters)?;
     let (filings, revisions) = match new.kind {
         Kind::Catalogue => {
             let ipn = format_ipn(scheme, Kind::Catalogue, tree, &new.category_id, number, None)?;
@@ -307,7 +312,7 @@ pub fn create(
                 form: new.form,
                 factors: new.factors.clone(),
                 design_mass: None,
-                parameters: vec![],
+                parameters: parameters.clone(),
                 bom: vec![],
                 photos: vec![],
             };
@@ -339,7 +344,7 @@ pub fn create(
         description: if new.kind == Kind::Catalogue { new.description } else { String::new() },
         form: new.form,
         factors: new.factors,
-        parameters: vec![],
+        parameters: if new.kind == Kind::Catalogue { parameters } else { vec![] },
         photos: vec![],
     };
     Ok((part, number + 1))
@@ -412,7 +417,7 @@ impl Part {
             tracking: self.tracking,
             is_mix: self.is_mix,
             design_mass: self.latest_locked().and_then(|r| r.design_mass),
-            est_price: self.est_price,
+            est_price: self.unit_price().map(|(p, _)| p),
             obsolete: self.obsolete,
             void: self.void.is_some(),
         }
@@ -423,7 +428,7 @@ impl Part {
             letter: rev.letter.clone(),
             locked: rev.locked,
             inactive: rev.inactive,
-            superseded_by: rev.superseded_by.clone(),
+            superseded_by: rev.superseded_by.as_deref().and_then(|id| self.revision(id)).map(|r| r.letter.clone()),
             bom: rev.bom.clone(),
         }
     }
@@ -493,6 +498,65 @@ impl Part {
     }
 
     /// PART-14: abandon or restore a draft.
+    /// BOM-01/03: replace a draft revision's BOM. Lines are checked against `cat` (which must
+    /// hold every child and their BOMs, transitively). Returns the previous BOM.
+    pub fn set_bom(&mut self, cat: &dyn Catalog, rev_id: &str, lines: Vec<BomLine>) -> Result<Vec<BomLine>, PartError> {
+        self.not_void()?;
+        if self.kind != Kind::Designed {
+            return Err(PartError::NoRevisions);
+        }
+        let rev = self.revision(rev_id).ok_or(PartError::UnknownRevision)?;
+        if rev.locked {
+            return Err(PartError::Locked(rev.letter.clone()));
+        }
+        let mut ids = std::collections::BTreeSet::new();
+        for l in &lines {
+            if l.id.is_empty() || l.id.len() > 100 || !ids.insert(l.id.as_str()) {
+                return Err(PartError::BadValue("each BOM line needs its own id".into()));
+            }
+            check_len("reference designators", &l.ref_des, 5_000)?;
+            check_len("a line's notes", &l.notes, 1_000)?;
+            if l.substitutes.len() > 20 || l.substitutes.iter().any(|s| s == &self.id || s == &l.child_part_id) {
+                return Err(PartError::BadValue("substitutes: at most 20, and not the part itself or the line's own part".into()));
+            }
+            if let Some(s) = l.substitutes.iter().find(|s| cat.part(s).is_none()) {
+                return Err(PartError::BadValue(format!("unknown substitute {s}")));
+            }
+        }
+        check_structure(cat, &self.id, &lines).map_err(|e| PartError::BadValue(e.to_string()))?;
+        let rev = self.revision_mut(rev_id)?;
+        Ok(std::mem::replace(&mut rev.bom, lines))
+    }
+
+    /// BOM-02: re-pin one line (or every line) of a draft to the latest locked revision of its
+    /// part. `latest` gives that revision for a designed part. Returns the previous BOM.
+    pub fn bump_bom(
+        &mut self,
+        cat: &dyn Catalog,
+        rev_id: &str,
+        line_id: Option<&str>,
+        latest: &dyn Fn(&str) -> Option<String>,
+    ) -> Result<Vec<BomLine>, PartError> {
+        let rev = self.revision(rev_id).ok_or(PartError::UnknownRevision)?;
+        if line_id.is_some_and(|id| !rev.bom.iter().any(|l| l.id == id)) {
+            return Err(PartError::BadValue("no such BOM line".into()));
+        }
+        let lines: Vec<BomLine> = rev
+            .bom
+            .iter()
+            .map(|l| {
+                let mut l = l.clone();
+                if l.child_revision_id.is_some() && line_id.is_none_or(|id| id == l.id) {
+                    if let Some(r) = latest(&l.child_part_id) {
+                        l.child_revision_id = Some(r);
+                    }
+                }
+                l
+            })
+            .collect();
+        self.set_bom(cat, rev_id, lines)
+    }
+
     pub fn set_draft_inactive(&mut self, rev_id: &str, inactive: bool) -> Result<(), PartError> {
         self.not_void()?;
         let other_draft = self.revisions.iter().any(|r| r.id != rev_id && !r.locked && !r.inactive);
@@ -624,9 +688,7 @@ impl Part {
                 }
                 "photos" => {
                     let photos: Vec<String> = serde_json::from_value(value).map_err(|e| PartError::BadValue(e.to_string()))?;
-                    if photos.len() > MAX_PHOTOS {
-                        return Err(bad("too many photos"));
-                    }
+                    check_photos(&photos)?;
                     ser(to_value(std::mem::replace(&mut rev.photos, photos)))?
                 }
                 _ => return Err(PartError::UnknownField(field.to_string())),
@@ -686,9 +748,7 @@ impl Part {
             }
             "photos" => {
                 let photos: Vec<String> = serde_json::from_value(value).map_err(|e| PartError::BadValue(e.to_string()))?;
-                if photos.len() > MAX_PHOTOS {
-                    return Err(bad("too many photos"));
-                }
+                check_photos(&photos)?;
                 ser(to_value(std::mem::replace(&mut self.photos, photos)))?
             }
             _ => return Err(PartError::UnknownField(field.to_string())),
@@ -798,6 +858,38 @@ pub fn check_parameters(params: &[Parameter]) -> Result<(), PartError> {
     Ok(())
 }
 
+/// PART-06: does a part with `params` pass the filter `name` = `want`? `want` is a range of
+/// numbers (`10..100`, `..5`, `2.5..`), a number (equal as numbers: `10` matches `10.0`) or
+/// text (contained, ignoring case). Names ignore case and surrounding spaces.
+pub fn param_matches(params: &[Parameter], name: &str, want: &str) -> bool {
+    let Some(p) = params.iter().find(|p| p.name.trim().eq_ignore_ascii_case(name.trim())) else { return false };
+    let (want, value) = (want.trim(), p.value.trim());
+    if let Some((lo, hi)) = want.split_once("..") {
+        let Some(v) = Qty::parse(value) else { return false };
+        let bound = |b: &str| if b.trim().is_empty() { Some(None) } else { Qty::parse(b.trim()).map(Some) };
+        return match (bound(lo), bound(hi)) {
+            (Some(lo), Some(hi)) => lo.is_none_or(|l| v >= l) && hi.is_none_or(|h| v <= h),
+            _ => false,
+        };
+    }
+    match (Qty::parse(want), Qty::parse(value)) {
+        (Some(w), Some(v)) => w == v,
+        _ => value.to_lowercase().contains(&want.to_lowercase()),
+    }
+}
+
+/// PART-04: photos are content-addressed images (IMG-06), each listed once.
+pub fn check_photos(photos: &[String]) -> Result<(), PartError> {
+    if photos.len() > MAX_PHOTOS {
+        return Err(PartError::BadValue(format!("a part can have at most {MAX_PHOTOS} photos")));
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    if photos.iter().any(|p| !crate::hash::is_tagged_sha256(p) || !seen.insert(p.as_str())) {
+        return Err(PartError::BadValue("photos must be uploaded images, each listed once".into()));
+    }
+    Ok(())
+}
+
 pub fn check_notes(notes: &str) -> Result<(), PartError> {
     check_len("the notes", notes, MAX_NOTES_CHARS)
 }
@@ -815,9 +907,9 @@ mod tests {
     fn tree(year: u8) -> YearTree {
         let mut t = YearTree::empty(year, vec![1, 2]);
         t.categories = vec![
-            Category { id: "L".into(), parent_id: None, code: "L".into(), name: "Launch vehicle".into() },
-            Category { id: "AV".into(), parent_id: Some("L".into()), code: "AV".into(), name: "Avionics".into() },
-            Category { id: "ST".into(), parent_id: Some("L".into()), code: "ST".into(), name: "Structures".into() },
+            Category { id: "L".into(), parent_id: None, code: "L".into(), name: "Launch vehicle".into(), params: vec![] },
+            Category { id: "AV".into(), parent_id: Some("L".into()), code: "AV".into(), name: "Avionics".into(), params: vec![] },
+            Category { id: "ST".into(), parent_id: Some("L".into()), code: "ST".into(), name: "Structures".into(), params: vec![] },
         ];
         t
     }
@@ -836,6 +928,7 @@ mod tests {
             manufacturer: String::new(),
             mpn: String::new(),
             copied_from: None,
+            parameters: vec![],
         }
     }
 
@@ -848,6 +941,80 @@ mod tests {
             }
         }
         c
+    }
+
+    #[test]
+    fn part_06_templates_inherit_and_prompted_values_are_kept() {
+        use crate::inv::ipn::{IpnError, ParamTemplate};
+        let mut t = tree(27);
+        let tpl = |n: &str, u: Option<&str>| ParamTemplate { name: n.into(), unit: u.map(Into::into) };
+        t.categories[0].params = vec![tpl("Mass", Some("g")), tpl("Supplier lot", None)];
+        t.categories[1].params = vec![tpl("Voltage", Some("V")), tpl("mass", Some("kg"))];
+        t.validate().unwrap();
+        // Ancestors first; the first of each name (case-insensitive) wins.
+        let names: Vec<(String, Option<String>)> = t.param_templates("AV").into_iter().map(|p| (p.name, p.unit)).collect();
+        assert_eq!(names, vec![("Mass".into(), Some("g".into())), ("Supplier lot".into(), None), ("Voltage".into(), Some("V".into()))]);
+        assert_eq!(t.param_templates("ST").len(), 2);
+
+        let mut bad = t.clone();
+        bad.categories[1].params.push(tpl("VOLTAGE", None));
+        assert!(matches!(bad.validate(), Err(IpnError::BadParamTemplate(_))));
+        bad.categories[1].params = vec![tpl(" ", None)];
+        assert!(bad.validate().is_err());
+        bad.categories[1].params = vec![tpl("Length", Some("this unit is far too long"))];
+        assert!(bad.validate().is_err());
+        bad.categories[1].params = (0..51).map(|i| tpl(&format!("p{i}"), None)).collect();
+        assert!(bad.validate().is_err());
+
+        // Created with the prompted values; blank ones are dropped.
+        let mut n = new(Kind::Designed);
+        n.parameters = vec![
+            Parameter { name: "Voltage".into(), value: "3.3".into(), unit: Some("V".into()) },
+            Parameter { name: "Mass".into(), value: "  ".into(), unit: Some("g".into()) },
+        ];
+        let (p, _) = create(&scheme(), &t, 1, n, "p".into(), "r".into()).unwrap();
+        assert_eq!(p.revisions[0].parameters.len(), 1);
+        assert!(p.parameters.is_empty());
+        let mut n = new(Kind::Catalogue);
+        n.parameters = vec![Parameter { name: "Voltage".into(), value: "5".into(), unit: None }];
+        let (p, _) = create(&scheme(), &t, 2, n, "q".into(), "r".into()).unwrap();
+        assert_eq!(p.parameters[0].value, "5");
+        // A templated tree round-trips, and a tree without templates serializes as before.
+        let json = serde_json::to_string(&t).unwrap();
+        assert_eq!(serde_json::from_str::<YearTree>(&json).unwrap(), t);
+        assert!(!serde_json::to_string(&tree(27)).unwrap().contains("params"));
+    }
+
+    #[test]
+    fn part_06_parameter_filters() {
+        let ps = vec![
+            Parameter { name: "Resistance".into(), value: "4.7".into(), unit: Some("kΩ".into()) },
+            Parameter { name: "Package".into(), value: "0603".into(), unit: None },
+            Parameter { name: "Notes".into(), value: "Thick film".into(), unit: None },
+        ];
+        assert!(param_matches(&ps, " resistance ", "4.70"));
+        assert!(!param_matches(&ps, "Resistance", "4.8"));
+        assert!(param_matches(&ps, "Resistance", "1..10"));
+        assert!(param_matches(&ps, "Resistance", "..4.7"));
+        assert!(param_matches(&ps, "Resistance", "4.7.."));
+        assert!(!param_matches(&ps, "Resistance", "5.."));
+        assert!(!param_matches(&ps, "Resistance", "x..y"));
+        assert!(param_matches(&ps, "Package", "603")); // numbers compare as numbers
+        assert!(param_matches(&ps, "Notes", "FILM"));
+        assert!(!param_matches(&ps, "Notes", "1..2"));
+        assert!(!param_matches(&ps, "Voltage", "5"));
+    }
+
+    #[test]
+    fn part_04_photos_are_unique_uploaded_images() {
+        let sha = |c: char| format!("sha256:{}", c.to_string().repeat(64));
+        assert!(check_photos(&[sha('a'), sha('b')]).is_ok());
+        assert!(check_photos(&[sha('a'), sha('a')]).is_err());
+        assert!(check_photos(&["https://example.com/x.jpg".into()]).is_err());
+        assert!(check_photos(&(0..21).map(|i| format!("sha256:{:064x}", i)).collect::<Vec<_>>()).is_err());
+        let (mut p, _) = create(&scheme(), &tree(27), 1, new(Kind::Catalogue), "p".into(), "r".into()).unwrap();
+        assert!(p.apply_field("photos", None, serde_json::json!([sha('c')]), false).is_ok());
+        assert!(p.apply_field("photos", None, serde_json::json!(["nope"]), false).is_err());
     }
 
     #[test]

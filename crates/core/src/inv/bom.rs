@@ -87,6 +87,11 @@ fn bom_of<'a>(cat: &'a dyn Catalog, key: &Key) -> &'a [BomLine] {
     }
 }
 
+/// The BOM lines of a key (a revision's; empty for catalogue parts).
+pub fn bom_lines<'a>(cat: &'a dyn Catalog, key: &Key) -> &'a [BomLine] {
+    bom_of(cat, key)
+}
+
 fn child_key(l: &BomLine) -> Key {
     (l.child_part_id.clone(), l.child_revision_id.clone())
 }

@@ -17,10 +17,15 @@
 
 use crate::db::{audit, d1, first, s, User, USER_COLUMNS};
 use crate::util::new_id;
-use procedures_core::inv::bom::{Catalog, MemCatalog};
+use procedures_core::inv::bom::{line_flags, rollup, BomLine, Catalog, Key, MemCatalog, MAX_LINES};
+use procedures_core::inv::export::{self, Label};
 use procedures_core::inv::ipn::{parse_bare_number, IpnError, Kind, Scheme, YearTree};
+use procedures_core::inv::kicad::{self, KicadLine};
 use procedures_core::inv::ledger::{verify_chain, LedgerBody, LedgerEntry, GENESIS};
-use procedures_core::inv::part::{create, NewPart, Part, PartError};
+use procedures_core::inv::part::{create, param_matches, NewPart, Part, PartError, Source};
+use procedures_core::inv::qty::Qty;
+use procedures_core::inv::stock::Tracking;
+use procedures_core::inv::units::{to_canonical, Factors, Form};
 use procedures_core::workspace::WsRole;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -95,6 +100,14 @@ pub struct PartSummary {
     pub price: Option<procedures_core::inv::qty::Qty>,
     pub price_source: Option<procedures_core::inv::part::PriceSource>,
     pub updated_ms: u64,
+}
+
+/// The IPN and letter a BOM line points at: the pinned revision's, or the part's current one.
+fn ipn_and_letter(p: &Part, rev: Option<&str>) -> (String, String) {
+    match rev.and_then(|r| p.revision(r)) {
+        Some(r) => (r.ipn.clone(), r.letter.clone()),
+        None => (p.current_ipn().to_string(), String::new()),
+    }
 }
 
 fn summary(p: &Part, updated_ms: u64) -> PartSummary {
@@ -220,6 +233,17 @@ impl WorkspaceRoom {
             None,
         )?;
         sql.exec("CREATE INDEX IF NOT EXISTS ledger_part ON ledger(part_id, seq)", None)?;
+        // Derived indexes, rebuilt from a part's JSON every time it's saved (not records).
+        sql.exec(
+            "CREATE TABLE IF NOT EXISTS bom_edges (parent_id TEXT NOT NULL, parent_rev_id TEXT NOT NULL, child_id TEXT NOT NULL,
+               PRIMARY KEY (parent_id, parent_rev_id, child_id))",
+            None,
+        )?;
+        sql.exec("CREATE INDEX IF NOT EXISTS bom_edges_child ON bom_edges(child_id)", None)?;
+        sql.exec(
+            "CREATE TABLE IF NOT EXISTS mpns (mpn TEXT NOT NULL COLLATE NOCASE, part_id TEXT NOT NULL, PRIMARY KEY (mpn, part_id))",
+            None,
+        )?;
         Ok(())
     }
 
@@ -335,6 +359,24 @@ impl WorkspaceRoom {
                 vec![(year as i64).into(), cat.into(), p.id.as_str().into()],
             )?;
         }
+        // The derived indexes: replaced wholesale, they only mirror the part's JSON.
+        sql.exec("DELETE FROM bom_edges WHERE parent_id = ?", vec![p.id.as_str().into()])?;
+        for r in &p.revisions {
+            for l in &r.bom {
+                for child in std::iter::once(&l.child_part_id).chain(l.substitutes.iter()) {
+                    sql.exec(
+                        "INSERT OR IGNORE INTO bom_edges (parent_id, parent_rev_id, child_id) VALUES (?, ?, ?)",
+                        vec![p.id.as_str().into(), r.id.as_str().into(), child.as_str().into()],
+                    )?;
+                }
+            }
+        }
+        sql.exec("DELETE FROM mpns WHERE part_id = ?", vec![p.id.as_str().into()])?;
+        if p.kind == Kind::Catalogue {
+            for mpn in std::iter::once(&p.mpn).chain(p.alternates.iter().map(|a| &a.mpn)).filter(|m| !m.trim().is_empty()) {
+                sql.exec("INSERT OR IGNORE INTO mpns (mpn, part_id) VALUES (?, ?)", vec![mpn.trim().into(), p.id.as_str().into()])?;
+            }
+        }
         Ok(sum)
     }
 
@@ -364,28 +406,109 @@ impl WorkspaceRoom {
         Ok(entry)
     }
 
-    /// PART-18: the part plus everything its revisions' BOMs reach, for lock checks.
-    fn catalog_from(&self, root: &Part) -> Result<MemCatalog> {
+    /// PART-18, BOM-03/05: `roots` (as given, possibly changed in memory) and `extra` part ids,
+    /// plus everything their BOMs and substitutes reach (PLAT-03: only what's needed).
+    fn catalog_for(&self, roots: Vec<Part>, extra: &[String]) -> Result<(MemCatalog, BTreeMap<String, Part>)> {
         let mut cat = MemCatalog::default();
-        let mut queue: Vec<Part> = vec![root.clone()];
-        let mut seen: BTreeSet<String> = BTreeSet::new();
+        let mut parts: BTreeMap<String, Part> = BTreeMap::new();
+        let mut queue: Vec<Part> = Vec::new();
+        for id in extra {
+            if !roots.iter().any(|r| &r.id == id) {
+                if let Some((p, _)) = self.load_part(id)? {
+                    queue.push(p);
+                }
+            }
+        }
+        // Roots go last so they're taken first and win over their stored copies.
+        queue.extend(roots);
         while let Some(p) = queue.pop() {
-            if !seen.insert(p.id.clone()) || seen.len() > 2_000 {
+            if parts.contains_key(&p.id) || parts.len() > 2_000 {
                 continue;
             }
             for r in &p.revisions {
                 for l in &r.bom {
-                    if !seen.contains(&l.child_part_id) {
-                        if let Some((child, _)) = self.load_part(&l.child_part_id)? {
-                            queue.push(child);
+                    for id in std::iter::once(&l.child_part_id).chain(l.substitutes.iter()) {
+                        if !parts.contains_key(id) && !queue.iter().any(|q| &q.id == id) {
+                            if let Some((child, _)) = self.load_part(id)? {
+                                queue.push(child);
+                            }
                         }
                     }
                 }
                 cat.revisions.insert((p.id.clone(), r.id.clone()), p.rev_info(r));
             }
             cat.parts.insert(p.id.clone(), p.info());
+            parts.insert(p.id.clone(), p);
         }
-        Ok(cat)
+        Ok((cat, parts))
+    }
+
+    fn catalog_from(&self, root: &Part) -> Result<MemCatalog> {
+        Ok(self.catalog_for(vec![root.clone()], &[])?.0)
+    }
+
+    /// BOM-01/02/05: a revision's BOM with each child's details, flags and roll-up.
+    fn bom_view(&self, part: &Part, rev_id: &str) -> Result<Value> {
+        let rev = part.revision(rev_id).expect("checked by caller");
+        let (cat, parts) = self.catalog_for(vec![part.clone()], &[])?;
+        let names = |ids: &BTreeSet<String>| -> Vec<Value> {
+            ids.iter()
+                .map(|id| parts.get(id).map_or(json!({ "id": id }), |p| json!({ "id": p.id, "ipn": p.current_ipn(), "name": p.name })))
+                .collect()
+        };
+        let lines: Vec<Value> = rev
+            .bom
+            .iter()
+            .map(|l| {
+                let child = parts.get(&l.child_part_id);
+                let r = rollup(&cat, &(l.child_part_id.clone(), l.child_revision_id.clone()));
+                let cost = r.missing_cost.is_empty().then_some(r.cost);
+                let mass = r.missing_mass.is_empty().then_some(r.mass);
+                let (ipn, letter) = child.map(|c| ipn_and_letter(c, l.child_revision_id.as_deref())).unwrap_or_default();
+                json!({
+                    "line": l,
+                    "child": child.map(|c| json!({
+                        "id": c.id, "name": c.name, "kind": c.kind, "is_mix": c.is_mix, "form": c.effective_form().0,
+                        "unit": c.effective_form().0.canonical_unit(), "ipn": ipn, "letter": letter,
+                        "latest": c.latest_locked().map(|r| json!({ "id": r.id, "letter": r.letter })),
+                        "obsolete": c.obsolete, "void": c.void.is_some(),
+                    })),
+                    "flags": line_flags(&cat, l),
+                    "unit_cost": cost, "unit_mass": mass,
+                    "ext_cost": cost.and_then(|c| c.checked_mul(l.qty)), "ext_mass": mass.and_then(|m| m.checked_mul(l.qty)),
+                    "substitutes": l.substitutes.iter().filter_map(|s| parts.get(s)).map(|p| json!({ "id": p.id, "ipn": p.current_ipn(), "name": p.name })).collect::<Vec<_>>(),
+                })
+            })
+            .collect();
+        let total = rollup(&cat, &(part.id.clone(), Some(rev_id.to_string())));
+        Ok(json!({
+            "revision_id": rev_id, "letter": rev.letter, "locked": rev.locked, "lines": lines,
+            "total": { "cost": total.cost, "mass": total.mass, "missing_cost": names(&total.missing_cost), "missing_mass": names(&total.missing_mass) },
+        }))
+    }
+
+    /// BOM-08: the catalogue part a KiCad line means: by MPN (or an alternate's), else by name.
+    fn kicad_match(&self, l: &KicadLine) -> Result<Option<String>> {
+        #[derive(Deserialize)]
+        struct Row {
+            id: String,
+        }
+        let rows: Vec<Row> = if !l.mpn.is_empty() {
+            self.sql()
+                .exec(
+                    "SELECT p.id AS id FROM mpns m JOIN parts p ON p.id = m.part_id WHERE m.mpn = ? AND p.void = 0 ORDER BY p.number LIMIT 1",
+                    vec![l.mpn.trim().into()],
+                )?
+                .to_array()?
+        } else {
+            self.sql()
+                .exec(
+                    "SELECT id FROM parts WHERE kind = 'catalogue' AND void = 0 AND name = ? COLLATE NOCASE ORDER BY number LIMIT 1",
+                    vec![kicad::suggested_name(l).into()],
+                )?
+                .to_array()?
+        };
+        Ok(rows.into_iter().next().map(|r| r.id))
     }
 
     /// M15 adds stock; until then no part has any (PART-05 tracking guard).
@@ -522,6 +645,49 @@ struct Flag {
 struct VoidBody {
     ipn: String,
     reason: String,
+}
+
+/// BOM-01: a line as the editor sends it; the quantity is in any unit the child accepts.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LineIn {
+    #[serde(default)]
+    id: Option<String>,
+    child_part_id: String,
+    #[serde(default)]
+    child_revision_id: Option<String>,
+    qty: String,
+    #[serde(default)]
+    unit: String,
+    #[serde(default)]
+    ref_des: String,
+    #[serde(default)]
+    notes: String,
+    #[serde(default)]
+    substitutes: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BomBody {
+    lines: Vec<LineIn>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BumpBody {
+    #[serde(default)]
+    line_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KicadBody {
+    csv: String,
+    #[serde(default)]
+    category_id: Option<String>,
+    #[serde(default)]
+    apply: bool,
 }
 
 #[derive(Deserialize)]
@@ -742,17 +908,37 @@ impl DurableObject for WorkspaceRoom {
                         }
                     }
                 }
-                sql += &format!(" ORDER BY number DESC LIMIT {LIST_LIMIT}");
+                // PART-06: parameter filters, `param=Name=value` (repeatable), checked on the parts
+                // themselves, so read further than one page before filtering.
+                let filters: Vec<(String, String)> = url
+                    .query_pairs()
+                    .filter(|(k, _)| k == "param")
+                    .filter_map(|(_, v)| v.split_once('=').map(|(n, w)| (n.trim().to_string(), w.trim().to_string())))
+                    .filter(|(n, w)| !n.is_empty() && !w.is_empty())
+                    .take(10)
+                    .collect();
+                let limit = if filters.is_empty() { LIST_LIMIT } else { 5_000 };
+                sql += &format!(" ORDER BY number DESC LIMIT {limit}");
                 #[derive(Deserialize)]
                 struct Row {
                     json: String,
                     updated_ms: i64,
                 }
                 let rows: Vec<Row> = self.sql().exec(&sql, args)?.to_array()?;
-                let mut out = Vec::with_capacity(rows.len());
+                let mut out = Vec::with_capacity(rows.len().min(LIST_LIMIT as usize));
                 for r in rows {
                     let p: Part = serde_json::from_str(&r.json)?;
-                    out.push(summary(&p, r.updated_ms as u64));
+                    // A designed part is filtered on its newest revision's parameters.
+                    let params = match p.kind {
+                        Kind::Designed => p.revisions.last().map_or(&[][..], |r| &r.parameters[..]),
+                        Kind::Catalogue => &p.parameters[..],
+                    };
+                    if filters.iter().all(|(n, w)| param_matches(params, n, w)) {
+                        out.push(summary(&p, r.updated_ms as u64));
+                        if out.len() >= LIST_LIMIT as usize {
+                            break;
+                        }
+                    }
                 }
                 reply(&out, 200)
             }
@@ -808,6 +994,8 @@ impl DurableObject for WorkspaceRoom {
                 let Some((mut part, updated)) = self.load_part(part_id)? else { return fail(404, "no such part") };
                 let t = now();
                 let before = part.clone();
+                // Parts created along the way (KiCad import), audited once everything is written.
+                let mut created_audit: Vec<(String, String)> = Vec::new();
                 let (action, body): (&str, LedgerBody) = match (req.method(), rest) {
                     (Method::Get, []) => {
                         let ipns = part.all_ipns().into_iter().map(String::from).collect::<Vec<_>>();
@@ -936,6 +1124,288 @@ impl DurableObject for WorkspaceRoom {
                         };
                         ("part.refiled", LedgerBody::PartRefiled { part_id: part.id.clone(), old_ipn, new_ipn })
                     }
+                    (Method::Get, ["where-used"]) => {
+                        // PART-20, BOM-02: every part whose BOM (any revision) uses this one.
+                        #[derive(Deserialize)]
+                        struct Row {
+                            parent_id: String,
+                            parent_rev_id: String,
+                        }
+                        let rows: Vec<Row> = self
+                            .sql()
+                            .exec(
+                                "SELECT DISTINCT parent_id, parent_rev_id FROM bom_edges WHERE child_id = ? LIMIT 2000",
+                                vec![(*part_id).into()],
+                            )?
+                            .to_array()?;
+                        let mut by: BTreeMap<String, Vec<String>> = BTreeMap::new();
+                        for r in rows {
+                            by.entry(r.parent_id).or_default().push(r.parent_rev_id);
+                        }
+                        let mut out = Vec::new();
+                        for (pid, revs) in by {
+                            if let Some((p, u)) = self.load_part(&pid)? {
+                                let letters: Vec<&str> =
+                                    p.revisions.iter().filter(|r| revs.contains(&r.id)).map(|r| r.letter.as_str()).collect();
+                                out.push(json!({ "part": summary(&p, u), "revisions": letters }));
+                            }
+                        }
+                        return reply(&out, 200);
+                    }
+                    (Method::Get, ["revisions", rev_id, "bom"]) => {
+                        if part.revision(rev_id).is_none() {
+                            return fail(404, "no such revision");
+                        }
+                        return reply(&self.bom_view(&part, rev_id)?, 200);
+                    }
+                    (Method::Get, ["revisions", rev_id, "bom.csv"]) => {
+                        // BOM-07: indented (default) or flattened.
+                        let Some(rev) = part.revision(rev_id) else { return fail(404, "no such revision") };
+                        let (cat, parts) = self.catalog_for(vec![part.clone()], &[])?;
+                        let label = |k: &Key| {
+                            let p = parts.get(&k.0);
+                            let (ipn, rev) = p.map(|p| ipn_and_letter(p, k.1.as_deref())).unwrap_or_default();
+                            Label {
+                                ipn,
+                                name: p.map(|p| p.name.clone()).unwrap_or_default(),
+                                rev,
+                                unit: p.map(|p| p.effective_form().0.canonical_unit().to_string()).unwrap_or_default(),
+                            }
+                        };
+                        let key: Key = (part.id.clone(), Some(rev_id.to_string()));
+                        let flat = query("mode").as_deref() == Some("flat");
+                        let body = if flat { export::flattened(&cat, &key, &label) } else { export::indented(&cat, &key, &label) };
+                        let headers = Headers::new();
+                        headers.set("Content-Type", "text/csv; charset=utf-8")?;
+                        let file = format!(
+                            "{}-bom-{}.csv",
+                            rev.ipn.replace(|c: char| !c.is_ascii_alphanumeric() && c != '_', ""),
+                            if flat { "flat" } else { "indented" }
+                        );
+                        headers.set("Content-Disposition", &format!("attachment; filename=\"{file}\""))?;
+                        return Ok(Response::ok(body)?.with_headers(headers));
+                    }
+                    (Method::Put, ["revisions", rev_id, "bom"]) => {
+                        let b: BomBody = match req.json().await {
+                            Ok(b) => b,
+                            Err(e) => return fail(400, format!("bad BOM: {e}")),
+                        };
+                        if b.lines.len() > MAX_LINES {
+                            return fail(400, format!("a BOM can have at most {MAX_LINES} lines"));
+                        }
+                        let ids: Vec<String> = b
+                            .lines
+                            .iter()
+                            .flat_map(|l| std::iter::once(l.child_part_id.clone()).chain(l.substitutes.iter().cloned()))
+                            .collect();
+                        let (cat, parts) = self.catalog_for(vec![part.clone()], &ids)?;
+                        let mut lines = Vec::with_capacity(b.lines.len());
+                        for (i, l) in b.lines.into_iter().enumerate() {
+                            let Some(child) = parts.get(&l.child_part_id) else {
+                                return fail(400, format!("line {}: unknown part", i + 1));
+                            };
+                            let (form, factors) = child.effective_form();
+                            let qty = match to_canonical(form, factors, l.qty.trim(), &l.unit) {
+                                Ok(q) => q,
+                                Err(e) => return fail(400, format!("line {} ({}): {e}", i + 1, child.name)),
+                            };
+                            let child_revision_id = match child.kind {
+                                Kind::Designed => match l.child_revision_id {
+                                    Some(r) if child.revision(&r).is_none() => {
+                                        return fail(400, format!("line {}: {} has no such revision", i + 1, child.name))
+                                    }
+                                    Some(r) => Some(r),
+                                    None => child.latest_locked().or(child.revisions.last()).map(|r| r.id.clone()),
+                                },
+                                Kind::Catalogue => None,
+                            };
+                            let line_id = match l.id {
+                                Some(x) if !x.is_empty() => x,
+                                _ => id()?,
+                            };
+                            lines.push(BomLine {
+                                id: line_id,
+                                child_part_id: l.child_part_id,
+                                child_revision_id,
+                                qty,
+                                ref_des: l.ref_des,
+                                notes: l.notes,
+                                substitutes: l.substitutes,
+                            });
+                        }
+                        let old = match part.set_bom(&cat, rev_id, lines) {
+                            Ok(o) => o,
+                            Err(e) => return part_fail(e),
+                        };
+                        let new = json!(part.revision(rev_id).map(|r| &r.bom));
+                        (
+                            "",
+                            LedgerBody::PartFieldSet {
+                                part_id: part.id.clone(),
+                                revision_id: Some(rev_id.to_string()),
+                                field: "bom".into(),
+                                old: json!(old),
+                                new,
+                            },
+                        )
+                    }
+                    (Method::Post, ["revisions", rev_id, "bom", "bump"]) => {
+                        // BOM-02: re-pin one line, or all, to the latest locked revisions.
+                        let b: BumpBody = req.json().await.unwrap_or(BumpBody { line_id: None });
+                        let (cat, parts) = self.catalog_for(vec![part.clone()], &[])?;
+                        let latest = |pid: &str| parts.get(pid).and_then(|p| p.latest_locked()).map(|r| r.id.clone());
+                        let old = match part.bump_bom(&cat, rev_id, b.line_id.as_deref(), &latest) {
+                            Ok(o) => o,
+                            Err(e) => return part_fail(e),
+                        };
+                        let new = json!(part.revision(rev_id).map(|r| &r.bom));
+                        (
+                            "",
+                            LedgerBody::PartFieldSet {
+                                part_id: part.id.clone(),
+                                revision_id: Some(rev_id.to_string()),
+                                field: "bom".into(),
+                                old: json!(old),
+                                new,
+                            },
+                        )
+                    }
+                    (Method::Post, ["revisions", rev_id, "bom", "kicad"]) => {
+                        // BOM-08: preview the match, or apply it: create the missing catalogue
+                        // parts in one category, then merge the lines into this draft's BOM.
+                        let b: KicadBody = match req.json().await {
+                            Ok(b) => b,
+                            Err(e) => return fail(400, format!("bad import: {e}")),
+                        };
+                        let Some(rev) = part.revision(rev_id) else { return fail(404, "no such revision") };
+                        if rev.locked {
+                            return part_fail(PartError::Locked(rev.letter.clone()));
+                        }
+                        let kl = match kicad::parse(&b.csv) {
+                            Ok(l) => l,
+                            Err(e) => return fail(400, e.to_string()),
+                        };
+                        if kl.len() > MAX_LINES {
+                            return fail(400, format!("a BOM can have at most {MAX_LINES} lines"));
+                        }
+                        let mut matched = Vec::with_capacity(kl.len());
+                        for l in &kl {
+                            matched.push(self.kicad_match(l)?);
+                        }
+                        if !b.apply {
+                            let mut rows = Vec::new();
+                            for (l, m) in kl.iter().zip(&matched) {
+                                let m = match m {
+                                    Some(id) => self.load_part(id)?.map(|(p, u)| summary(&p, u)),
+                                    None => None,
+                                };
+                                rows.push(json!({ "line": l, "match": m, "new_name": kicad::suggested_name(l) }));
+                            }
+                            return reply(&json!({ "lines": rows, "to_create": matched.iter().filter(|m| m.is_none()).count() }), 200);
+                        }
+                        let tree = self.current_tree(&settings)?;
+                        let mut next = settings.clone();
+                        let mut created: Vec<Part> = Vec::new();
+                        let mut resolved: Vec<(KicadLine, String)> = Vec::new();
+                        for (l, m) in kl.into_iter().zip(matched) {
+                            let child = match m {
+                                Some(id) => id,
+                                None => {
+                                    let name = kicad::suggested_name(&l);
+                                    // Two lines naming the same new part share it.
+                                    if let Some(p) = created.iter().find(|p| {
+                                        (!l.mpn.is_empty() && p.mpn.eq_ignore_ascii_case(&l.mpn))
+                                            || (l.mpn.is_empty() && p.mpn.is_empty() && p.name.eq_ignore_ascii_case(&name))
+                                    }) {
+                                        p.id.clone()
+                                    } else {
+                                        let Some(category_id) = b.category_id.clone() else {
+                                            return fail(400, "choose a category for the new parts");
+                                        };
+                                        let new = NewPart {
+                                            kind: Kind::Catalogue,
+                                            name,
+                                            category_id,
+                                            form: Form::Count,
+                                            factors: Factors::default(),
+                                            tracking: Tracking::None,
+                                            is_mix: false,
+                                            source: Some(Source::Buy),
+                                            description: String::new(),
+                                            manufacturer: l.manufacturer.chars().take(200).collect(),
+                                            mpn: l.mpn.chars().take(200).collect(),
+                                            copied_from: None,
+                                            parameters: vec![],
+                                        };
+                                        let (p, n) = match create(&settings.scheme, &tree, next.next_number, new, id()?, id()?) {
+                                            Ok(x) => x,
+                                            Err(e) => return part_fail(e),
+                                        };
+                                        next.next_number = n;
+                                        let pid = p.id.clone();
+                                        created.push(p);
+                                        pid
+                                    }
+                                }
+                            };
+                            resolved.push((l, child));
+                        }
+                        let rev = part.revision(rev_id).expect("checked");
+                        let mut lines = rev.bom.clone();
+                        for (l, child) in &resolved {
+                            let qty = Qty::parse(&l.qty.to_string()).unwrap_or_default();
+                            let refs = l.refs.join(", ");
+                            match lines.iter_mut().find(|x| &x.child_part_id == child) {
+                                Some(x) => {
+                                    x.qty = qty;
+                                    x.ref_des = refs;
+                                }
+                                None => lines.push(BomLine {
+                                    id: id()?,
+                                    child_part_id: child.clone(),
+                                    child_revision_id: None,
+                                    qty,
+                                    ref_des: refs,
+                                    notes: String::new(),
+                                    substitutes: vec![],
+                                }),
+                            }
+                        }
+                        let ids: Vec<String> = resolved.iter().map(|(_, c)| c.clone()).collect();
+                        let (mut cat, _) = self.catalog_for(vec![part.clone()], &ids)?;
+                        for p in &created {
+                            cat.parts.insert(p.id.clone(), p.info());
+                        }
+                        let old = match part.set_bom(&cat, rev_id, lines) {
+                            Ok(o) => o,
+                            Err(e) => return part_fail(e),
+                        };
+                        // Everything checked: write the new parts, then fall through for the BOM.
+                        if !created.is_empty() {
+                            self.save_settings(&next)?;
+                        }
+                        for p in &created {
+                            let sum = self.save_part(p, t)?;
+                            self.append(
+                                &next,
+                                &caller.user_id,
+                                t,
+                                LedgerBody::PartCreated { part_id: p.id.clone(), ipn: sum.ipn.clone(), snapshot: json!(p) },
+                            )?;
+                            created_audit.push((p.id.clone(), sum.ipn));
+                        }
+                        let new = json!(part.revision(rev_id).map(|r| &r.bom));
+                        (
+                            "",
+                            LedgerBody::PartFieldSet {
+                                part_id: part.id.clone(),
+                                revision_id: Some(rev_id.to_string()),
+                                field: "bom".into(),
+                                old: json!(old),
+                                new,
+                            },
+                        )
+                    }
                     (Method::Post, ["copy"]) => {
                         // PART-24: a copy gets a new number and remembers where it came from.
                         let tree = self.current_tree(&settings)?;
@@ -978,6 +1448,7 @@ impl DurableObject for WorkspaceRoom {
                             manufacturer: src.manufacturer.clone(),
                             mpn: src.mpn.clone(),
                             copied_from: Some(src.id.clone()),
+                            parameters: vec![],
                         };
                         let (mut copy, next_number) = match create(&settings.scheme, &tree, settings.next_number, new, id()?, id()?) {
                             Ok(x) => x,
@@ -1020,10 +1491,16 @@ impl DurableObject for WorkspaceRoom {
                 let audit_details = json!({ "ipn": sum.ipn, "type": body.type_name() });
                 self.append(&settings, &caller.user_id, t, body)?;
                 self.broadcast_part(&part, &sum);
+                if !created_audit.is_empty() {
+                    self.broadcast(&json!({ "type": "parts" }).to_string());
+                }
                 if !action.is_empty() {
                     self.audit(&caller.user_id, action, &part.id, audit_details).await;
                 }
-                reply(&json!({ "part": part, "summary": sum, "changed": true }), 200)
+                for (pid, ipn) in &created_audit {
+                    self.audit(&caller.user_id, "part.created", pid, json!({ "ipn": ipn, "from": "kicad" })).await;
+                }
+                reply(&json!({ "part": part, "summary": sum, "changed": true, "created": created_audit.len() }), 200)
             }
             _ => fail(404, "not found"),
         }

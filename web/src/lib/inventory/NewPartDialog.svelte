@@ -2,7 +2,7 @@
   import Dialog from '../components/Dialog.svelte';
   import CategoryPicker from './CategoryPicker.svelte';
   import { router } from '../router.svelte';
-  import { FORMS, inventory, suggestTracking, TRACKING, type Form, type Kind, type Source, type Tracking, type TreeResponse } from './api';
+  import { FORMS, inventory, paramTemplates, suggestTracking, TRACKING, type Form, type Kind, type Source, type Tracking, type TreeResponse } from './api';
 
   // PART-02..05, UNIT-01: a part needs a kind, a name, a leaf category, a unit form and tracking.
   // The IPN it will get is shown before it's created (IPN-11).
@@ -22,6 +22,9 @@
   let expires = $state(false);
   let error = $state('');
   let busy = $state(false);
+  // PART-06: values for the chosen category's parameter templates, by name.
+  let paramValues = $state<Record<string, string>>({});
+  const templates = $derived(categoryId ? paramTemplates(tree.tree, categoryId) : []);
 
   const leaves = $derived(tree.tree.categories.filter((c) => tree.info[c.id]?.leaf));
   const preview = $derived(categoryId ? (kind === 'designed' ? tree.info[categoryId]?.next_designed : tree.info[categoryId]?.next_catalogue) : null);
@@ -32,6 +35,7 @@
       name = manufacturer = mpn = expectedQty = error = '';
       categoryId = category && tree.info[category]?.leaf ? category : '';
       isMix = expires = trackingTouched = false;
+      paramValues = {};
       source = '';
     }
   });
@@ -56,6 +60,7 @@
         source: source || null,
         manufacturer: kind === 'catalogue' ? manufacturer.trim() : '',
         mpn: kind === 'catalogue' ? mpn.trim() : '',
+        parameters: templates.map((t) => ({ name: t.name, value: (paramValues[t.name] ?? '').trim(), unit: t.unit || null })).filter((p) => p.value),
       });
       open = false;
       router.go(`/w/${workspaceId}/parts/${part.id}`);
@@ -83,6 +88,16 @@
       <label>Name <input bind:value={name} maxlength="200" required /></label>
       <CategoryPicker tree={tree.tree} bind:value={categoryId} />
       {#if preview}<p class="small">Will be <strong class="mono">{preview}</strong></p>{/if}
+      {#if templates.length}
+        <fieldset class="stack-tight">
+          <legend class="small muted">Parameters this category asks for (optional)</legend>
+          <div class="field-grid">
+            {#each templates as t (t.name)}
+              <label>{t.name}{t.unit ? ` (${t.unit})` : ''} <input bind:value={paramValues[t.name]} maxlength="1000" /></label>
+            {/each}
+          </div>
+        </fieldset>
+      {/if}
 
       <div class="stack-tight">
         <span class="small muted" id="form-label">Unit form</span>

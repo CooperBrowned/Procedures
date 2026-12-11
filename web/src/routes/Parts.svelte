@@ -4,7 +4,7 @@
   import LoadState from '../lib/components/LoadState.svelte';
   import Menu from '../lib/components/Menu.svelte';
   import PageHeader from '../lib/components/PageHeader.svelte';
-  import { FORMS, inventory, leavesUnder, pathOf, type PartSummary, type TreeResponse } from '../lib/inventory/api';
+  import { FORMS, inventory, leavesUnder, paramTemplates, pathOf, type ParamTemplate, type PartSummary, type TreeResponse } from '../lib/inventory/api';
   import { InventoryLive } from '../lib/inventory/live.svelte';
   import NewPartDialog from '../lib/inventory/NewPartDialog.svelte';
   import { navigate, router } from '../lib/router.svelte';
@@ -44,12 +44,24 @@
     }
   }
 
+  // PART-06: the parameters parts in the chosen category are asked for, filterable here;
+  // each filter lives in the URL as p:<name>.
+  const templates = $derived.by((): ParamTemplate[] => {
+    if (!category || !tree) return [];
+    const out: ParamTemplate[] = [];
+    for (const leaf of leavesUnder(tree.tree, category)) {
+      for (const t of paramTemplates(tree.tree, leaf)) if (!out.some((o) => o.name.toLowerCase() === t.name.toLowerCase())) out.push(t);
+    }
+    return out;
+  });
+  const paramFilters = $derived(templates.map((t): [string, string] => [t.name, router.param(`p:${t.name}`) ?? '']).filter(([, v]) => v.trim()));
+
   let seq = 0;
   async function loadParts() {
     const mine = ++seq;
     try {
       const cats = category && tree ? leavesUnder(tree.tree, category) : undefined;
-      const r = await api.parts({ q: q.trim() || undefined, category: cats, kind: kind || undefined, obsolete: showObsolete, void: showVoid });
+      const r = await api.parts({ q: q.trim() || undefined, category: cats, kind: kind || undefined, obsolete: showObsolete, void: showVoid, params: paramFilters });
       if (mine === seq) parts = r;
     } catch (e) {
       if (isNoAccess(e)) noAccess = true;
@@ -59,8 +71,8 @@
 
   loadMeta();
   $effect(() => {
-    void [q, category, kind, showObsolete, showVoid, tree];
-    const t = setTimeout(loadParts, q ? 150 : 0);
+    void [q, category, kind, showObsolete, showVoid, tree, JSON.stringify(paramFilters)];
+    const t = setTimeout(loadParts, q || paramFilters.length ? 150 : 0);
     return () => clearTimeout(t);
   });
   const off = live.on({ parts: () => loadParts(), tree: () => loadMeta() });
@@ -111,12 +123,26 @@
       <label class="chip-toggle"><input type="checkbox" checked={showObsolete} onchange={(e) => setFlag('obsolete', (e.currentTarget as HTMLInputElement).checked)} /> Obsolete</label>
       <label class="chip-toggle"><input type="checkbox" checked={showVoid} onchange={(e) => setFlag('void', (e.currentTarget as HTMLInputElement).checked)} /> Void</label>
     </div>
+    {#if templates.length}
+      <details class="param-filters" open={paramFilters.length > 0}>
+        <summary>Filter by parameter{paramFilters.length ? ` (${paramFilters.length})` : ''}</summary>
+        <p class="small muted">A number matches equal values; <span class="mono">10..100</span> is a range (either end may be left off); text matches anywhere in the value.</p>
+        <div class="field-grid">
+          {#each templates as t (t.name)}
+            <label>
+              {t.name}{t.unit ? ` (${t.unit})` : ''}
+              <input value={router.param(`p:${t.name}`) ?? ''} placeholder="Any" oninput={(e) => setParam(`p:${t.name}`, (e.currentTarget as HTMLInputElement).value || null)} />
+            </label>
+          {/each}
+        </div>
+      </details>
+    {/if}
 
     {#if parts === null}
       <LoadState {error} onretry={loadParts} />
     {:else if parts.length === 0}
       <p class="card empty muted">
-        {#if q || category || kind}No parts match.{:else if !tree.tree.categories.length}No parts yet. Set up categories first: every part number includes its category’s code.{:else}No parts yet.{/if}
+        {#if q || category || kind || paramFilters.length}No parts match.{:else if !tree.tree.categories.length}No parts yet. Set up categories first: every part number includes its category’s code.{:else}No parts yet.{/if}
       </p>
     {:else}
       <ul class="items card" aria-label="Parts">
