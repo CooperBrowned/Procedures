@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, tick } from 'svelte';
   import { isNoAccess, library, workspaces, type Member, type WorkspaceDetail } from '../lib/api';
   import NameDialog from '../lib/components/NameDialog.svelte';
+  import CopyPartDialog from '../lib/inventory/CopyPartDialog.svelte';
   import { openedPart } from '../lib/inventory/remember';
   import Dialog from '../lib/components/Dialog.svelte';
   import LoadState from '../lib/components/LoadState.svelte';
@@ -148,6 +149,20 @@
   let buildDialog = $state(false);
   const newBuildProcedure = () => (buildDialog = true);
 
+  // A section's own Edit button (edit-part-details.md): edit mode on, that section in view with its
+  // first field focused. A revision-bound section of a locked revision offers Start Rev X instead.
+  async function editSection(anchor: string, needsDraft: boolean) {
+    if (needsDraft && rev?.locked) {
+      await startRevision();
+      if (!editing) return;
+    } else editing = true;
+    await tick();
+    const el = document.getElementById(anchor);
+    el?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    const field = el?.parentElement?.parentElement?.querySelector<HTMLElement>(`[data-section="${anchor}"] input, [data-section="${anchor}"] textarea`);
+    field?.focus({ preventScroll: true });
+  }
+
   let revCategory = $state('');
   async function startRevision(category?: string) {
     const latest = part?.revisions.at(-1);
@@ -193,10 +208,8 @@
     dialogs.void = true;
   }
 
-  async function copy() {
-    const r = await act(() => api.copy(partId));
-    if (r) router.go(`/w/${id}/parts/${r.part.id}`);
-  }
+  let copying = $state(false);
+  const copy = () => (copying = true);
 
   let voidIpn = $state('');
   let voidReason = $state('');
@@ -518,9 +531,12 @@
       {/if}
     </div>
 
-    <h2>Parameters</h2>
+    <div class="row wrap">
+      <h2 class="grow" id="sec-params">Parameters</h2>
+      {#if canEdit && !editing && !part.void}<button class="button small" aria-label="Edit parameters" onclick={() => editSection('sec-params', designed)}>Edit</button>{/if}
+    </div>
     {#if (designed ? revEditable : partEditable)}
-      <div class="card stack-tight">
+      <div class="card stack-tight" data-section="sec-params">
         {#each params as p, i (i)}
           <div class="row param-row">
             <input aria-label="Parameter name" placeholder="Name" bind:value={p.name} maxlength="100" onblur={saveParams} />
@@ -552,7 +568,7 @@
     {/if}
 
     {#if designed && rev && tree}
-      <BomSection {live} workspaceId={id} {part} {rev} {tree} editable={revEditable} onchange={(p, summary) => detail && (detail = { ...detail, part: p, summary })} />
+      <BomSection {live} workspaceId={id} {part} {rev} {tree} editable={revEditable} onedit={canEdit && !editing && !part.void ? () => editSection('bom-heading', true) : undefined} onchange={(p, summary) => detail && (detail = { ...detail, part: p, summary })} />
     {/if}
 
     <LabelDialog
@@ -620,9 +636,12 @@
       </ul>
     {/if}
 
-    <h2>Notes</h2>
+    <div class="row wrap">
+      <h2 class="grow" id="sec-notes">Notes</h2>
+      {#if canEdit && !editing && !part.void}<button class="button small" aria-label="Edit notes" onclick={() => editSection('sec-notes', false)}>Edit</button>{/if}
+    </div>
     {#if partEditable}
-      <LiveField {live} {partId} field="notes" label="Notes" value={part.notes} editable multiline maxlength={10000} help="Plain text. Notes stay editable after a revision is locked." onsave={save('notes')} />
+      <div data-section="sec-notes"><LiveField {live} {partId} field="notes" label="Notes" value={part.notes} editable multiline maxlength={10000} help="Plain text. Notes stay editable after a revision is locked." onsave={save('notes')} /></div>
     {:else if part.notes}
       <p class="card plain-text">{part.notes}</p>
     {:else}
@@ -654,6 +673,14 @@
     {/if}
   </section>
 
+  {#if tree && detail}
+    <CopyPartDialog
+      bind:open={copying}
+      workspaceId={id}
+      {tree}
+      source={{ id: part.id, name: part.name, kind: part.kind, categoryId: tree.tree.year === detail.summary.year ? detail.summary.category_id : null }}
+    />
+  {/if}
   <SuppliersDialog bind:open={dialogs.suppliers} {part} form={body?.form ?? 'count'} onsave={(list) => save('suppliers')(list)} />
 
   <Dialog bind:open={dialogs.history} title="History">

@@ -1482,7 +1482,14 @@ impl WorkspaceRoom {
                         )
                     }
                     (Method::Post, ["copy"]) => {
-                        // PART-24: a copy gets a new number and remembers where it came from.
+                        // PART-24: a copy gets a new number and remembers where it came from. The
+                        // copy dialog may name it and pick another category (copy-a-part.md).
+                        #[derive(Deserialize, Default)]
+                        struct CopyBody {
+                            name: Option<String>,
+                            category_id: Option<String>,
+                        }
+                        let opts: CopyBody = req.json().await.unwrap_or_default();
                         let tree = self.current_tree(&settings)?;
                         let src = &part;
                         let base = src.latest_locked().or(src.revisions.last());
@@ -1506,13 +1513,23 @@ impl WorkspaceRoom {
                             let refs: Vec<&str> = codes.iter().map(String::as_str).collect();
                             tree.find_by_codes(&refs).map(|c| c.id.clone())
                         });
-                        let Some(category_id) = category_id else {
-                            return fail(409, "its category isn't in this year's tree; create the part fresh instead");
+                        let category_id = match opts.category_id.filter(|c| !c.is_empty()) {
+                            Some(c) if tree.get(&c).is_some() => Some(c),
+                            Some(_) => return fail(400, "that category isn't in this year's tree"),
+                            None => category_id,
                         };
+                        let Some(category_id) = category_id else {
+                            return fail(409, "its category isn't in this year's tree; pick one for the copy");
+                        };
+                        let name = opts
+                            .name
+                            .map(|n| n.trim().to_string())
+                            .filter(|n| !n.is_empty())
+                            .unwrap_or_else(|| format!("Copy of {}", src.name));
                         let (form, factors) = src.effective_form();
                         let new = NewPart {
                             kind: src.kind,
-                            name: format!("Copy of {}", src.name).chars().take(200).collect(),
+                            name: name.chars().take(200).collect(),
                             category_id,
                             form,
                             factors: factors.clone(),

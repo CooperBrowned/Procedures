@@ -212,6 +212,11 @@ describe('parts (PART-01..24)', () => {
     expect(copy.status).toBe(201);
     expect(copy.body.part).toMatchObject({ name: 'Copy of Bulkhead', copied_from: src.id, number: src.number + 1 });
     expect((await editor.get(inv(ws, `parts/${copy.body.part.id}`))).body.copied_from).toMatchObject({ id: src.id, name: 'Bulkhead' });
+    // The copy dialog names it and may pick another category; an unknown one is refused.
+    const named = await editor.post(inv(ws, `parts/${src.id}/copy`), { name: 'Bulkhead, aft', category_id: 'cat-st' });
+    expect(named.status).toBe(201);
+    expect(named.body.part.name).toBe('Bulkhead, aft');
+    expect((await editor.post(inv(ws, `parts/${src.id}/copy`), { category_id: 'nope' })).status).toBe(400);
   });
 
   it('PART-06/08/09/11 parameters are searchable; suppliers set the estimated price unless one is typed', async () => {

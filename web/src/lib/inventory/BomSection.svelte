@@ -18,6 +18,7 @@
     tree,
     editable,
     onchange,
+    onedit,
   }: {
     live: InventoryLive;
     workspaceId: string;
@@ -27,6 +28,8 @@
     /** Edit mode is on, the user can edit, and the revision is a draft. */
     editable: boolean;
     onchange: (p: Part, s: PartSummary) => void;
+    /** Shown as Edit BOM when not editing (edit-a-bom.md). */
+    onedit?: () => void;
   } = $props();
 
   // svelte-ignore state_referenced_locally
@@ -151,7 +154,7 @@
   };
 </script>
 
-<section class="stack bom" aria-labelledby="bom-heading">
+<section class="stack bom" aria-labelledby="bom-heading" data-section="bom-heading">
   <div class="row wrap bom-head">
     <h2 class="grow" id="bom-heading">Bill of materials</h2>
     <div class="row wrap">
@@ -160,6 +163,7 @@
       <a class="button small" href={api.bomCsvUrl(part.id, rev.id, 'flat')} download>CSV (flat)</a>
     {/if}
     {#if canWrite}<button class="button small" onclick={() => (importing = true)}>Import from KiCad</button>{/if}
+    {#if onedit}<button class="button small" onclick={onedit}>{rev.locked ? 'Change BOM…' : 'Edit BOM'}</button>{/if}
     </div>
   </div>
   {#if part.is_mix}<p class="small muted">A mix’s BOM is its recipe for 1 {unit === 'g' ? 'g (shown per kg)' : unit}. Using the mix in another BOM scales it.</p>{/if}

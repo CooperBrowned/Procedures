@@ -2,6 +2,7 @@
   import Dialog from '../components/Dialog.svelte';
   import CategoryPicker from './CategoryPicker.svelte';
   import { router } from '../router.svelte';
+  import { toast } from '../ui/feedback.svelte';
   import { FORMS, inventory, paramTemplates, suggestTracking, TRACKING, type Form, type Kind, type Source, type Tracking, type TreeResponse } from './api';
 
   // PART-02..05, UNIT-01: a part needs a kind, a name, a leaf category, a unit form and tracking.
@@ -20,6 +21,11 @@
   let mpn = $state('');
   let expectedQty = $state('');
   let expires = $state(false);
+  // Where to buy it, for catalogue parts (optional; more on the part page).
+  let supplier = $state('');
+  let supplierUrl = $state('');
+  let packAmount = $state('1');
+  let price = $state('');
   let error = $state('');
   let busy = $state(false);
   // PART-06: values for the chosen category's parameter templates, by name.
@@ -30,10 +36,26 @@
   const preview = $derived(categoryId ? (kind === 'designed' ? tree.info[categoryId]?.next_designed : tree.info[categoryId]?.next_catalogue) : null);
   const suggested = $derived(suggestTracking(kind, isMix, expectedQty.trim() ? Number(expectedQty) : null, expires));
 
+  // Remembered on this device per workspace (create-a-catalogue-part.md): a run of similar parts
+  // shouldn't mean re-picking kind, category and form every time.
+  const KEY = $derived(`procedures.newPart:${workspaceId}`);
+  function lastChoice(): { kind?: Kind; categoryId?: string; form?: Form } {
+    try {
+      return JSON.parse(localStorage.getItem(KEY) ?? '{}');
+    } catch {
+      return {};
+    }
+  }
+
   $effect(() => {
     if (open) {
-      name = manufacturer = mpn = expectedQty = error = '';
-      categoryId = category && tree.info[category]?.leaf ? category : '';
+      const last = lastChoice();
+      name = manufacturer = mpn = expectedQty = error = supplier = supplierUrl = price = '';
+      packAmount = '1';
+      if (last.kind) kind = last.kind;
+      if (last.form) form = last.form;
+      const remembered = last.categoryId && tree.info[last.categoryId]?.leaf ? last.categoryId : '';
+      categoryId = category && tree.info[category]?.leaf ? category : remembered;
       isMix = expires = trackingTouched = false;
       paramValues = {};
       source = '';
@@ -62,6 +84,31 @@
         mpn: kind === 'catalogue' ? mpn.trim() : '',
         parameters: templates.map((t) => ({ name: t.name, value: (paramValues[t.name] ?? '').trim(), unit: t.unit || null })).filter((p) => p.value),
       });
+      localStorage.setItem(KEY, JSON.stringify({ kind, categoryId, form }));
+      if (kind === 'catalogue' && supplier.trim()) {
+        const unit = FORMS.find((f) => f.value === form)?.unit ?? 'ea';
+        try {
+          await inventory(workspaceId).setField(part.id, 'suppliers', [
+            {
+              id: crypto.randomUUID(),
+              supplier: supplier.trim(),
+              sku: '',
+              url: supplierUrl.trim(),
+              pack_amount: packAmount.trim() || '1',
+              pack_unit: unit,
+              price_breaks: price.trim() ? [{ qty: '1', usd: price.trim() }] : [],
+              currency: 'USD',
+              moq: null,
+              lead_days: null,
+              revision_id: null,
+              preferred: true,
+            },
+          ]);
+        } catch (err) {
+          // The part exists; say what didn't stick and let them fix it on its page.
+          toast(`Part created, but the supplier wasn’t saved: ${err instanceof Error ? err.message : String(err)}`, 'error');
+        }
+      }
       open = false;
       router.go(`/w/${workspaceId}/parts/${part.id}`);
     } catch (err) {
@@ -114,6 +161,19 @@
           <label class="grow">Manufacturer <input bind:value={manufacturer} maxlength="200" /></label>
           <label class="grow">Manufacturer part number <input bind:value={mpn} maxlength="200" /></label>
         </div>
+        <fieldset class="stack-tight">
+          <legend class="small muted">Where to buy it (optional)</legend>
+          <div class="row wrap">
+            <label class="grow">Supplier <input bind:value={supplier} maxlength="200" placeholder="e.g. Digi-Key" /></label>
+            <label class="grow">Link <input bind:value={supplierUrl} type="url" maxlength="2000" placeholder="https://" /></label>
+          </div>
+          {#if supplier.trim()}
+            <div class="row wrap">
+              <label>Price (USD) <input class="short" bind:value={price} inputmode="decimal" placeholder="0.00" /></label>
+              <label>For a pack of <span class="row"><input class="short" bind:value={packAmount} inputmode="decimal" /> {FORMS.find((f) => f.value === form)?.unit ?? 'ea'}</span></label>
+            </div>
+          {/if}
+        </fieldset>
       {/if}
 
       {#if kind === 'designed'}

@@ -249,9 +249,8 @@
               type="button"
               class="md-btn"
               title={f.title}
-              aria-label={f.title}
               onmousedown={(e) => e.preventDefault()}
-              onclick={() => instructionsField?.format(f.kind)}>{@html f.icon}</button
+              onclick={() => instructionsField?.format(f.kind)}><span aria-hidden="true">{@html f.icon}</span><span class="sr-only">{f.title}</span></button
             >
           {/each}
         </div>

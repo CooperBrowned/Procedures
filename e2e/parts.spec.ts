@@ -70,8 +70,8 @@ test('part_22 categories, a designed part, live editing and locking', async ({ b
   // The teammate opens it; they see the admin typing in Notes and then the saved text.
   await mate.goto(partPath);
   await expect(mate.getByRole('heading', { name: 'Flight computer' })).toBeVisible();
-  await mate.getByRole('button', { name: 'Edit' }).click();
-  await admin.getByRole('button', { name: 'Edit' }).click();
+  await mate.getByRole('button', { name: 'Edit', exact: true }).click();
+  await admin.getByRole('button', { name: 'Edit', exact: true }).click();
   await admin.getByLabel('Notes').click();
   await admin.keyboard.type('Conformal coat after test');
   await expect(mate.getByText(/is editing/)).toBeVisible();
@@ -79,6 +79,11 @@ test('part_22 categories, a designed part, live editing and locking', async ({ b
   await admin.getByLabel('Name').click(); // blur saves the notes
   await mate.getByRole('button', { name: 'Done editing' }).click();
   await expect(mate.getByText('Conformal coat after test')).toBeVisible();
+
+  // A section's own Edit button turns on editing with that section's field focused.
+  await admin.getByRole('button', { name: 'Done editing' }).click();
+  await admin.getByRole('button', { name: 'Edit notes' }).click();
+  await expect(admin.getByLabel('Notes')).toBeFocused();
 
   // Lock Rev A: final.
   await admin.getByRole('button', { name: 'Done editing' }).click();
@@ -169,4 +174,29 @@ test('part_09 a catalogue part with a supplier; the part-number diagram (IPN-10,
   await expect(page.getByText('$0.092 per g')).toBeVisible();
   await expect(page.getByText('Resin Co')).toBeVisible();
   await axe(page);
+
+  // Copy asks first: nothing is created (no number used) until Create (copy-a-part.md).
+  await page.getByRole('button', { name: 'More actions' }).first().click();
+  await page.getByRole('menuitem', { name: 'Copy to a new part' }).click();
+  const copy = page.getByRole('dialog');
+  await expect(copy.getByLabel('Name')).toHaveValue('Copy of Laminating epoxy');
+  await expect(copy.getByText(/Will be C\d\dGCH_00002$/)).toBeVisible();
+  await copy.getByLabel('Name').fill('Slow epoxy');
+  await copy.getByRole('button', { name: 'Create' }).click();
+  await expect(page.getByRole('heading', { name: 'Slow epoxy' })).toBeVisible();
+
+  // New part remembers kind, category and form, and takes a supplier for a catalogue part.
+  await page.goto(`/w/${wsId}/parts`);
+  await page.getByRole('button', { name: 'New part' }).first().click();
+  const again = page.getByRole('dialog');
+  await expect(again.getByRole('button', { name: 'Catalogue' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(again.getByText(/Will be C\d\dGCH_00003$/)).toBeVisible();
+  await again.getByLabel('Name').fill('Fast epoxy');
+  await again.getByLabel('Supplier').fill('Glue Barn');
+  await again.getByLabel('Price (USD)').fill('12');
+  await again.getByLabel('For a pack of').fill('100');
+  await again.getByRole('button', { name: 'Create' }).click();
+  await expect(page.getByRole('heading', { name: 'Fast epoxy' })).toBeVisible();
+  await expect(page.getByText('Glue Barn')).toBeVisible();
+  await expect(page.getByText('$0.12 per g')).toBeVisible();
 });

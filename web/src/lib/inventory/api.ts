@@ -662,7 +662,7 @@ export function inventory(ws: string) {
     setObsolete: (id: string, value: boolean) => call<{ part: Part }>(`${part(id)}/obsolete`, post({ value })),
     void: (id: string, ipn: string, reason: string) => call<{ part: Part }>(`${part(id)}/void`, post({ ipn, reason })),
     refile: (id: string, category_id: string) => call<{ part: Part; summary: PartSummary }>(`${part(id)}/refile`, post({ category_id })),
-    copy: (id: string) => call<{ part: Part; summary: PartSummary }>(`${part(id)}/copy`, post()),
+    copy: (id: string, opts: { name?: string; category_id?: string } = {}) => call<{ part: Part; summary: PartSummary }>(`${part(id)}/copy`, post(opts)),
     bom: (id: string, rev: string) => call<BomView>(`${part(id)}/revisions/${enc(rev)}/bom`),
     setBom: (id: string, rev: string, lines: LineIn[]) =>
       call<{ part: Part; summary: PartSummary }>(`${part(id)}/revisions/${enc(rev)}/bom`, { method: 'PUT', body: JSON.stringify({ lines }) }),
