@@ -71,8 +71,8 @@ export function nodesFromHtml(html: string): NodeDef[] | null {
 }
 
 /** Try the async clipboard API (needs permission; may be unavailable on some phones). */
-export async function readClipboardNodes(): Promise<NodeDef[] | null> {
-  const items = await navigator.clipboard.read();
+export async function readClipboardNodes(read?: ClipboardItems): Promise<NodeDef[] | null> {
+  const items = read ?? (await navigator.clipboard.read());
   for (const item of items) {
     if (item.types.includes('text/html')) {
       const nodes = nodesFromHtml(await (await item.getType('text/html')).text());

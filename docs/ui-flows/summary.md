@@ -244,8 +244,18 @@ category edits (in-app links and closing the tab do).
 ## Added by Cooper (2026-12-11)
 
 - Images in the editor: paste, drag-and-drop and multi-select upload; the full-screen viewer fills
-  the screen, zooms keeping its aspect ratio, and closes on a click outside the image. Next after
-  step 4.
+  the screen, zooms keeping its aspect ratio, and closes on a click outside the image. **Done**
+  right after step 4:
+  - Multi-select had never worked: the upload loop read `feedback.attempt()`'s undefined as a
+    failure and stopped after the first file. The same mistake meant the export dialog never closed
+    after exporting, and a run started offline never opened; both fixed.
+  - Paste works in the instructions (at the cursor), anywhere in a step, with nothing focused (into
+    the step on screen), and from the phone's **Paste** button (renamed from "Paste steps"). Drop
+    works on a step; a drop beside one no longer opens the picture in a new tab.
+  - A pasted screenshot is named after the step, not "image". The same picture twice is one
+    attachment. **Keep full resolution** (IMG-02) sits under the pictures, remembered per device.
+  - The viewer is its own full-screen layer: fitted, click to zoom to full size around the point
+    clicked, drag to pan, click outside / Escape / ✕ to close.
 - Before the UI is called done: a screenshot of every state on desktop and phone, each with what
   the user is trying to do, their first instincts and whether each works.
 

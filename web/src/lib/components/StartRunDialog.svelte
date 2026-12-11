@@ -104,6 +104,7 @@
         const ok = await feedback.attempt(async () => {
           const rev = await revisionApi.get(chosen.id);
           await startRunOffline(created as Parameters<typeof startRunOffline>[0], { procedure_id: procedure.id, procedure_title: procedure.title, letter: chosen.letter }, rev.content);
+          return true; // attempt() gives back undefined on failure
         });
         if (ok !== undefined) {
           feedback.toast('Run started on this device. It will sync when you’re back online.');

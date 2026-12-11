@@ -311,7 +311,8 @@ export function moveVerificationTo(doc: Y.Doc, nodeId: string, vid: string, to: 
 
 export function addImage(doc: Y.Doc, nodeId: string, image: { sha256: string; alt: string }) {
   const arr = nodesOf(doc).get(nodeId)?.get('images');
-  if (arr instanceof Y.Array) doc.transact(() => arr.push([image]));
+  // The same picture twice is one attachment (it may still appear twice in the text).
+  if (arr instanceof Y.Array && !arr.toArray().some((i) => (i as { sha256: string }).sha256 === image.sha256)) doc.transact(() => arr.push([image]));
 }
 
 // ---- Paste, import and restore (EDIT-17..20) ------------------------------------------------

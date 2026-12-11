@@ -12,7 +12,8 @@
   async function go(e: SubmitEvent) {
     e.preventDefault();
     busy = true;
-    const ok = await feedback.attempt(() => run(format));
+    // attempt() gives back undefined on failure, and run() returns nothing, so say it worked.
+    const ok = await feedback.attempt(() => run(format).then(() => true));
     busy = false;
     if (ok !== undefined) open = false;
   }

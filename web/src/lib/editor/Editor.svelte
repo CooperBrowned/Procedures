@@ -11,6 +11,7 @@
   import { fitToViewport } from '../ui/fit';
   import { media } from '../ui/media.svelte';
   import { copyNodes, nodesFromHtml, readClipboardNodes } from './clipboard';
+  import { imageFiles, insertImages } from './images';
   import type { DraftConnection, DraftState } from './connection';
   import type { NodeDef, RevisionContent } from './content';
   import {
@@ -551,11 +552,31 @@
     }
   }
 
+  // A picture on the clipboard goes into the step being edited: that's what someone tapping Paste
+  // with a screenshot copied expects (add-images-to-a-step.md).
+  async function pasteImages(files: File[]) {
+    const at = current;
+    if (!at) {
+      toast('Add a step first, then paste the picture into it.', 'info');
+      return;
+    }
+    const title = (at.node.map.get('title') as Y.Text | undefined)?.toString().trim();
+    const n = await insertImages({ doc: conn.doc, nodeId: at.node.id, procedureId, files, fallbackAlt: title || `Step ${at.number}` });
+    if (n) toast(`Added ${n === 1 ? 'the picture' : `${n} pictures`} to step ${at.number}`);
+  }
+
   export async function paste(afterNodeId: string | null = null) {
     pasteTarget = targetAfter(conn.doc, afterNodeId);
     try {
-      const nodes = await readClipboardNodes();
+      const items = await navigator.clipboard.read();
+      const pictures: File[] = [];
+      for (const item of items) {
+        const type = item.types.find((t) => t.startsWith('image/'));
+        if (type) pictures.push(new File([await item.getType(type)], 'image', { type }));
+      }
+      const nodes = await readClipboardNodes(items);
       if (nodes) return insert(nodes, pasteTarget);
+      if (pictures.length) return pasteImages(pictures);
     } catch {
       // No clipboard permission (common on phones): fall back to a paste box.
     }
@@ -565,8 +586,14 @@
   function onPasteEvent(e: ClipboardEvent) {
     e.preventDefault();
     const nodes = nodesFromHtml(e.clipboardData?.getData('text/html') ?? '');
+    const pictures = imageFiles(e.clipboardData?.files);
+    if (!nodes && pictures.length) {
+      pasteOpen = false;
+      pasteImages(pictures);
+      return;
+    }
     if (!nodes) {
-      toast('That isn’t copied steps. Use Copy in Procedures first.', 'error');
+      toast('Nothing to paste here: copy steps (Copy in the step menu) or a picture first.', 'error');
       return;
     }
     pasteOpen = false;
@@ -666,7 +693,28 @@
   const reasonLabel: Record<string, string> = { session: 'Editing session', locked: 'Locked' };
 </script>
 
-<svelte:window onkeydown={onKey} />
+<!-- A picture dropped beside a step mustn't make the browser open it and leave the editor. -->
+<svelte:window
+  onkeydown={onKey}
+  onpaste={(e) => {
+    // A picture pasted with nothing focused goes into the step on screen (a step card takes its own).
+    if (e.defaultPrevented || !editable || !root?.isConnected || root.closest('[hidden]')) return;
+    const t = e.target as HTMLElement;
+    if (t.closest?.('dialog, input, textarea, [contenteditable]')) return;
+    const pictures = imageFiles(e.clipboardData?.files);
+    if (!pictures.length) return;
+    e.preventDefault();
+    pasteImages(pictures);
+  }}
+  ondragover={(e) => {
+    if (e.dataTransfer && Array.from(e.dataTransfer.types).includes('Files')) e.preventDefault();
+  }}
+  ondrop={(e) => {
+    if (!e.dataTransfer || !Array.from(e.dataTransfer.types).includes('Files')) return;
+    e.preventDefault();
+    if (editable) feedback.toast('Drop pictures onto a step to add them there.', 'info');
+  }}
+/>
 
 <div class="editor-root" bind:this={root}>
 <MakePanel doc={conn.doc} {make} {editable} />
@@ -888,7 +936,7 @@
     <!-- Docked at the bottom of the screen while the steps scroll, so Undo is always in reach. -->
     <div class="row editor-tools">
       <button class="button primary" onclick={() => addAndFocus(null)}>+ Add step</button>
-      <button class="button" onclick={() => paste(steps.at(-1)?.id ?? null)} aria-label="Paste steps">Paste<span class="hide-narrow"> steps</span></button>
+      <button class="button" onclick={() => paste(steps.at(-1)?.id ?? null)} title="Paste copied steps, or a picture into the step being edited">Paste</button>
       <span class="grow"></span>
       {@render undoRedo()}
     </div>
@@ -898,7 +946,7 @@
 
 <Dialog bind:open={pasteOpen} title="Paste steps">
   <p>Paste the steps you copied: press Ctrl+V (⌘V on Mac), or long-press the box and choose Paste.</p>
-  <textarea class="paste-box" rows="3" placeholder="Paste here" onpaste={onPasteEvent} aria-label="Paste copied steps here"></textarea>
+  <textarea class="paste-box" rows="3" placeholder="Paste here" onpaste={onPasteEvent} aria-label="Paste copied steps or a picture here"></textarea>
 </Dialog>
 
 <Dialog bind:open={importOpen} title="Import steps">

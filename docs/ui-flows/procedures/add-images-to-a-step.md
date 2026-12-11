@@ -25,6 +25,12 @@ Markdown line.
 
 **Taps:** 5 solo · 7 team member (plus the OS picker) · **Screens:** 3 + picker
 
+## Fixed (2026-12-11)
+
+Paste (in the text at the cursor, anywhere in the step, or with nothing focused), drop onto a step,
+several files from the picker, and **Keep full resolution** all work; see summary.md. The problems
+below are as found before the fix.
+
 ## Problems
 
 - **Paste doesn't work.** EDIT-07 says images are insertable "by upload or paste"; pasting an image

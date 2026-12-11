@@ -3,7 +3,6 @@
   import * as Y from 'yjs';
   import Markdown from '../components/Markdown.svelte';
   import Menu, { type MenuItem } from '../components/Menu.svelte';
-  import { uploadImage } from '../images/upload';
   import { imageUrl } from '../markdown';
   import { feedback } from '../ui/feedback.svelte';
   import type { Peer } from './connection';
@@ -14,6 +13,7 @@
   import VerificationRow from './VerificationRow.svelte';
   import { useUndoable } from './undo';
   import YTextField from './YTextField.svelte';
+  import { imageFiles, insertImages, keepFullRes } from './images';
 
   let {
     doc,
@@ -76,7 +76,11 @@
 
   const undoable = useUndoable();
   let preview = $state(false);
-  let uploading = $state(false);
+  let uploading = $state<{ done: number; of: number } | null>(null);
+  let dropping = $state(false);
+  // IMG-02: Keep full resolution, remembered on this device for the next pictures.
+  let keepFull = $state(keepFullRes.get());
+  $effect(() => keepFullRes.set(keepFull));
   let addType = $state<VerificationType | ''>('');
   let fileInput: HTMLInputElement | undefined = $state();
 
@@ -105,24 +109,49 @@
     onpresence(node.id);
   }
 
-  async function addImages(files: FileList | null) {
-    if (!files?.length) return;
-    uploading = true;
-    for (const file of Array.from(files)) {
-      const done = await feedback.attempt(async () => {
-        const { attachment } = await uploadImage(procedureId, file, false);
-        const alt = file.name.replace(/\.[^.]+$/, '');
-        addImage(doc, node.id, { sha256: attachment.sha256, alt });
-        // EDIT-07: referenced from the Markdown, where it renders and opens full screen.
-        doc.transact(() => {
-          const sep = instructions.length && !instructions.toString().endsWith('\n') ? '\n\n' : '';
-          instructions.insert(instructions.length, `${sep}![${alt}](${imageUrl(attachment.sha256)})\n`);
-        });
-      });
-      if (!done) break;
-    }
-    uploading = false;
+  async function addImages(files: File[], at: number | null = null) {
+    if (!files.length || uploading || !editable) return;
+    uploading = { done: 0, of: files.length };
+    await insertImages({
+      doc,
+      nodeId: node.id,
+      procedureId,
+      files,
+      at,
+      fallbackAlt: titleText.trim() || `Step ${number}`,
+      onprogress: (done) => (uploading = { done, of: files.length }),
+    });
+    uploading = null;
     if (fileInput) fileInput.value = '';
+  }
+
+  function onPaste(e: ClipboardEvent) {
+    const files = imageFiles(e.clipboardData?.files);
+    if (!files.length || !editable) return;
+    e.preventDefault();
+    const t = e.target;
+    const inText = t instanceof HTMLTextAreaElement && t.getAttribute('aria-label') === `Step ${number} instructions`;
+    addImages(files, inText ? t.selectionStart : null);
+  }
+  const hasFiles = (e: DragEvent) => !!e.dataTransfer && Array.from(e.dataTransfer.types).includes('Files');
+  function onDragOver(e: DragEvent) {
+    if (!editable || !hasFiles(e)) return;
+    e.preventDefault();
+    e.dataTransfer!.dropEffect = 'copy';
+    dropping = true;
+  }
+  function onDragLeave(e: DragEvent) {
+    const to = e.relatedTarget as Node | null;
+    if (!to || !(e.currentTarget as HTMLElement).contains(to)) dropping = false;
+  }
+  function onDrop(e: DragEvent) {
+    if (!editable || !hasFiles(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    dropping = false;
+    const files = imageFiles(e.dataTransfer?.files);
+    if (files.length) addImages(files);
+    else feedback.toast('Only pictures can be added to a step.', 'info');
   }
 
   function removeImage(sha: string) {
@@ -192,7 +221,8 @@
   </div>
 
   {#if expanded}
-    <div class="node-body stack">
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div class="node-body stack" class:drop-target={dropping} data-drop-label={`Drop to add to step ${number}`} onpaste={onPaste} ondragover={onDragOver} ondragleave={onDragLeave} ondrop={onDrop}>
       {#if !panel}{@render modeSwitch()}{/if}
       {#if preview}
         <StepPreview {number} title={titleText} instructions={instructionText} {images} {verifications} />
@@ -223,11 +253,17 @@
           {/each}
           {#if editable}
             <label class="button add-image" class:busy={uploading}>
-              {uploading ? 'Uploading…' : '+ Image'}
-              <input bind:this={fileInput} type="file" accept="image/*" multiple class="sr-only" aria-label={`Add images to step ${number}`} disabled={uploading} onchange={(e) => addImages((e.currentTarget as HTMLInputElement).files)} />
+              {uploading ? (uploading.of > 1 ? `Uploading ${uploading.done + 1} of ${uploading.of}…` : 'Uploading…') : '+ Image'}
+              <input bind:this={fileInput} type="file" accept="image/*" multiple class="sr-only" aria-label={`Add images to step ${number}`} disabled={!!uploading} onchange={(e) => addImages(imageFiles((e.currentTarget as HTMLInputElement).files))} />
             </label>
           {/if}
         </div>
+        {#if editable}
+          <div class="image-hints">
+            {#if !images.length}<span>or paste or drop pictures anywhere in this step</span>{/if}
+            <label class="check-inline"><input type="checkbox" bind:checked={keepFull} /> Keep full resolution</label>
+          </div>
+        {/if}
       {/if}
 
       <div class="stack-tight">
