@@ -45,3 +45,17 @@ export function useStockPart(ws: string, p: RecentPart) {
   const list = [p, ...recentStockParts(ws).filter((r) => r.id !== p.id)].slice(0, 5);
   localStorage.setItem(key(ws, 'recentStockParts'), JSON.stringify(list));
 }
+
+/** Parts opened on this device, for the Parts tab's "Recently opened". */
+export function recentOpenedParts(ws: string): RecentPart[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(key(ws, 'recentOpenedParts')) ?? '[]');
+    return Array.isArray(v) ? v.filter((p) => p && typeof p.id === 'string' && typeof p.name === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+export function openedPart(ws: string, p: RecentPart) {
+  const list = [p, ...recentOpenedParts(ws).filter((r) => r.id !== p.id)].slice(0, 6);
+  localStorage.setItem(key(ws, 'recentOpenedParts'), JSON.stringify(list));
+}

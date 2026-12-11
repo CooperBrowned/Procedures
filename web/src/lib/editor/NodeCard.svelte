@@ -83,6 +83,18 @@
   $effect(() => keepFullRes.set(keepFull));
   let addType = $state<VerificationType | ''>('');
   let fileInput: HTMLInputElement | undefined = $state();
+  let instructionsField: ReturnType<typeof YTextField> | undefined = $state();
+  const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
+  const key = (k: string) => (mac ? `⌘${k}` : `Ctrl+${k}`);
+  // Fixed markup only (no user text), so {@html} is safe here (SEC-03 covers user text).
+  const FORMATS: { kind: import('./mdformat').MdFormat; title: string; icon: string }[] = [
+    { kind: 'bold', title: `Bold (${key('B')})`, icon: '<b>B</b>' },
+    { kind: 'italic', title: `Italic (${key('I')})`, icon: '<i>I</i>' },
+    { kind: 'link', title: `Link (${key('K')})`, icon: '🔗' },
+    { kind: 'bullets', title: `Bulleted list (${key('Shift+8')})`, icon: '•≡' },
+    { kind: 'numbers', title: `Numbered list (${key('Shift+7')})`, icon: '1.' },
+    { kind: 'code', title: `Code (${key('E')})`, icon: '<span class="mono">&lt;/&gt;</span>' },
+  ];
 
   const title = $derived(node.map.get('title') as Y.Text);
   const instructions = $derived(node.map.get('instructions') as Y.Text);
@@ -231,7 +243,21 @@
       {#if !editable}
         {#if instructionText.trim()}<Markdown source={instructionText} />{:else}<p class="muted small">No instructions.</p>{/if}
       {:else if instructions}
+        <div class="md-toolbar" role="toolbar" aria-label={`Formatting for step ${number}`}>
+          {#each FORMATS as f (f.kind)}
+            <button
+              type="button"
+              class="md-btn"
+              title={f.title}
+              aria-label={f.title}
+              onmousedown={(e) => e.preventDefault()}
+              onclick={() => instructionsField?.format(f.kind)}>{@html f.icon}</button
+            >
+          {/each}
+        </div>
         <YTextField
+          bind:this={instructionsField}
+          markdown
           text={instructions}
           multiline
           rows={3}

@@ -124,3 +124,40 @@ test('img_01 pictures go in by picker, paste and drop, and open full screen', as
   await expect(page.getByText(/Added the picture to step 1/).last()).toBeVisible();
   await expect(thumbs).toHaveCount(test.info().project.name.includes('phone') ? 6 : 5);
 });
+
+test('md_01 formatting shortcuts and buttons in the instructions', async ({ page }) => {
+  await page.goto('/');
+  const email = `md-${test.info().project.name}-${Date.now()}@example.test`;
+  expect(await page.evaluate(async (email) => (await fetch('/auth/test-login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, name: 'Pat' }) })).status, email)).toBe(200);
+  const proc = await page.evaluate(async () => (await (await fetch('/api/procedures', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: 'Format me' }) })).json()).id as string);
+  await page.goto(`/p/${proc}/rev/A`);
+  await expect(page.getByText('All changes saved')).toBeVisible();
+  await page.getByRole('button', { name: '+ Add step' }).click();
+  const text = page.getByLabel('Step 1 instructions');
+
+  // Ctrl+B on a selected word.
+  await text.fill('Torque the bolts');
+  await text.evaluate((t: HTMLTextAreaElement) => t.setSelectionRange(11, 16));
+  await text.press('Control+b');
+  await expect(text).toHaveValue('Torque the **bolts**');
+  // Again unbolds.
+  await text.press('Control+b');
+  await expect(text).toHaveValue('Torque the bolts');
+
+  // The toolbar's Italic, for phones and anyone who doesn't know the shortcut.
+  await text.evaluate((t: HTMLTextAreaElement) => t.setSelectionRange(0, 6));
+  await page.getByRole('toolbar', { name: 'Formatting for step 1' }).getByRole('button', { name: /^Italic/ }).click();
+  await expect(text).toHaveValue('*Torque* the bolts');
+
+  // Lists continue on Enter and end on an empty item.
+  await text.fill('');
+  await text.press('Control+Shift+8');
+  await text.pressSequentially('Washer');
+  await text.press('Enter');
+  await text.pressSequentially('Nut');
+  await text.press('Enter');
+  await text.press('Enter');
+  await text.pressSequentially('Done');
+  await expect(text).toHaveValue('- Washer\n- Nut\nDone');
+  await expect(page.getByText('All changes saved')).toBeVisible();
+});

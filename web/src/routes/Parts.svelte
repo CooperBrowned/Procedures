@@ -11,6 +11,8 @@
   import ImportDialog from '../lib/exchange/ImportDialog.svelte';
   import { navigate, router } from '../lib/router.svelte';
   import { flag, setFlag, setParam } from '../lib/urlstate';
+  import { recentOpenedParts } from '../lib/inventory/remember';
+  import { childrenOf } from '../lib/inventory/api';
 
   // PART-01, UI-07: a workspace's parts, searchable by name, any IPN, bare number or MPN, and
   // filterable by category and kind. Updates live when anyone changes a part (PART-22).
@@ -83,6 +85,26 @@
   const branches = $derived(
     tree ? tree.tree.categories.map((c) => ({ id: c.id, label: pathOf(tree!.tree, c.id).map((x) => x.name).join(' › '), prefix: tree!.info[c.id]?.prefix ?? '' })).sort((a, b) => a.prefix.localeCompare(b.prefix)) : [],
   );
+  // Browse (find-a-part.md): with nothing typed, the categories under the current one come first
+  // as drill-down rows, with breadcrumbs back up. Search ignores the drill-down position's rows.
+  const crumbs = $derived(tree && category ? pathOf(tree.tree, category) : []);
+  const subcats = $derived(
+    tree && !q.trim()
+      ? childrenOf(tree.tree, category || null).map((c) => ({
+          id: c.id,
+          name: c.name,
+          prefix: tree!.info[c.id]?.prefix ?? '',
+          count: leavesUnder(tree!.tree, c.id).reduce((t, l) => t + (tree!.used[l] ?? 0), 0),
+        }))
+      : [],
+  );
+  const recent = $derived(!q.trim() && !category ? recentOpenedParts(id) : []);
+  const filterCount = $derived((kind ? 1 : 0) + (showObsolete ? 1 : 0) + (showVoid ? 1 : 0));
+  // Desktop: the search box has focus (a phone keyboard would cover the list).
+  function autofocusFine(el: HTMLInputElement) {
+    if (matchMedia('(pointer: fine)').matches && !router.param('q')) el.focus();
+  }
+
   const catName = (p: PartSummary) => (tree && tree.tree.year === p.year ? (pathOf(tree.tree, p.category_id).at(-1)?.name ?? '') : '');
   const formIcon = (f: string) => FORMS.find((x) => x.value === f)?.icon ?? '#';
 
@@ -130,19 +152,67 @@
     <BundleImportDialog bind:open={importingBundle} workspaceId={id} tree={tree} />
 
     <div class="row wrap">
-      <input class="grow" type="search" aria-label="Search parts" placeholder="Name, part number, MPN…" value={q} oninput={(e) => setParam('q', (e.currentTarget as HTMLInputElement).value || null)} />
-      <select aria-label="Category" value={category} onchange={(e) => setParam('category', (e.currentTarget as HTMLSelectElement).value || null)}>
-        <option value="">All categories</option>
-        {#each branches as b (b.id)}<option value={b.id}>{b.prefix} — {b.label}</option>{/each}
-      </select>
-      <select aria-label="Kind" value={kind} onchange={(e) => setParam('kind', (e.currentTarget as HTMLSelectElement).value || null)}>
-        <option value="">Designed & catalogue</option>
-        <option value="designed">Designed</option>
-        <option value="catalogue">Catalogue</option>
-      </select>
-      <label class="chip-toggle"><input type="checkbox" checked={showObsolete} onchange={(e) => setFlag('obsolete', (e.currentTarget as HTMLInputElement).checked)} /> Obsolete</label>
-      <label class="chip-toggle"><input type="checkbox" checked={showVoid} onchange={(e) => setFlag('void', (e.currentTarget as HTMLInputElement).checked)} /> Void</label>
+      <input class="grow" type="search" aria-label="Search parts" placeholder="Name, part number, MPN…" value={q} use:autofocusFine oninput={(e) => setParam('q', (e.currentTarget as HTMLInputElement).value || null)} />
+      <details class="filters-menu">
+        <summary class="button">Filters{filterCount ? ` (${filterCount})` : ''}</summary>
+        <div class="filters-panel stack-tight">
+          <label>
+            Category
+            <select value={category} onchange={(e) => setParam('category', (e.currentTarget as HTMLSelectElement).value || null)}>
+              <option value="">All categories</option>
+              {#each branches as b (b.id)}<option value={b.id}>{b.prefix} — {b.label}</option>{/each}
+            </select>
+          </label>
+          <label>
+            Kind
+            <select value={kind} onchange={(e) => setParam('kind', (e.currentTarget as HTMLSelectElement).value || null)}>
+              <option value="">Designed & catalogue</option>
+              <option value="designed">Designed</option>
+              <option value="catalogue">Catalogue</option>
+            </select>
+          </label>
+          <label class="check-inline"><input type="checkbox" checked={showObsolete} onchange={(e) => setFlag('obsolete', (e.currentTarget as HTMLInputElement).checked)} /> Show obsolete</label>
+          <label class="check-inline"><input type="checkbox" checked={showVoid} onchange={(e) => setFlag('void', (e.currentTarget as HTMLInputElement).checked)} /> Show void</label>
+        </div>
+      </details>
     </div>
+
+    {#if crumbs.length}
+      <nav class="crumbs small" aria-label="Category">
+        <a href={`/w/${id}/parts`} onclick={(e) => { e.preventDefault(); setParam('category', null); }}>All parts</a>
+        {#each crumbs as c, i (c.id)}
+          <span aria-hidden="true">›</span>
+          {#if i === crumbs.length - 1}<span aria-current="page">{c.name}</span>
+          {:else}<a href={`/w/${id}/parts?category=${c.id}`} onclick={(e) => { e.preventDefault(); setParam('category', c.id); }}>{c.name}</a>{/if}
+        {/each}
+      </nav>
+    {/if}
+
+    {#if subcats.length}
+      <ul class="items card" aria-label="Categories">
+        {#each subcats as c (c.id)}
+          <li>
+            <a class="item" href={`/w/${id}/parts?category=${c.id}`} onclick={(e) => { e.preventDefault(); setParam('category', c.id); }}>
+              <span class="item-icon mono" aria-hidden="true">{c.prefix.split('-').at(-1)}</span>
+              <span class="item-text">
+                <span class="item-name">{c.name}</span>
+                <span class="item-meta">{c.count} part{c.count === 1 ? '' : 's'}</span>
+              </span>
+              <span class="chevron" aria-hidden="true">›</span>
+            </a>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+
+    {#if recent.length}
+      <div class="stack-tight">
+        <h2 class="section-label">Recently opened</h2>
+        <div class="pick-chips">
+          {#each recent as r (r.id)}<a class="pick-chip" href={`/w/${id}/parts/${r.id}`} onclick={navigate}>{r.name} <span class="mono muted">{r.ipn}</span></a>{/each}
+        </div>
+      </div>
+    {/if}
     {#if templates.length}
       <details class="param-filters" open={paramFilters.length > 0}>
         <summary>Filter by parameter{paramFilters.length ? ` (${paramFilters.length})` : ''}</summary>
@@ -183,6 +253,7 @@
         {/if}
       </div>
     {:else}
+      {#if subcats.length || recent.length}<h2 class="section-label">{category ? `In ${crumbs.at(-1)?.name ?? 'this category'}` : 'All parts'}</h2>{/if}
       <ul class="items card" aria-label="Parts">
         {#each parts as p (p.id)}
           <li>

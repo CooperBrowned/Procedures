@@ -1286,6 +1286,42 @@ textarea.invalid {
   background: var(--surface-3);
 }
 
+/* A quiet heading over a list ("Recently opened", "All parts"). */
+.section-label {
+  margin: 0;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+/* Less-used filters behind one button (find-a-part.md). */
+.filters-menu {
+  position: relative;
+}
+
+.filters-menu > summary {
+  list-style: none;
+}
+
+.filters-menu > summary::-webkit-details-marker {
+  display: none;
+}
+
+.filters-panel {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 20;
+  min-width: 240px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 14%);
+}
+
 .overdue {
   color: var(--danger);
   font-weight: 600;
@@ -2088,6 +2124,39 @@ details.card > summary {
   color: var(--accent);
   font-weight: 600;
   pointer-events: none;
+}
+
+/* Formatting buttons over a step's instructions (Ctrl+B etc. do the same). */
+.md-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin-bottom: -4px;
+}
+
+.md-btn {
+  min-width: 34px;
+  height: 32px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 8px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+
+.md-btn:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+@media (pointer: coarse) {
+  .md-btn {
+    min-width: 44px;
+    height: 44px;
+  }
 }
 
 .image-hints {

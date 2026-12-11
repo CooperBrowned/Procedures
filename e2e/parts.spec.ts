@@ -92,6 +92,18 @@ test('part_22 categories, a designed part, live editing and locking', async ({ b
   await admin.goto(`/w/${wsId}/parts?q=1`);
   await expect(admin.getByRole('link', { name: /Flight computer/ })).toBeVisible();
   await axe(admin);
+
+  // Browse by category (find-a-part.md): drill down, breadcrumbs back up, recently opened.
+  await admin.goto(`/w/${wsId}/parts`);
+  await expect(admin.getByRole('link', { name: /Flight computer/ }).first()).toBeVisible();
+  const cats = admin.getByRole('list', { name: 'Categories' });
+  await cats.getByRole('link', { name: /Launch vehicle/ }).click();
+  await cats.getByRole('link', { name: /Avionics.*1 part/ }).click();
+  await expect(admin.getByRole('navigation', { name: 'Category' })).toContainText('Avionics');
+  await expect(admin.getByRole('list', { name: 'Parts' }).getByRole('link', { name: /Flight computer/ })).toBeVisible();
+  await admin.getByRole('navigation', { name: 'Category' }).getByRole('link', { name: 'All parts' }).click();
+  await expect(admin.getByRole('heading', { name: 'Recently opened' })).toBeVisible();
+  await axe(admin);
 });
 
 test('part_09 a catalogue part with a supplier; the part-number diagram (IPN-10, IPN-12, PART-11)', async ({ browser }) => {

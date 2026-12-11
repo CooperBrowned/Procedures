@@ -1,6 +1,7 @@
 <script lang="ts">
   import * as Y from 'yjs';
   import { LOCAL_TEXT } from './undo';
+  import { applyFormat, continueList, shortcut, type Edit, type MdFormat } from './mdformat';
 
   // An <input> or <textarea> bound to a shared Y.Text (EDIT-13): local typing becomes minimal
   // CRDT edits; remote edits update the field while keeping the caret where the user left it.
@@ -13,6 +14,7 @@
     placeholder = '',
     maxlength,
     rows = 3,
+    markdown = false,
     class: className = '',
     onfocus,
     onblur,
@@ -26,6 +28,8 @@
     placeholder?: string;
     maxlength?: number;
     rows?: number;
+    /** Markdown shortcuts (Ctrl+B, Ctrl+I, Ctrl+K…) and list continuation on Enter. */
+    markdown?: boolean;
     class?: string;
     onfocus?: () => void;
     onblur?: () => void;
@@ -93,6 +97,38 @@
     }
   }
 
+  function apply(edit: Edit) {
+    if (!el) return;
+    el.value = edit.text;
+    onInput();
+    el.setSelectionRange(edit.start, edit.end);
+  }
+
+  /** Format the selection (toolbar buttons call this). */
+  export function format(f: MdFormat) {
+    if (!el || readonly) return;
+    el.focus();
+    apply(applyFormat(el.value, el.selectionStart ?? 0, el.selectionEnd ?? 0, f));
+  }
+
+  function onMarkdownKey(e: KeyboardEvent) {
+    if (!el || readonly || e.isComposing) return;
+    const f = shortcut(e);
+    if (f) {
+      e.preventDefault();
+      e.stopPropagation();
+      format(f);
+      return;
+    }
+    if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      const edit = continueList(el.value, el.selectionStart ?? 0, el.selectionEnd ?? 0);
+      if (edit) {
+        e.preventDefault();
+        apply(edit);
+      }
+    }
+  }
+
   $effect(() => {
     const t = text;
     value = t.toString();
@@ -148,6 +184,7 @@
     {rows}
     aria-label={label}
     oninput={onInput}
+    onkeydown={markdown ? onMarkdownKey : undefined}
     {onfocus}
     {onblur}
   ></textarea>
