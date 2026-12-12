@@ -35,6 +35,8 @@ fuzz_target!(|data: &[u8]| {
             revision_inactive: false,
             server_ms: 1_800_000_000_000,
             device_connect_wall_ms: Some(1_800_000_000_000),
+            // Both completion paths: from a device, and the server's own after posting stock.
+            trusted_completion: i % 5 == 4,
         };
         match ingest(&content, &log, draft, &ctx) {
             Decision::Accept { draft, labels } => {
