@@ -16,7 +16,7 @@
 {/snippet}
 
 {#snippet batch(b: BatchRecord)}
-  <li class="small">Batch {b.number}{b.part_name ? ` of ${b.part_name}` : ''}: {b.mixed} mixed, {b.waste} wasted</li>
+  <li class="small">Batch {b.number}{b.part_name ? ` of ${b.part_name}` : ''}: {b.mixed} made, {b.waste} wasted</li>
 {/snippet}
 
 {#snippet run(id: string)}

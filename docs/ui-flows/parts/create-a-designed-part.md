@@ -51,7 +51,7 @@ Start: a team member's `/` (Home, titled **Personal**, error where the procedure
 
 **Taps:** 9 (new user) · 5 (veteran)
 
-**Veteran shortcuts:** remembered kind/category; **Copy to a new part** for a variant
+**Veteran shortcuts:** remembered category (kind is always chosen); **Copy to a new part** for a variant
 ([copy-a-part.md](copy-a-part.md)); starting from KiCad ([import-a-bom-from-kicad.md](import-a-bom-from-kicad.md)).
 
 ## Edge cases

@@ -874,7 +874,7 @@ impl WorkspaceRoom {
                 let next = YearTree { year: settings.year, level_widths: body.level_widths, categories: body.categories };
                 let used = self.used(settings.year)?;
                 let used_ids: BTreeSet<String> = used.keys().cloned().collect();
-                if let Err(e) = old.check_edit(&next, &used_ids, !used.is_empty()) {
+                if let Err(e) = old.check_edit(&next, &used_ids) {
                     return fail(400, e.to_string());
                 }
                 let t = now();

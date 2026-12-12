@@ -69,6 +69,12 @@ test('part_22 categories, a designed part, live editing and locking', async ({ b
   await dlg.getByLabel('Name').fill('Flight computer');
   await dlg.getByRole('combobox', { name: 'Category', exact: true }).selectOption({ label: 'L · Launch vehicle' });
   await dlg.getByRole('combobox', { name: 'Category, level 2' }).selectOption({ label: 'AV · Avionics' });
+  // Kind has no default: creating without choosing one is refused.
+  await expect(dlg.getByRole('button', { name: 'Designed' })).toHaveAttribute('aria-pressed', 'false');
+  await expect(dlg.getByRole('button', { name: 'Catalogue' })).toHaveAttribute('aria-pressed', 'false');
+  await dlg.getByRole('button', { name: 'Create' }).click();
+  await expect(dlg.getByText('Choose Designed or Catalogue.')).toBeVisible();
+  await dlg.getByRole('button', { name: 'Designed' }).click();
   await expect(admin.getByText(/Will be S\d\dLAV_00001_A/)).toBeVisible();
   await admin.getByRole('button', { name: 'Create' }).click();
   await expect(admin.getByRole('heading', { name: 'Flight computer' })).toBeVisible();
@@ -212,11 +218,12 @@ test('part_09 a catalogue part with a supplier; the part-number diagram (IPN-10,
   await copy.getByRole('button', { name: 'Create' }).click();
   await expect(page.getByRole('heading', { name: 'Slow epoxy' })).toBeVisible();
 
-  // New part remembers kind, category and form, and takes a supplier for a catalogue part.
+  // New part remembers category and form (never the kind), and takes a supplier for a catalogue part.
   await page.goto(`/w/${wsId}/parts`);
   await page.getByRole('button', { name: 'New part' }).first().click();
   const again = page.getByRole('dialog');
-  await expect(again.getByRole('button', { name: 'Catalogue' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(again.getByRole('button', { name: 'Catalogue' })).toHaveAttribute('aria-pressed', 'false');
+  await again.getByRole('button', { name: 'Catalogue' }).click();
   await expect(again.getByText(/Will be C\d\dGCH_00003$/)).toBeVisible();
   await again.getByLabel('Name').fill('Fast epoxy');
   await again.getByLabel('Supplier').fill('Glue Barn');

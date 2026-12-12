@@ -199,9 +199,9 @@ pub enum PartError {
     TooLong(&'static str),
     #[error("a part can have at most {MAX_PARAMETERS} parameters")]
     TooManyParameters,
-    #[error("only designed parts can be a mix")]
+    #[error("only designed parts can be a recipe")]
     MixMustBeDesigned,
-    #[error("a mix never holds stock, so it can't be serial- or lot-tracked")]
+    #[error("a recipe never holds stock, so it can't be serial- or lot-tracked")]
     MixTracking,
     #[error("this part is void, so it can't be changed")]
     Void,

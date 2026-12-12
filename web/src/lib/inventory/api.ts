@@ -533,7 +533,7 @@ async function send<T>(path: string, body: unknown): Promise<{ ok: boolean; stat
 
 // ---- §28 traceability and exchange ----------------------------------------------------------
 
-/** MAKE-09: a mix batch record. */
+/** MAKE-09: a batch of a recipe (a "mix" in the data). */
 export interface BatchRecord {
   id: string;
   number: string;

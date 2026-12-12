@@ -73,6 +73,17 @@ describe('IPN settings and categories (IPN-01..07, IPN-11)', () => {
     // Renaming is always fine; so is changing an unused category's code.
     const ok = tree.categories.map((c: any) => (c.id === 'cat-av' ? { ...c, name: 'Flight electronics' } : c.id === 'cat-tl' ? { ...c, code: 'TO' } : c));
     expect((await admin.put(inv(ws, 'tree'), { level_widths: [1, 2], categories: ok })).status).toBe(200);
+    // A level below every filed part can be added: no part number holds a code for it.
+    const deeper = [...ok, { id: 'cat-hx', parent_id: 'cat-tl', code: 'HX', name: 'Hex keys' }];
+    expect((await admin.put(inv(ws, 'tree'), { level_widths: [1, 2, 2], categories: deeper })).status).toBe(200);
+    // A level a part is filed at keeps its length.
+    const wider = deeper.map((c: any) => (c.parent_id && c.id !== 'cat-hx' ? { ...c, code: `${c.code}X` } : c));
+    const refused = await admin.put(inv(ws, 'tree'), { level_widths: [1, 3, 2], categories: wider });
+    expect(refused.status).toBe(400);
+    expect(refused.body.error).toMatch(/code length of level 2/);
+    // The filed part's number still reads the same in the deeper tree.
+    const yy = String(tree.year).padStart(2, '0');
+    expect((await admin.get(inv(ws, `parts?q=${encodeURIComponent(`S${yy}LAV_00001_A`)}`))).body.map((p: any) => p.name)).toEqual(['Flight computer']);
   });
 });
 

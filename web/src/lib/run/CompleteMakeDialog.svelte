@@ -193,10 +193,10 @@
 
       {#if plan.mixes.length}
         <section class="stack-tight" aria-labelledby="cm-mix">
-          <h3 id="cm-mix">Mixed</h3>
+          <h3 id="cm-mix">Recipes made</h3>
           {#each plan.mixes as m, k (m.part_id)}
             <label class="row wrap">
-              <span class="grow">{m.name}: {m.mixed} {m.unit ?? ''} mixed. Left over or wasted:</span>
+              <span class="grow">{m.name}: {m.mixed} {m.unit ?? ''} made. Left over or wasted:</span>
               <input class="short" inputmode="decimal" bind:value={waste[k]} />
               <span class="small muted">{m.unit ?? ''}</span>
             </label>

@@ -605,7 +605,7 @@ impl WorkspaceRoom {
             let (form, factors, tracking, name) = match &target {
                 Target::Existing(p) => {
                     if p.is_mix && row.qty.is_some() {
-                        err(format!("{} is a mix, which is never stocked", p.name));
+                        err(format!("{} is a recipe, which is never stocked", p.name));
                         continue;
                     }
                     if p.kind == Kind::Designed && row.qty.is_some() && p.latest_locked().is_none() {

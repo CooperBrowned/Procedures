@@ -372,7 +372,7 @@
       {/snippet}
       {#snippet status()}
         {#if part!.void}<span class="tag tag-warn">Void</span>{:else if part!.obsolete}<span class="tag tag-muted">Obsolete</span>{/if}
-        {#if part!.is_mix}<span class="tag">Mix</span>{/if}
+        {#if part!.is_mix}<span class="tag">Recipe</span>{/if}
         <span class="tag">{part!.kind === 'designed' ? 'Designed' : 'Catalogue'}</span>
       {/snippet}
       {#snippet meta()}

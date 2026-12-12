@@ -9,7 +9,8 @@
   // The IPN it will get is shown before it's created (IPN-11).
   let { open = $bindable(false), workspaceId, tree, category = '' }: { open: boolean; workspaceId: string; tree: TreeResponse; category?: string } = $props();
 
-  let kind = $state<Kind>('designed');
+  // No default: the kind decides revisions and can't be changed later, so it's always a choice.
+  let kind = $state<Kind | null>(null);
   let name = $state('');
   let categoryId = $state('');
   let form = $state<Form>('count');
@@ -33,13 +34,13 @@
   const templates = $derived(categoryId ? paramTemplates(tree.tree, categoryId) : []);
 
   const leaves = $derived(tree.tree.categories.filter((c) => tree.info[c.id]?.leaf));
-  const preview = $derived(categoryId ? (kind === 'designed' ? tree.info[categoryId]?.next_designed : tree.info[categoryId]?.next_catalogue) : null);
-  const suggested = $derived(suggestTracking(kind, isMix, expectedQty.trim() ? Number(expectedQty) : null, expires));
+  const preview = $derived(categoryId && kind ? (kind === 'designed' ? tree.info[categoryId]?.next_designed : tree.info[categoryId]?.next_catalogue) : null);
+  const suggested = $derived(suggestTracking(kind ?? 'catalogue', isMix, expectedQty.trim() ? Number(expectedQty) : null, expires));
 
   // Remembered on this device per workspace (create-a-catalogue-part.md): a run of similar parts
-  // shouldn't mean re-picking kind, category and form every time.
+  // shouldn't mean re-picking category and form every time. Kind is never pre-picked.
   const KEY = $derived(`procedures.newPart:${workspaceId}`);
-  function lastChoice(): { kind?: Kind; categoryId?: string; form?: Form } {
+  function lastChoice(): { categoryId?: string; form?: Form } {
     try {
       return JSON.parse(localStorage.getItem(KEY) ?? '{}');
     } catch {
@@ -52,7 +53,7 @@
       const last = lastChoice();
       name = manufacturer = mpn = expectedQty = error = supplier = supplierUrl = price = '';
       packAmount = '1';
-      if (last.kind) kind = last.kind;
+      kind = null;
       if (last.form) form = last.form;
       const remembered = last.categoryId && tree.info[last.categoryId]?.leaf ? last.categoryId : '';
       categoryId = category && tree.info[category]?.leaf ? category : remembered;
@@ -67,6 +68,7 @@
 
   async function submit(e: SubmitEvent) {
     e.preventDefault();
+    if (!kind) return void (error = 'Choose Designed or Catalogue.');
     if (!name.trim()) return void (error = 'Give the part a name.');
     if (!categoryId) return void (error = 'Pick a category. Parts go in the most specific ones (the leaves).');
     busy = true;
@@ -84,7 +86,7 @@
         mpn: kind === 'catalogue' ? mpn.trim() : '',
         parameters: templates.map((t) => ({ name: t.name, value: (paramValues[t.name] ?? '').trim(), unit: t.unit || null })).filter((p) => p.value),
       });
-      localStorage.setItem(KEY, JSON.stringify({ kind, categoryId, form }));
+      localStorage.setItem(KEY, JSON.stringify({ categoryId, form }));
       if (kind === 'catalogue' && supplier.trim()) {
         const unit = FORMS.find((f) => f.value === form)?.unit ?? 'ea';
         try {
@@ -132,7 +134,11 @@
           <button type="button" class="seg-btn" aria-pressed={kind === 'catalogue'} title="Something you buy as-is: no revisions; a manufacturer and part number." onclick={() => (kind = 'catalogue')}>Catalogue</button>
         </div>
         <!-- Titles don't show on a phone; this says what the choice means. -->
-        <span class="small muted">{kind === 'designed' ? 'Something the team designs and makes. It gets revisions (A, B…).' : 'Something bought as-is, with a manufacturer and part number. No revisions.'}</span>
+        <span class="small muted">
+          {#if kind === 'designed'}Something the team designs and makes. It gets revisions (A, B…).
+          {:else if kind === 'catalogue'}Something bought as-is, with a manufacturer and part number. No revisions.
+          {:else}Choose one; it can’t be changed later. <strong>Designed</strong>: the team designs and makes it, with revisions (A, B…). <strong>Catalogue</strong>: bought as-is, no revisions.{/if}
+        </span>
       </div>
       <label>Name <input bind:value={name} maxlength="200" required /></label>
       <CategoryPicker tree={tree.tree} bind:value={categoryId} />
@@ -179,8 +185,8 @@
       {/if}
 
       {#if kind === 'designed'}
-        <!-- PART-03: only designed parts can be mixes. -->
-        <label class="row"><input type="checkbox" bind:checked={isMix} /> Mix (a phantom assembly: built as part of its parent, never stocked)</label>
+        <!-- PART-03: only designed parts can be recipes (internally "mixes"). -->
+        <label class="row"><input type="checkbox" bind:checked={isMix} /> Recipe (usually by mass: made inside whatever uses it, never stocked)</label>
       {/if}
 
       <details>

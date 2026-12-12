@@ -1007,7 +1007,7 @@ impl WorkspaceRoom {
             return part_fail(PartError::Void);
         }
         if p.is_mix {
-            return fail(400, "a mix is made inside its parent and never stocked");
+            return fail(400, "a recipe is made inside whatever uses it and never stocked");
         }
         let revision_id = match p.kind {
             Kind::Catalogue => None,

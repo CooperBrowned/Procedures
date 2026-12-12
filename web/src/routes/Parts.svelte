@@ -263,7 +263,7 @@
                 <span class="item-title-line">
                   <span class="item-name">{p.name}</span>
                   {#if p.void}<span class="tag tag-warn">Void</span>{:else if p.obsolete}<span class="tag tag-muted">Obsolete</span>{/if}
-                  {#if p.is_mix}<span class="tag">Mix</span>{/if}
+                  {#if p.is_mix}<span class="tag">Recipe</span>{/if}
                   {#if p.kind === 'designed' && !p.released}<span class="tag tag-draft">Draft</span>{/if}
                 </span>
                 <span class="item-meta"><span class="mono">{p.ipn}</span>{#if catName(p)}{' · '}{catName(p)}{/if}</span>

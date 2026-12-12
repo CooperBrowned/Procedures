@@ -248,7 +248,7 @@ impl WorkspaceRoom {
                     problems.push(format!("Only serial parts are installed or removed; {} is used up instead.", p.name));
                 }
                 if verb == "makes" && p.is_mix {
-                    problems.push(format!("{} is a mix: it's made and used inside the run, never as an output.", p.name));
+                    problems.push(format!("{} is a recipe: it's made and used inside the run, never as an output.", p.name));
                 }
             }
         }
@@ -597,7 +597,7 @@ impl WorkspaceRoom {
         for (mix, mixed) in self.mix_amounts(&d) {
             let waste = c.mixes.iter().find(|m| m.part_id == mix).and_then(|m| Qty::parse(&m.waste)).unwrap_or(Qty::ZERO);
             if waste.is_negative() || waste > mixed {
-                return fail(400, "waste can't be negative or more than was mixed");
+                return fail(400, "waste can't be negative or more than was made");
             }
             let bid = id()?;
             let number = self.next_batch(&mix, batches.iter().filter(|(_, p, _)| p == &mix).count())?;

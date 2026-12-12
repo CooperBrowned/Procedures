@@ -55,9 +55,9 @@ Start: a team member's `/` (Home, titled **Personal**, error where the procedure
 6. **Create**, and **Create and add another**, which keeps kind, category and unit form.
 7. **Mix** only appears for Made here.
 
-**Taps:** 11 (new user) · 5 (veteran: remembered kind and category, Create and add another)
+**Taps:** 11 (new user) · 6 (veteran: remembered category, Create and add another; kind is always chosen)
 
-**Veteran shortcuts:** remembered kind/category/form; type-ahead category; Create and add another;
+**Veteran shortcuts:** remembered category/form (kind is always a deliberate choice, never pre-picked); type-ahead category; Create and add another;
 **Copy to a new part** for near-duplicates ([copy-a-part.md](copy-a-part.md)); CSV import for big
 batches ([import-parts-from-csv.md](import-parts-from-csv.md)).
 
@@ -70,7 +70,7 @@ batches ([import-parts-from-csv.md](import-parts-from-csv.md)).
 
 ## Changes needed
 
-- [ ] Kind labels and visible help; remember last kind, category and form per device
+- [ ] Kind labels and visible help; remember last category and form per device (never the kind)
   (`web/src/lib/inventory/NewPartDialog.svelte`).
 - [ ] Hide **Mix** for catalogue parts (`NewPartDialog.svelte`).
 - [ ] Same-MPN warning (needs a lookup on the parts list API, `api.ts`).

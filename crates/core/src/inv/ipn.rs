@@ -123,8 +123,8 @@ pub enum IpnError {
     Undecodable(String),
     #[error("category \"{0}\" has parts filed under it, so its code, place and subcategories can't change until the next year")]
     FrozenCategory(String),
-    #[error("level widths can't change once a part is filed in this year")]
-    FrozenWidths,
+    #[error("the code length of level {0} can't change: parts this year are filed at or below it")]
+    FrozenWidths(usize),
 }
 
 fn is_code_char(c: char) -> bool {
@@ -284,14 +284,19 @@ impl YearTree {
     }
 
     /// IPN-06: may `self` (the stored tree) become `next`? `used` holds the ids of categories
-    /// that parts are filed under in this year; `year_has_parts` freezes the level widths.
-    pub fn check_edit(&self, next: &YearTree, used: &BTreeSet<String>, year_has_parts: bool) -> Result<(), IpnError> {
+    /// that parts are filed under in this year. A level's code length is frozen only down to the
+    /// deepest of them: a part's number holds codes for its own levels and no deeper, so levels
+    /// below every filed part (or new ones) can change without touching or misreading a number.
+    pub fn check_edit(&self, next: &YearTree, used: &BTreeSet<String>) -> Result<(), IpnError> {
         next.validate()?;
         if next.year != self.year {
             return Err(IpnError::BadYear);
         }
-        if year_has_parts && next.level_widths != self.level_widths {
-            return Err(IpnError::FrozenWidths);
+        let deepest = used.iter().filter_map(|id| self.path(id)).map(|p| p.len()).max().unwrap_or(0);
+        for level in 0..deepest {
+            if next.level_widths.get(level) != self.level_widths.get(level) {
+                return Err(IpnError::FrozenWidths(level + 1));
+            }
         }
         for id in used {
             let old_path = self.path(id).ok_or(IpnError::UnknownCategory)?;
@@ -527,27 +532,49 @@ mod tests {
         // Renaming is always fine.
         let mut next = old.clone();
         next.categories[1].name = "Avionics & Telemetry".into();
-        assert!(old.check_edit(&next, &used, true).is_ok());
-        // Unused categories can change freely.
+        assert!(old.check_edit(&next, &used).is_ok());
+        // Unused categories can change freely, and a level can be added below every filed part.
         let mut next = old.clone();
         next.categories[2].code = "SX".into();
         next.categories.push(cat("gen-x", Some("comp-ab"), "Q1"));
         let next = YearTree { level_widths: vec![1, 2, 2], ..next };
-        assert!(old.check_edit(&next, &used, false).is_ok());
-        assert_eq!(old.check_edit(&next, &used, true), Err(IpnError::FrozenWidths));
+        assert!(old.check_edit(&next, &used).is_ok());
+        // A level a filed part reaches keeps its code length.
+        let mut wider = old.clone();
+        for c in wider.categories.iter_mut().filter(|c| c.parent_id.is_some()) {
+            c.code.push('X');
+        }
+        let wider = YearTree { level_widths: vec![1, 3], ..wider };
+        assert_eq!(old.check_edit(&wider, &used), Err(IpnError::FrozenWidths(2)));
+        // With parts only on a top-level leaf, only level 1 is frozen.
+        let top: BTreeSet<String> = ["gen".to_string()].into();
+        assert!(old.check_edit(&wider, &top).is_ok());
+        let mut shallow = old.clone();
+        for c in shallow.categories.iter_mut().filter(|c| c.parent_id.is_none()) {
+            c.code.push('X');
+        }
+        let shallow = YearTree { level_widths: vec![2, 2], ..shallow };
+        assert_eq!(old.check_edit(&shallow, &top), Err(IpnError::FrozenWidths(1)));
+        // A number filed before the change still reads the same after it.
+        let s = Scheme::default();
+        let before = format_ipn(&s, Kind::Catalogue, &old, "gen", 13, None).unwrap();
+        assert_eq!(decode(&s, std::slice::from_ref(&wider), &before).unwrap().category_id, "gen");
+        let mut deeper = YearTree { level_widths: vec![1, 2, 2], ..old.clone() };
+        deeper.categories.push(cat("comp-ab-x", Some("comp-ab"), "Q1"));
+        assert_eq!(decode(&s, &[deeper], &before).unwrap().category_id, "gen");
         // A used category's code, its ancestors' codes, and its leafness are frozen.
         let mut next = old.clone();
         next.categories[1].code = "AX".into();
-        assert!(matches!(old.check_edit(&next, &used, true), Err(IpnError::FrozenCategory(_))));
+        assert!(matches!(old.check_edit(&next, &used), Err(IpnError::FrozenCategory(_))));
         let mut next = old.clone();
         next.categories[0].code = "Q".into();
-        assert!(matches!(old.check_edit(&next, &used, true), Err(IpnError::FrozenCategory(_))));
+        assert!(matches!(old.check_edit(&next, &used), Err(IpnError::FrozenCategory(_))));
         let mut next = YearTree { level_widths: vec![1, 2, 2], ..old.clone() };
         next.categories.push(cat("sub", Some("liq-av"), "ZZ"));
-        assert!(matches!(old.check_edit(&next, &used, false), Err(IpnError::FrozenCategory(_))));
+        assert!(matches!(old.check_edit(&next, &used), Err(IpnError::FrozenCategory(_))));
         let mut next = old.clone();
         next.categories.retain(|c| c.id != "liq-av");
-        assert!(matches!(old.check_edit(&next, &used, true), Err(IpnError::FrozenCategory(_))));
+        assert!(matches!(old.check_edit(&next, &used), Err(IpnError::FrozenCategory(_))));
     }
 
     #[test]

@@ -180,7 +180,7 @@
     {/if}
     </div>
   </div>
-  {#if part.is_mix}<p class="small muted">A mix’s BOM is its recipe for 1 {unit === 'g' ? 'g (shown per kg)' : unit}. Using the mix in another BOM scales it.</p>{/if}
+  {#if part.is_mix}<p class="small muted">A recipe’s BOM is its ingredients for 1 {unit === 'g' ? 'g (shown per kg)' : unit}. Using the recipe in another BOM scales it.</p>{/if}
   {#if lockedBy && editable}<p class="small lease-note" aria-live="polite">✎ {lockedBy.name} is editing this BOM…</p>{/if}
 
   {#if !view}

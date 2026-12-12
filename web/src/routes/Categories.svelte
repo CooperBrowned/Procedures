@@ -33,7 +33,6 @@
   const yearParam = $derived(router.param('year'));
   const isAdmin = $derived(ws?.role === 'admin' && !ws.archived);
   const editable = $derived(isAdmin && !!tree?.current);
-  const anyUsed = $derived(!!tree && Object.keys(tree.used).length > 0);
 
   async function load() {
     try {
@@ -69,6 +68,9 @@
     return out;
   });
   const prefix = (cid: string) => tree?.info[cid]?.prefix ?? '';
+  // IPN-06: a level's code length is fixed down to the deepest level parts are filed at this year;
+  // levels below that (or a new one) can still change. (The server refuses it too.)
+  const fixedLevels = $derived(Math.max(0, ...Object.keys(tree?.used ?? {}).map((cid) => (byId.get(cid) ? depth(byId.get(cid)!) + 1 : 0))));
 
   function toggle(cid: string) {
     const next = new Set(openIds);
@@ -289,15 +291,14 @@
       <div class="row wrap">
         <button class="button" onclick={() => openAdd(null)}>Add top-level category</button>
       </div>
-      {#if anyUsed}
-        <p class="small muted">Code length per level: <span class="mono">{levelWidths.join(', ')}</span> (fixed: parts are filed this year).</p>
-      {:else}
-        <form class="row wrap" onsubmit={saveWidths}>
-          <label class="small">Code length per level <input class="mono short" bind:value={widths} aria-describedby="widths-help" /></label>
-          <span id="widths-help" class="small muted grow">e.g. “1, 2”: one character for the top level, two for the next.</span>
-          <button class="button small" disabled={busy || widths === levelWidths.join(', ')}>Save</button>
-        </form>
-      {/if}
+      <form class="row wrap" onsubmit={saveWidths}>
+        <label class="small">Code length per level <input class="mono short" bind:value={widths} aria-describedby="widths-help" /></label>
+        <span id="widths-help" class="small muted grow">
+          e.g. “1, 2, 2”: one character for the top level, two for each level below.
+          {#if fixedLevels}{fixedLevels === 1 ? 'The first level is' : `The first ${fixedLevels} levels are`} fixed: part numbers this year use {fixedLevels === 1 ? 'it' : 'them'}. Levels below can change, or add one.{/if}
+        </span>
+        <button class="button small" disabled={busy || widths === levelWidths.join(', ')}>Save</button>
+      </form>
     {/if}
 
     <Dialog bind:open={editing.open} title={editing.id ? (editFrozen ? 'Rename category' : 'Edit category') : editing.parent ? `Add a sub-category to ${byId.get(editing.parent)?.name ?? ''}` : 'Add a top-level category'}>

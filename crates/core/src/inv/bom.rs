@@ -112,7 +112,7 @@ pub enum BomError {
     NeedsRevision(String),
     #[error("{0} is a catalogue part, so its line can't name a revision")]
     NoRevisionAllowed(String),
-    #[error("a mix can't be made as an output: it never holds stock")]
+    #[error("a recipe can't be made as an output: it never holds stock")]
     MixOutput,
     #[error("a procedure can make at most {MAX_OUTPUTS} different parts")]
     TooManyOutputs,

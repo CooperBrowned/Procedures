@@ -22,7 +22,7 @@ The page, top to bottom:
 
 - An example part number ("Part numbers look like S26LAV_00001_A…") and "N of M numbers used".
 - **Year NN**, with a year dropdown once there's more than one.
-- **Code length per level** (e.g. "1, 2"), fixed once a part is filed this year.
+- **Code length per level** (e.g. "1, 2"). A level is fixed once a part this year is filed at it or below; deeper levels, or a new one, can still change.
 - The category tree: per row a **Code** and **Name**, **Add sub-category**, **Parameters (n)**, **×**.
   Each leaf shows the next part numbers. Used categories show "N parts" and a fixed code.
 - **Add top-level category**, **Discard** (when changed), **Save categories**: one save for the
