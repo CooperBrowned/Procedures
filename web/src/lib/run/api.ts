@@ -160,7 +160,26 @@ export interface RunFilters {
 
 const seg = encodeURIComponent;
 
+/** A comment from an earlier run, shown under the same step in the editor. */
+export interface PastComment {
+  id: string;
+  run_id: string;
+  node_id: string;
+  by: string;
+  by_name: string | null;
+  text: string;
+  edited: boolean;
+  images: ImageAttachment[];
+  created_ms: number;
+  run_name: string;
+  run_number: number | null;
+  letter: string;
+  run_completed: boolean;
+}
+
 export const runsApi = {
+  /** Every comment from this procedure's runs, newest first; `incomplete` while older runs are still being copied in. */
+  pastComments: (procedureId: string) => api<{ comments: PastComment[]; incomplete: boolean }>(`/api/procedures/${seg(procedureId)}/run-comments`),
   create: (event: EventDraft) => api<{ id: string }>('/api/runs', { method: 'POST', body: JSON.stringify({ event }) }),
   get: (id: string) => api<RunDetail>(`/api/runs/${seg(id)}`),
   history: (id: string) => api<History>(`/api/runs/${seg(id)}/events`),

@@ -113,6 +113,29 @@ pub struct RunRoom {
     loaded: RefCell<Option<Loaded>>,
 }
 
+/// One `run_comments` row (migration 0008), replaced whole.
+fn comment_row(db: &D1Database, meta: &Meta, c: &procedures_core::run::Comment, created_ms: u64) -> Result<D1PreparedStatement> {
+    let images = serde_json::to_string(&c.images)?;
+    stmt(
+        db,
+        "INSERT OR REPLACE INTO run_comments (id, run_id, procedure_id, node_id, by_user, text, edited, images, hidden, created_ms)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        &[
+            s(&c.id),
+            s(&meta.run_id),
+            s(&meta.procedure_id),
+            s(&c.node_id),
+            s(&c.by),
+            s(c.versions.last().map_or("", |v| v.as_str())),
+            n((c.versions.len() > 1) as u64),
+            s(&images),
+            n(c.hidden as u64),
+            n(created_ms),
+        ],
+    )
+    .map_err(api_err)
+}
+
 fn json_response<T: Serialize>(v: &T, status: u16) -> Result<Response> {
     Ok(Response::from_json(v)?.with_status(status))
 }
@@ -535,6 +558,41 @@ impl RunRoom {
                 .map_err(api_err)?,
             );
         }
+        // The editor's past-run comments (migration 0008): each comment touched here, as it is now.
+        let touched: Vec<&Event> = appended
+            .iter()
+            .filter(|e| e.status == EventStatus::Accepted)
+            .filter(|e| {
+                matches!(e.body, EventBody::CommentAdded { .. } | EventBody::CommentEdited { .. } | EventBody::CommentHidden { .. })
+            })
+            .collect();
+        for e in touched {
+            match &e.body {
+                EventBody::CommentAdded { comment_id, .. } => {
+                    if let Some(c) = state.comments.get(comment_id) {
+                        batch.push(comment_row(db, &meta, c, e.wall_ms)?);
+                    }
+                }
+                EventBody::CommentEdited { comment_id, .. } | EventBody::CommentHidden { comment_id } => {
+                    if let Some(c) = state.comments.get(comment_id) {
+                        batch.push(
+                            stmt(
+                                db,
+                                "UPDATE run_comments SET text = ?2, edited = ?3, hidden = ?4 WHERE id = ?1",
+                                &[
+                                    s(&c.id),
+                                    s(c.versions.last().map_or("", |v| v.as_str())),
+                                    n((c.versions.len() > 1) as u64),
+                                    n(c.hidden as u64),
+                                ],
+                            )
+                            .map_err(api_err)?,
+                        );
+                    }
+                }
+                _ => {}
+            }
+        }
         for e in appended {
             let action = match (&e.status, &e.body) {
                 (EventStatus::Rejected(_), _) => Some("sync.rejected"),
@@ -555,6 +613,32 @@ impl RunRoom {
         }
         db.batch(batch).await?;
         Ok(())
+    }
+
+    /// Copy every comment in this run to the D1 index (runs from before migration 0008).
+    /// Idempotent: rows are replaced as they are now.
+    async fn index_comments(&self, db: &D1Database) -> Result<usize> {
+        let log = self.read_log()?;
+        let (meta, comments) = {
+            let guard = self.loaded.borrow();
+            let l = guard.as_ref().expect("loaded");
+            (l.meta.clone(), l.index.state.comments.clone())
+        };
+        let mut batch = Vec::new();
+        for c in comments.values() {
+            let created = log
+                .iter()
+                .find(|e| {
+                    e.status == EventStatus::Accepted
+                        && matches!(&e.body, EventBody::CommentAdded { comment_id, .. } if comment_id == &c.id)
+                })
+                .map_or(0, |e| e.wall_ms);
+            batch.push(comment_row(db, &meta, c, created)?);
+        }
+        let count = batch.len();
+        batch.push(stmt(db, "UPDATE runs SET comments_indexed = 1 WHERE id = ?1", &[s(&meta.run_id)]).map_err(api_err)?);
+        db.batch(batch).await?;
+        Ok(count)
     }
 
     fn stored_event(&self, id: &str) -> Result<Option<Event>> {
@@ -662,6 +746,11 @@ impl DurableObject for RunRoom {
                     self.broadcast(&self.payload_json()?);
                 }
                 json_response(&serde_json::json!({ "results": results }), 200)
+            }
+            (Method::Post, "/index-comments") => {
+                let db = d1(&self.env).map_err(api_err)?;
+                let count = self.index_comments(&db).await?;
+                json_response(&serde_json::json!({ "comments": count }), 200)
             }
             (Method::Get, "/make") => {
                 let ws = header(&req, "X-Workspace-Id");

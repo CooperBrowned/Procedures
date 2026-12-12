@@ -9,6 +9,8 @@
   import { verificationTypeLabel, type VerificationType } from './content';
   import { addImage, addVerification, moveVerificationTo, readVerification, verificationMaps, type OutlineNode } from './doc';
   import { startSort } from './sortable';
+  import PastComments from './PastComments.svelte';
+  import { usePastComments } from './past-comments.svelte';
   import StepPreview from './StepPreview.svelte';
   import VerificationRow from './VerificationRow.svelte';
   import { useUndoable } from './undo';
@@ -75,6 +77,8 @@
   }
 
   const undoable = useUndoable();
+  const pastFor = usePastComments();
+  const pastComments = $derived(pastFor(node.id));
   let preview = $state(false);
   let uploading = $state<{ done: number; of: number } | null>(null);
   let dropping = $state(false);
@@ -221,6 +225,14 @@
     {#if title}
       <YTextField text={title} wrap label={`Step ${number} title`} placeholder={depth === 0 ? 'Step title' : 'Substep title'} maxlength={200} readonly={!editable} class="node-title" onfocus={focus} onblur={() => onpresence(null)} />
     {/if}
+    {#if !expanded && pastComments.length}
+      {@const k = pastComments.length}
+      <span class="past-count" role="img" aria-label={`${k} comment${k === 1 ? '' : 's'} from past runs`} title={`${k} comment${k === 1 ? '' : 's'} from past runs`}
+        ><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"
+          ><path d="M3 3h10a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H7l-3 2.5V11H3a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" /></svg
+        >{k}</span
+      >
+    {/if}
     {#each editingHere as p (p.key)}
       <span class="peer-dot" style={`--peer:${p.color}`} title={`${p.name} is editing this`} role="img" aria-label={`${p.name} is editing this`}>{p.name.slice(0, 1)}</span>
     {/each}
@@ -236,6 +248,8 @@
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div class="node-body stack" class:drop-target={dropping} data-drop-label={`Drop to add to step ${number}`} onpaste={onPaste} ondragover={onDragOver} ondragleave={onDragLeave} ondrop={onDrop}>
       {#if !panel}{@render modeSwitch()}{/if}
+      <!-- First, so the step can be fixed with what runners said in mind. One line until opened. -->
+      {#if pastComments.length}<PastComments comments={pastComments} nodeId={node.id} {number} />{/if}
       {#if preview}
         <StepPreview {number} title={titleText} instructions={instructionText} {images} {verifications} />
       {:else}

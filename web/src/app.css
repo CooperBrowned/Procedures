@@ -3929,6 +3929,22 @@ button.row-caret:hover {
   transform: rotate(90deg);
 }
 
+/* Step list (editor): this step has comments from past runs. */
+.past-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  flex: none;
+}
+
+.past-comments {
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--border);
+}
+
 .count-badge {
   min-width: 20px;
   height: 20px;

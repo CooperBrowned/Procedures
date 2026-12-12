@@ -1,7 +1,7 @@
 # Change a procedure that's already locked
 
 **Who:** lead / solo · **How often:** weekly · **Device:** desktop, mostly ·
-**Requirements:** REV-01, REV-02, REV-03, REV-07, REV-08
+**Requirements:** REV-01, REV-02, REV-03, REV-07, REV-08, EDIT-22
 
 ## Starting point
 
@@ -20,6 +20,11 @@ means a new revision (Rev B) that starts as a copy of Rev A.
   can't change. Edits go into a new revision." (`Revision.svelte`). Also in that page's **⋯**.
 
 Either way the new draft opens at `/p/:id/rev/B` with Rev A's content. No confirmation.
+
+Each step in the draft has **Comments from past runs (N)** under it when runs left comments on
+that step: who, **Rev A Run 3** (a link to the run), when, the text and photos. It's collapsed until
+opened and missing when there are none, so the fix for step 4 can start from what people wrote
+about step 4 (EDIT-22).
 
 **Taps:** 3 solo · 5 team member · **Screens:** 2–3
 

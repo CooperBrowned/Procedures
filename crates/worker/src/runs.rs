@@ -164,8 +164,8 @@ pub async fn create(req: Request, env: &Env) -> Result<Response, ApiError> {
         &db,
         // RUN-03a: the next number in this procedure, assigned in the same statement so two runs
         // created at once can't get the same one (and a retried create keeps its number).
-        "INSERT OR IGNORE INTO runs (id, procedure_id, revision_id, content_hash, name, state, created_by, created_ms, updated_ms, number)
-         VALUES (?1, ?2, ?3, ?4, ?5, 'open', ?6, ?7, ?7, (SELECT COALESCE(MAX(number), 0) + 1 FROM runs WHERE procedure_id = ?2))",
+        "INSERT OR IGNORE INTO runs (id, procedure_id, revision_id, content_hash, name, state, created_by, created_ms, updated_ms, number, comments_indexed)
+         VALUES (?1, ?2, ?3, ?4, ?5, 'open', ?6, ?7, ?7, (SELECT COALESCE(MAX(number), 0) + 1 FROM runs WHERE procedure_id = ?2), 1)",
         &[s(&run_id), s(&rev.procedure_id), s(&rev.id), s(&hash), s(&name), s(&user.id), n(now)],
     )?])
     .await?;
@@ -447,6 +447,87 @@ pub async fn list(req: &Request, env: &Env, procedure_id: &str) -> Result<Respon
     sql += " ORDER BY r.created_ms DESC LIMIT 200";
     let rows: Vec<RunRow> = all(&db, &sql, &args).await?;
     http::json(&rows)
+}
+
+/// Runs whose comments a request copies into the index at most (each is a subrequest).
+const INDEX_PER_REQUEST: usize = 25;
+
+/// GET /api/procedures/{id}/run-comments — every visible comment from this procedure's runs, by
+/// step, newest first: the editor shows them under the same step in the next revision. Runs from
+/// before the index (migration 0008) are copied in here, a few per request; `incomplete` says
+/// there are more to copy.
+pub async fn past_comments(req: &Request, env: &Env, procedure_id: &str) -> Result<Response, ApiError> {
+    let user = require_user(req, env).await?;
+    let db = d1(env)?;
+    let access = require(&db, &user, Kind::Procedure, procedure_id, Role::Viewer).await?;
+    #[derive(Deserialize)]
+    struct Id {
+        id: String,
+    }
+    let todo: Vec<Id> = all(
+        &db,
+        "SELECT id FROM runs WHERE procedure_id = ?1 AND comments_indexed = 0 ORDER BY created_ms DESC LIMIT ?2",
+        &[s(procedure_id), n(INDEX_PER_REQUEST as u64 + 1)],
+    )
+    .await?;
+    let incomplete = todo.len() > INDEX_PER_REQUEST;
+    for r in todo.iter().take(INDEX_PER_REQUEST) {
+        let resp = call(env, &r.id, Method::Post, "/index-comments", &user, Some(access.role), None).await?;
+        // A run whose Durable Object never started has no comments.
+        if resp.status_code() == 403 {
+            db.batch(vec![stmt(&db, "UPDATE runs SET comments_indexed = 1 WHERE id = ?1", &[s(&r.id)])?]).await?;
+        }
+    }
+    #[derive(Deserialize)]
+    struct Row {
+        id: String,
+        run_id: String,
+        node_id: String,
+        by_user: String,
+        by_name: Option<String>,
+        text: String,
+        #[serde(deserialize_with = "crate::db::int_bool")]
+        edited: bool,
+        images: String,
+        created_ms: f64,
+        run_name: String,
+        run_number: Option<f64>,
+        letter: String,
+        #[serde(deserialize_with = "crate::db::int_bool")]
+        run_completed: bool,
+    }
+    let rows: Vec<Row> = all(
+        &db,
+        "SELECT c.id, c.run_id, c.node_id, c.by_user, u.display_name AS by_name, c.text, c.edited, c.images, c.created_ms,
+                r.name AS run_name, r.number AS run_number, v.letter, r.state = 'completed' AS run_completed
+         FROM run_comments c JOIN runs r ON r.id = c.run_id JOIN revisions v ON v.id = r.revision_id
+         LEFT JOIN users u ON u.id = c.by_user
+         WHERE c.procedure_id = ?1 AND c.hidden = 0 AND r.inactive = 0
+         ORDER BY c.created_ms DESC LIMIT 2000",
+        &[s(procedure_id)],
+    )
+    .await?;
+    let comments: Vec<serde_json::Value> = rows
+        .into_iter()
+        .map(|r| {
+            serde_json::json!({
+                "id": r.id,
+                "run_id": r.run_id,
+                "node_id": r.node_id,
+                "by": r.by_user,
+                "by_name": r.by_name,
+                "text": r.text,
+                "edited": r.edited,
+                "images": serde_json::from_str::<serde_json::Value>(&r.images).unwrap_or_else(|_| serde_json::json!([])),
+                "created_ms": r.created_ms as u64,
+                "run_name": r.run_name,
+                "run_number": r.run_number.map(|x| x as u64),
+                "letter": r.letter,
+                "run_completed": r.run_completed,
+            })
+        })
+        .collect();
+    http::json(&serde_json::json!({ "comments": comments, "incomplete": incomplete }))
 }
 
 /// GET /api/assigned — RUN-04: open runs assigned to me that I can open.

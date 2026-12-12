@@ -36,6 +36,7 @@
   import { MakeState, provideMake } from './make.svelte';
   import MakePanel from './MakePanel.svelte';
   import NodeCard from './NodeCard.svelte';
+  import { providePastComments } from './past-comments.svelte';
   import { revisionApi, type Snapshot } from './revisions';
   import { startSort } from './sortable';
   import { createUndoManager, provideUndo, useUndoable } from './undo';
@@ -50,6 +51,8 @@
 
   // svelte-ignore state_referenced_locally
   const make = provideMake(new MakeState(workspaceId));
+  // svelte-ignore state_referenced_locally
+  const pastFor = providePastComments(procedureId);
 
   let steps = $state<OutlineNode[]>([]);
   let version = $state(0);
@@ -811,6 +814,14 @@
     <button class="edit-link" onclick={(e) => clickRow(e, n.id)} aria-current={n.id === currentId ? 'step' : undefined}>
       <span class="num">{number}</span>
       <span class="grow edit-link-title" class:muted={!title}>{title || 'Untitled'}</span>
+      {#if pastFor(n.id).length}
+        {@const k = pastFor(n.id).length}
+        <span class="past-count" role="img" aria-label={`${k} comment${k === 1 ? '' : 's'} from past runs`} title={`${k} comment${k === 1 ? '' : 's'} from past runs`}
+          ><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"
+            ><path d="M3 3h10a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H7l-3 2.5V11H3a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" /></svg
+          >{k}</span
+        >
+      {/if}
       {#each status.peers.filter((p) => p.node === n.id) as p (p.key)}
         <span class="peer-dot" style={`--peer:${p.color}`} title={`${p.name} is editing this`} role="img" aria-label={`${p.name} is editing this`}>{p.name.slice(0, 1)}</span>
       {/each}

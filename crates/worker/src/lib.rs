@@ -157,6 +157,7 @@ async fn route(req: Request, env: &Env) -> std::result::Result<Response, ApiErro
         (Method::Post, ["api", "runs", id, "complete"]) => runs::complete(req, env, id).await,
         (Method::Get, ["api", "runs", id, "ws"]) => runs::socket(req, env, id).await,
         (Method::Get, ["api", "procedures", id, "runs"]) => runs::list(&req, env, id).await,
+        (Method::Get, ["api", "procedures", id, "run-comments"]) => runs::past_comments(&req, env, id).await,
         (Method::Get, ["api", "assigned"]) => runs::assigned(&req, env).await,
 
         (Method::Get, ["api", "storage"]) => images::meter(&req, env).await,

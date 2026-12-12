@@ -70,6 +70,12 @@ test('ui_01 write, lock and run a procedure', async ({ page }) => {
   const bar = page.getByRole('toolbar', { name: 'Step actions' });
   await expect(bar).toBeInViewport();
 
+  // A comment on step 1, for whoever writes the next revision.
+  await page.getByRole('button', { name: /Additional Comments/ }).click();
+  await page.getByPlaceholder('Add a comment').fill('O-ring was dry, grease it first');
+  await page.getByRole('button', { name: 'Comment', exact: true }).click();
+  await expect(page.locator('.comment').filter({ hasText: 'O-ring was dry' })).toBeVisible();
+
   // Step 1: tick, complete. Step 2: type a value and complete straight away (it's sent first).
   await page.getByRole('checkbox', { name: /Seal intact/ }).click();
   await bar.getByRole('button', { name: 'Complete', exact: true }).click();
@@ -81,6 +87,20 @@ test('ui_01 write, lock and run a procedure', async ({ page }) => {
   await bar.getByRole('button', { name: 'Complete run' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Complete run' }).click();
   await expect(page.getByRole('status').filter({ hasText: /Completed by .* read-only/ })).toBeVisible();
+
+  // Rev B: the step shows what was said about it in the run.
+  await page.goto(procedurePath);
+  await page.getByRole('button', { name: 'More actions' }).first().click();
+  await page.getByRole('menuitem', { name: 'New revision' }).click();
+  await expect(page).toHaveURL(/\/rev\/B$/);
+  const step1 = page.locator('[data-node-id]').filter({ has: page.getByLabel('Step 1 title') }).first();
+  const past = step1.getByRole('button', { name: /Comments from past runs/ });
+  await expect(past).toBeVisible();
+  await expect(page.getByRole('button', { name: /Comments from past runs/ })).toHaveCount(1);
+  await past.click();
+  const comment = step1.locator('.past-comments .comment');
+  await expect(comment).toContainText('O-ring was dry, grease it first');
+  await expect(comment.getByRole('link', { name: 'Rev A Run 1' })).toBeVisible();
 });
 
 test('ui_05 every page passes axe WCAG 2.1 AA checks', async ({ page }) => {

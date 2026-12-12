@@ -245,3 +245,50 @@ describe('the Runs view and run search (check-on-the-teams-runs.md, UI-07)', () 
     expect((await stranger.get(`/api/runs/search?q=${encodeURIComponent('Igniter')}`)).body).toEqual([]);
   });
 });
+
+describe('comments from past runs (editor)', () => {
+  it('a new revision’s steps show what was said about them in earlier runs', async () => {
+    const q = await lockedProcedure(owner, 'Commented');
+    const dev = device();
+    const { runId } = await startRun(owner, dev, q, { name: 'Bench' });
+    const kept = uuidv7();
+    const gone = uuidv7();
+    const r = await submit(
+      owner,
+      dev,
+      runId,
+      { type: 'comment.added', payload: { node_id: q.s1, comment_id: kept, text: 'Meter reads high', images: [] } },
+      { type: 'comment.edited', payload: { comment_id: kept, text: 'Meter reads 0.2 high' } },
+      { type: 'comment.added', payload: { node_id: q.s2, comment_id: gone, text: 'oops', images: [] } },
+      { type: 'comment.hidden', payload: { comment_id: gone } },
+    );
+    expect(r.results.map((x) => x.status)).toEqual(Array(4).fill('accepted'));
+
+    // The next revision's draft keeps the step's id, so the comment finds it.
+    const revB = (await owner.post(`/api/procedures/${q.procedureId}/revisions`)).body.id as string;
+    await until(async () => (await owner.get(`/api/revisions/${revB}`)).body.content?.steps?.[0]?.id === q.s1, 5000, 'draft seeded');
+
+    const get = async (c: Client) => c.get(`/api/procedures/${q.procedureId}/run-comments`);
+    let res = await get(owner);
+    expect(res.status).toBe(200);
+    expect(res.body.incomplete).toBe(false);
+    expect(res.body.comments).toHaveLength(1);
+    const c = res.body.comments[0];
+    expect(c).toMatchObject({ id: kept, run_id: runId, node_id: q.s1, text: 'Meter reads 0.2 high', edited: true, letter: 'A', run_number: 1, by_name: 'Run Owner', images: [] });
+    expect(c.created_ms).toBeGreaterThan(0);
+
+    // Runs from before the index are copied in the first time it's asked for.
+    sql(`DELETE FROM run_comments WHERE run_id = '${runId}'`);
+    sql(`UPDATE runs SET comments_indexed = 0 WHERE id = '${runId}'`);
+    res = await get(owner);
+    expect(res.body.comments).toEqual([c]);
+    expect(sql<{ n: number }>(`SELECT comments_indexed AS n FROM runs WHERE id = '${runId}'`)[0]!.n).toBe(1);
+
+    // Viewers read them; people without access don't.
+    const viewerEmail = email('example.test');
+    const viewer = await Client.login(viewerEmail);
+    expect((await get(viewer)).status).not.toBe(200);
+    await owner.post(`/api/procedures/${q.procedureId}/shares`, { kind: 'email', email: viewerEmail, role: 'viewer' });
+    expect((await get(viewer)).body.comments).toHaveLength(1);
+  });
+});
