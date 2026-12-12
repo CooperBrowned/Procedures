@@ -40,7 +40,10 @@ async function deliver(page: Page, selector: string, kind: 'paste' | 'drop', byt
   );
 }
 
-test('img_01 pictures go in by picker, paste and drop, and open full screen', async ({ page }) => {
+test('img_01 pictures go in by picker, paste and drop, and open full screen', async ({ page, browserName }) => {
+  // Pastes are simulated: Firefox ignores a made-up paste carrying a file, and WebKit's driver
+  // can't grant clipboard access. Like the offline test, they run in Chromium only.
+  const pastes = browserName === 'chromium';
   await page.goto('/');
   const email = `img-${test.info().project.name}-${Date.now()}@example.test`;
   expect(await page.evaluate(async (email) => (await fetch('/auth/test-login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, name: 'Pat' }) })).status, email)).toBe(200);
@@ -61,21 +64,26 @@ test('img_01 pictures go in by picker, paste and drop, and open full screen', as
   ]);
   await expect(thumbs).toHaveCount(2);
 
+  let count = 2;
+
   // A pasted screenshot goes in at the cursor, named after the step.
   const text = page.getByLabel('Step 1 instructions');
   await text.fill('Line one\nLine two');
-  await text.evaluate((t: HTMLTextAreaElement) => t.setSelectionRange(8, 8));
-  await deliver(page, 'textarea[aria-label="Step 1 instructions"]', 'paste', await jpeg(page, 640, 480));
-  await expect(thumbs).toHaveCount(3);
-  await expect(text).toHaveValue(/^Line one\n!\[Fit the bracket\]\([^)]+\)\n\nLine two/);
+  if (pastes) {
+    await text.evaluate((t: HTMLTextAreaElement) => t.setSelectionRange(8, 8));
+    await deliver(page, 'textarea[aria-label="Step 1 instructions"]', 'paste', await jpeg(page, 640, 480));
+    await expect(thumbs).toHaveCount(++count);
+    await expect(text).toHaveValue(/^Line one\n!\[Fit the bracket\]\([^)]+\)\n\nLine two/);
+  }
 
   // A picture dropped onto the step.
   await deliver(page, '.node-body', 'drop', await jpeg(page, 700, 500));
-  await expect(thumbs).toHaveCount(4);
+  await expect(thumbs).toHaveCount(++count);
   // The same picture again is one attachment, not a second thumbnail.
   await deliver(page, '.node-body', 'drop', await jpeg(page, 700, 500));
-  await expect(text).toHaveValue(/(!\[Fit the bracket\]\([^)]+\)[\s\S]*){3}/);
-  await expect(thumbs).toHaveCount(4);
+  const placed = new RegExp(`(!\\[Fit the bracket\\]\\([^)]+\\)[\\s\\S]*){${pastes ? 3 : 2}}`);
+  await expect(text).toHaveValue(placed);
+  await expect(thumbs).toHaveCount(count);
   await expect(page.getByText('All changes saved')).toBeVisible();
 
   // Full screen: open the square picture from the preview.
@@ -102,6 +110,8 @@ test('img_01 pictures go in by picker, paste and drop, and open full screen', as
   await page.mouse.click(stage!.x + 4, stage!.y + stage!.height - 4);
   await expect(viewer).toBeHidden();
 
+  if (!pastes) return;
+
   // The editor's Paste button with a screenshot copied puts it into the step being edited.
   await page.getByRole('button', { name: 'Write', exact: true }).first().click();
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(page.url()).origin });
@@ -116,13 +126,13 @@ test('img_01 pictures go in by picker, paste and drop, and open full screen', as
   if (test.info().project.name.includes('phone')) {
     await page.getByRole('button', { name: 'Paste', exact: true }).click();
     await expect(page.getByText('Added the picture to step 1')).toBeVisible();
-    await expect(thumbs).toHaveCount(5);
+    await expect(thumbs).toHaveCount(++count);
   }
   // Ctrl+V with nothing focused does the same.
   await page.locator('body').click({ position: { x: 2, y: 200 } });
   await deliver(page, 'body', 'paste', await jpeg(page, 333, 222));
   await expect(page.getByText(/Added the picture to step 1/).last()).toBeVisible();
-  await expect(thumbs).toHaveCount(test.info().project.name.includes('phone') ? 6 : 5);
+  await expect(thumbs).toHaveCount(++count);
 });
 
 test('md_01 formatting shortcuts and buttons in the instructions', async ({ page }) => {
