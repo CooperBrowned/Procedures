@@ -123,6 +123,46 @@ describe('Make (MAKE-01..11)', () => {
     expect(moved.status).toBe(409);
   });
 
+  it('a run gets its serial numbers when it starts, so a step can have them written on the part', async () => {
+    const { c, ws, part, lock, add } = await workspace();
+    const cell = await part({ kind: 'catalogue', name: '18650 cell', tracking: 'lot' });
+    let pack = await part({ kind: 'designed', name: 'Battery pack', tracking: 'serial' });
+    await c.put(inv(ws, `parts/${pack.id}/revisions/${pack.revisions[0].id}/bom`), { lines: [{ child_part_id: cell.id, qty: '1' }] });
+    pack = await lock(pack);
+    await add({ part_id: cell.id, qty: '10' });
+    const d = await procedure(c, ws, spec({ outputs: [line(pack, '1')] }));
+    const locked = await c.post(`/api/revisions/${d.revisionId}/lock`);
+    expect(locked.status, JSON.stringify(locked.body)).toBe(200);
+
+    const first = await start(c, d.revisionId, locked.body.hash);
+    const reserved = (await c.get(`/api/runs/${first.runId}`)).body.reserved;
+    expect(reserved).toEqual([{ part_id: pack.id, name: 'Battery pack', ipn: pack.revisions.at(-1).ipn, serials: ['SN001'], lot: null }]);
+    // Without the run's copy (a failed save), reading the run asks again and gets the same number.
+    sql(`UPDATE runs SET reserved = NULL WHERE id = '${first.runId}'`);
+    expect((await c.get(`/api/runs/${first.runId}`)).body.reserved[0].serials).toEqual(['SN001']);
+    // A second run gets the next one, and so does stock added by hand.
+    const second = await start(c, d.revisionId, locked.body.hash);
+    expect((await c.get(`/api/runs/${second.runId}`)).body.reserved[0].serials).toEqual(['SN002']);
+    expect((await c.get(inv(ws, `parts/${pack.id}/stock`))).body.next).toBe('SN003');
+    // The completion screen and the posting use the run's own number, whichever finishes first.
+    for (const { dev, runId } of [second, first]) {
+      await submit(c, dev, runId, { type: 'node.completed', payload: { node_id: d.step } });
+      const plan = (await c.get(`/api/runs/${runId}/make`)).body;
+      expect(plan.output_plan).toEqual([{ tracking: 'serial', next: runId === first.runId ? 'SN001' : 'SN002' }]);
+      const inputs = plan.inputs.map((i: any, k: number) => ({ key: i.key, picks: plan.picks[k].picks }));
+      const res = await c.post(`/api/runs/${runId}/complete`, {
+        event: dev.make(runId, { type: 'run.completed', payload: {} }),
+        completion: { inputs, outputs: [{ index: 0, good: '1', location_id: 'root' }] },
+      });
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+    }
+    const items = (await c.get(inv(ws, `parts/${pack.id}/stock`))).body.items.map((v: any) => [v.item.serial, v.item.made_by_run]);
+    expect(items.sort()).toEqual([
+      ['SN001', first.runId],
+      ['SN002', second.runId],
+    ]);
+  });
+
   it('MAKE-09 a run that uses a mix makes a batch record and the outputs link to it', async () => {
     const { c, ws, part, lock, add } = await workspace();
     const resin = await part({ kind: 'catalogue', name: 'Resin', form: 'liquid', tracking: 'lot' });

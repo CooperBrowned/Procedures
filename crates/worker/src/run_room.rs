@@ -342,7 +342,9 @@ impl RunRoom {
                 }
             }
         }
-        Ok(serde_json::json!({ "spec": l.content.make.clone().unwrap_or_default(), "part_picks": part_picks, "linked": linked }))
+        Ok(
+            serde_json::json!({ "spec": l.content.make.clone().unwrap_or_default(), "part_picks": part_picks, "linked": linked, "run_id": l.meta.run_id }),
+        )
     }
 
     /// Call the procedure's Workspace DO on an internal make route (INV-02).

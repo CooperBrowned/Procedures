@@ -988,9 +988,13 @@ impl WorkspaceRoom {
             Series::Lot => "lot",
             Series::Batch => "lot",
         };
+        // Numbers reserved for runs that haven't finished count as issued.
         let rows: Vec<N> = self
             .sql()
-            .exec(&format!("SELECT DISTINCT {col} AS n FROM items WHERE part_id = ? AND {col} IS NOT NULL"), vec![part_id.into()])?
+            .exec(
+                &format!("SELECT DISTINCT {col} AS n FROM items WHERE part_id = ?1 AND {col} IS NOT NULL UNION SELECT number AS n FROM reserved WHERE part_id = ?1 AND series = ?2"),
+                vec![part_id.into(), col.into()],
+            )?
             .to_array()?;
         Ok(series.next(rows.iter().filter_map(|r| r.n.as_deref())))
     }

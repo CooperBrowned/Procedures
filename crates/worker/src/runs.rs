@@ -75,12 +75,15 @@ pub struct RunRow {
     progress_skipped: f64,
     issue_count: f64,
     updated_ms: f64,
+    /// The numbers reserved when the run started (JSON); `get` sends it parsed.
+    #[serde(skip_serializing)]
+    reserved: Option<String>,
 }
 
 const RUN_COLS: &str =
     "SELECT r.id, r.procedure_id, r.revision_id, v.letter, p.title AS procedure_title, r.name, r.number, r.state, r.inactive,
        r.created_by, u.display_name AS creator_name, r.created_ms, r.deadline_ms, r.deadline_tz, r.completed_ms,
-       r.progress_total, r.progress_completed, r.progress_skipped, r.issue_count, r.updated_ms
+       r.progress_total, r.progress_completed, r.progress_skipped, r.issue_count, r.updated_ms, r.reserved
      FROM runs r JOIN revisions v ON v.id = r.revision_id JOIN procedures p ON p.id = r.procedure_id JOIN users u ON u.id = r.created_by";
 
 async fn run_row(db: &D1Database, id: &str) -> Result<Option<RunRow>, ApiError> {
@@ -189,7 +192,34 @@ pub async fn create(req: Request, env: &Env) -> Result<Response, ApiError> {
     if result.status != "accepted" && result.status != "duplicate" {
         return Err(ApiError::bad_request(result.reason.unwrap_or_else(|| "run could not be created".into())));
     }
+    reserve_numbers(env, &db, &user, &run_id, &rev.procedure_id, &content).await;
     Ok(http::json(&serde_json::json!({ "id": run_id }))?.with_status(201))
+}
+
+/// A run that makes serial or lot parts gets their numbers now, so a step can say to write them
+/// on the part. Best effort: without them, completing the run still numbers what it made.
+/// The workspace keeps the reservation; the run row keeps a copy for the run page. Asking again
+/// returns the same numbers.
+async fn reserve_numbers(
+    env: &Env,
+    db: &D1Database,
+    user: &User,
+    run_id: &str,
+    procedure_id: &str,
+    content: &procedures_core::revision::RevisionContent,
+) -> Option<serde_json::Value> {
+    let make = content.make.as_ref().filter(|m| !m.outputs.is_empty())?;
+    let (ws, _) = crate::inventory::procedure_workspace(db, procedure_id).await.ok()?;
+    if ws.is_empty() {
+        return None;
+    }
+    let body = serde_json::json!({ "run_id": run_id, "spec": make });
+    let Ok((200, v)) = crate::inventory::internal(env, &ws, user, "reserve", body).await else { return None };
+    let outputs = v["outputs"].clone();
+    if let Ok(st) = stmt(db, "UPDATE runs SET reserved = ?2 WHERE id = ?1", &[s(run_id), s(&outputs.to_string())]) {
+        let _ = db.batch(vec![st]).await;
+    }
+    Some(outputs)
 }
 
 /// GET /api/runs/{id}/make — MAKE-06/07: the build check and pick panel for a run that makes
@@ -284,6 +314,15 @@ pub async fn get(req: &Request, env: &Env, id: &str) -> Result<Response, ApiErro
     collect_user_ids(&state["run"]["state"], &mut ids);
     state["people"] = people(&db, ids).await?;
     state["role"] = serde_json::json!(role);
+    let mut reserved = row.reserved.as_deref().and_then(|r| serde_json::from_str(r).ok());
+    // An open run without its copy (the save failed, or it started before runs got numbers at
+    // the start) asks the workspace again; the answer is the same every time.
+    if reserved.is_none() && row.state == "open" {
+        if let Ok(content) = serde_json::from_value::<procedures_core::revision::RevisionContent>(state["run"]["content"].clone()) {
+            reserved = reserve_numbers(env, &db, &user, id, &row.procedure_id, &content).await;
+        }
+    }
+    state["reserved"] = reserved.unwrap_or(serde_json::Value::Null);
     state["summary"] = serde_json::to_value(&row).map_err(|e| ApiError::new(500, e.to_string()))?;
     http::json(&state)
 }

@@ -55,6 +55,9 @@ struct Picked {
 #[derive(Deserialize)]
 struct PlanBody {
     spec: MakeSpec,
+    /// The numbers reserved for this run when it started are the ones it will get.
+    #[serde(default)]
+    run_id: Option<String>,
     #[serde(default)]
     part_picks: Vec<Picked>,
     #[serde(default)]
@@ -125,6 +128,29 @@ struct PostBody {
 }
 
 #[derive(Deserialize)]
+struct ReserveBody {
+    run_id: String,
+    spec: MakeSpec,
+}
+
+#[derive(Deserialize)]
+struct Held {
+    part_id: String,
+    series: String,
+    number: String,
+}
+
+/// One output's reserved numbers, as the run page shows them.
+#[derive(Serialize)]
+pub struct ReservedOutput {
+    part_id: String,
+    name: String,
+    ipn: String,
+    serials: Vec<String>,
+    lot: Option<String>,
+}
+
+#[derive(Deserialize)]
 struct RegisterBody {
     procedure_id: String,
     revision_id: String,
@@ -170,6 +196,15 @@ impl WorkspaceRoom {
             None,
         )?;
         sql.exec("CREATE INDEX IF NOT EXISTS proc_refs_part ON proc_refs(part_id)", None)?;
+        // Serial and lot numbers given to a run when it starts, so they can be written on the
+        // part before it's finished. Taken for good: an abandoned run's numbers aren't reused,
+        // since they may already be on something.
+        sql.exec(
+            "CREATE TABLE IF NOT EXISTS reserved (part_id TEXT NOT NULL, series TEXT NOT NULL, number TEXT NOT NULL, run_id TEXT NOT NULL,
+               seq INTEGER NOT NULL, created_ms INTEGER NOT NULL, PRIMARY KEY (part_id, series, number))",
+            None,
+        )?;
+        sql.exec("CREATE INDEX IF NOT EXISTS reserved_run ON reserved(run_id)", None)?;
         Ok(())
     }
 
@@ -381,9 +416,23 @@ impl WorkspaceRoom {
             }));
         }
         let mut outs = Vec::new();
+        let held = match &b.run_id {
+            Some(r) => self.reserved_for(r)?,
+            None => Vec::new(),
+        };
+        let mut serial_used: BTreeMap<String, usize> = BTreeMap::new();
         for o in &d.outputs {
             let tracking = d.parts.get(&o.part_id).map_or(Tracking::None, |p| p.tracking);
+            let n = (o.qty.micro() / 1_000_000).max(1) as usize;
+            let own: Vec<&Held> = held.iter().filter(|h| h.part_id == o.part_id).collect();
             let next = match tracking {
+                Tracking::Serial if own.iter().any(|h| h.series == "serial") => {
+                    let used = serial_used.entry(o.part_id.clone()).or_default();
+                    let first = own.iter().filter(|h| h.series == "serial").nth(*used).map(|h| h.number.clone());
+                    *used += n;
+                    first
+                }
+                Tracking::Lot if own.iter().any(|h| h.series == "lot") => own.iter().find(|h| h.series == "lot").map(|h| h.number.clone()),
                 Tracking::Serial => {
                     let first = self.next_serial(&o.part_id, &mut serial_next)?;
                     let n = (o.qty.micro() / 1_000_000).max(1) as u32;
@@ -421,6 +470,69 @@ impl WorkspaceRoom {
         }
         view["install_targets"] = json!(targets);
         reply(&view, 200)
+    }
+
+    /// The numbers reserved for a run, in the order they were given.
+    fn reserved_for(&self, run_id: &str) -> Result<Vec<Held>> {
+        self.sql().exec("SELECT part_id, series, number FROM reserved WHERE run_id = ? ORDER BY seq", vec![run_id.into()])?.to_array()
+    }
+
+    /// Give a run that's starting the serial numbers (or lot) of what it makes. Idempotent: a
+    /// retried start gets the same numbers back.
+    fn reserve(&self, b: ReserveBody) -> Result<Response> {
+        let d = self.derive(&b.spec, &[])?;
+        let mut held = self.reserved_for(&b.run_id)?;
+        if held.is_empty() {
+            let t = now();
+            let mut serial_next: BTreeMap<String, u32> = BTreeMap::new();
+            let mut seq = 0i64;
+            for o in &d.outputs {
+                let Some(p) = d.parts.get(&o.part_id) else { continue };
+                let numbers: Vec<(&str, String)> = match p.tracking {
+                    Tracking::Serial if o.qty.is_whole() && o.qty.is_positive() => {
+                        let mut v = Vec::new();
+                        for _ in 0..(o.qty.micro() / 1_000_000).min(500) {
+                            v.push(("serial", Series::Serial.format(self.next_serial(&p.id, &mut serial_next)?)));
+                        }
+                        v
+                    }
+                    Tracking::Lot => vec![("lot", self.next_number(&p.id, Series::Lot)?)],
+                    _ => vec![],
+                };
+                for (series, number) in numbers {
+                    seq += 1;
+                    self.sql().exec(
+                        "INSERT INTO reserved (part_id, series, number, run_id, seq, created_ms) VALUES (?, ?, ?, ?, ?, ?)",
+                        vec![
+                            p.id.as_str().into(),
+                            series.into(),
+                            number.as_str().into(),
+                            b.run_id.as_str().into(),
+                            seq.into(),
+                            (t as i64).into(),
+                        ],
+                    )?;
+                }
+            }
+            held = self.reserved_for(&b.run_id)?;
+        }
+        let mut out: Vec<ReservedOutput> = Vec::new();
+        for o in &d.outputs {
+            let Some(p) = d.parts.get(&o.part_id) else { continue };
+            if out.iter().any(|x| x.part_id == p.id) {
+                continue;
+            }
+            let ipn = o.revision_id.as_deref().and_then(|r| p.revision(r)).map_or_else(|| p.current_ipn().to_string(), |r| r.ipn.clone());
+            let own = held.iter().filter(|h| h.part_id == p.id);
+            out.push(ReservedOutput {
+                part_id: p.id.clone(),
+                name: p.name.clone(),
+                ipn,
+                serials: own.clone().filter(|h| h.series == "serial").map(|h| h.number.clone()).collect(),
+                lot: own.clone().find(|h| h.series == "lot").map(|h| h.number.clone()),
+            });
+        }
+        reply(&json!({ "outputs": out }), 200)
     }
 
     fn next_serial(&self, part_id: &str, next: &mut BTreeMap<String, u32>) -> Result<u32> {
@@ -473,6 +585,12 @@ impl WorkspaceRoom {
         let mut scrapped: Vec<Scrap> = Vec::new();
         let mut first_serial: Option<String> = None;
         let mut serial_next: BTreeMap<String, u32> = BTreeMap::new();
+        // Numbers reserved when the run started go first, in order.
+        let mut held = self.reserved_for(&b.run_id)?;
+        let mut take = |part: &str, series: &str| {
+            let i = held.iter().position(|h| h.part_id == part && h.series == series)?;
+            Some(held.remove(i).number)
+        };
 
         // MAKE-09: a batch per mix used.
         let mut batches: Vec<(String, String, Value)> = Vec::new();
@@ -562,7 +680,10 @@ impl WorkspaceRoom {
                         let mut it = base.clone();
                         it.id = id()?;
                         it.qty = Qty::whole(1);
-                        it.serial = Some(Series::Serial.format(self.next_serial(&p.id, &mut serial_next)?));
+                        it.serial = match take(&p.id, "serial") {
+                            Some(sn) => Some(sn),
+                            None => Some(Series::Serial.format(self.next_serial(&p.id, &mut serial_next)?)),
+                        };
                         first_serial.get_or_insert(it.id.clone());
                         made.push(it.id.clone());
                         ops.push(StockOp::Add { item: Box::new(it) });
@@ -571,7 +692,10 @@ impl WorkspaceRoom {
                 Tracking::Lot => {
                     let mut it = base.clone();
                     it.id = id()?;
-                    it.lot = Some(self.next_number(&p.id, Series::Lot)?);
+                    it.lot = match take(&p.id, "lot") {
+                        Some(l) => Some(l),
+                        None => Some(self.next_number(&p.id, Series::Lot)?),
+                    };
                     made.push(it.id.clone());
                     ops.push(StockOp::Add { item: Box::new(it) });
                 }
@@ -749,6 +873,10 @@ impl WorkspaceRoom {
                 "post" => match req.json::<PostBody>().await {
                     Ok(b) => self.post_run(settings, &caller.user_id, b),
                     Err(e) => fail(400, format!("bad completion: {e}")),
+                },
+                "reserve" => match req.json::<ReserveBody>().await {
+                    Ok(b) => self.reserve(b),
+                    Err(e) => fail(400, format!("bad reservation: {e}")),
                 },
                 "register" => match req.json::<RegisterBody>().await {
                     Ok(b) => self.register(b),

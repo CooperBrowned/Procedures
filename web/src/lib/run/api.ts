@@ -98,10 +98,21 @@ export interface RunPayload {
   head_hash: string;
 }
 
+/** The serial numbers (or lot) a run was given when it started, for each thing it makes. */
+export interface ReservedOutput {
+  part_id: string;
+  name: string;
+  ipn: string;
+  serials: string[];
+  lot: string | null;
+}
+
 export interface RunDetail {
   run: RunPayload;
   role: Role;
   summary: RunSummary;
+  /** Absent for a run started offline until it syncs, and for runs from before reservations. */
+  reserved?: ReservedOutput[] | null;
 }
 
 export interface History {

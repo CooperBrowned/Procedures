@@ -51,6 +51,10 @@
   const summary = $derived(conn.detail?.summary);
   const nodes = $derived(run ? flatNodes(run.content) : []);
   const completed = $derived(!!run?.state.completion);
+  // Serial numbers (or lots) given when the run started, so a step can have them written on the part.
+  const reserved = $derived((conn.detail?.reserved ?? []).filter((o) => o.serials.length || o.lot));
+  // A run started offline has no numbers yet: only the server gives them out, once per run.
+  const awaitingNumbers = $derived(!conn.detail?.reserved && !!run?.content.make?.outputs.length);
   const canAct = $derived(conn.canEdit && !completed);
 
   // MAKE-06: a run that makes or uses parts shows its build check, and part checks pick from stock.
@@ -510,6 +514,20 @@
       </span>
     </div>
 
+    {#if !completed && !preview && awaitingNumbers}
+      <p class="banner" role="status">Serial numbers for what this run makes are given when it syncs.</p>
+    {/if}
+    {#if !completed && reserved.length}
+      <div class="banner stack-tight reserved" role="status" aria-label="Numbers for what this run makes">
+        {#each reserved as o (o.part_id)}
+          <p>
+            Makes <strong>{o.name}</strong> <span class="mono">{o.ipn}</span> ·
+            {o.serials.length ? `Serial${o.serials.length === 1 ? '' : 's'}` : 'Lot'}
+            <strong class="mono">{o.serials.length ? o.serials.join(', ') : o.lot}</strong>
+          </p>
+        {/each}
+      </div>
+    {/if}
     {#if shortages.length}
       <p class="banner banner-warn" role="status">
         Not enough in stock for this run: {shortages.map((i) => `${i.name} (short ${i.short}${i.unit ? ` ${i.unit}` : ''})`).join(', ')}. You can still work through it.

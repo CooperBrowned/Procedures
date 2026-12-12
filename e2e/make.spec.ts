@@ -89,6 +89,8 @@ test('make_07 build a battery pack from stock in the browser', async ({ browser 
   await expect(page.getByRole('dialog').getByText('Stock for 2 runs.')).toBeVisible();
   await page.getByRole('dialog').getByRole('button', { name: 'Start run' }).click();
   await expect(page).toHaveURL(/\/r\//);
+  // The pack's serial number is given at the start, so a step can have it written on the part.
+  await expect(page.getByRole('status', { name: 'Numbers for what this run makes' })).toContainText(/Battery pack\s+S26EPW_\d+_A\s+·\s+Serial\s+SN001/);
   await page.getByLabel('Stock used for Cells').selectOption({ index: 1 });
   await page.getByLabel('How much').fill('4');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
