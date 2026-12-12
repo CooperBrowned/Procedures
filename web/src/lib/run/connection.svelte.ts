@@ -58,6 +58,8 @@ export class RunConnection {
   private unsubscribe: () => void;
   /** Sent over the socket, not acknowledged yet: shown at once, like the outbox. */
   private inflight: EventDraft[] = [];
+  /** Counts rebuilds of what shows; see recompute. */
+  private generation = 0;
   private flushers = new Set<() => Promise<void>>();
   /**
    * Preview mode: every change made so far, run through procedures-core in the browser exactly as
@@ -158,9 +160,13 @@ export class RunConnection {
         cachedGet<Detail>(`/api/runs/${this.runId}`, () => runsApi.get(this.runId) as Promise<Detail>),
         cachedGet<History>(`/api/runs/${this.runId}/events`, () => runsApi.history(this.runId)).catch(() => null),
       ]);
-      this.detail = d;
-      this.server = d.run;
-      this.events = h?.events ?? this.events;
+      // The live connection opens alongside this load and may already have delivered newer
+      // state; the log only grows, so never step back to an older snapshot (otherwise the page
+      // stays on it, e.g. a completed step shows "to do" again until the next change).
+      const newer = !this.server || d.run.event_count >= this.server.event_count;
+      this.detail = newer ? d : { ...d, run: this.server! };
+      if (newer) this.server = d.run;
+      if (h && h.events.length >= this.events.length) this.events = h.events;
       this.people = { ...(h as { people?: Record<string, string> } | null)?.people, ...d.people };
       this.error = null;
       await this.recompute();
@@ -169,21 +175,35 @@ export class RunConnection {
     }
   }
 
-  /** Server state, or server events + pending drafts through the shared reducer. */
+  /**
+   * Server state, or server events + pending drafts through the shared reducer. Rebuilds can
+   * overlap (each awaits the reducer), so only the newest one may set what shows: an older one
+   * finishing last would put back a view from before the latest acknowledgement, and nothing
+   * would correct it until the next change.
+   */
   private async recompute() {
     if (!this.server) return;
+    const gen = ++this.generation;
     const pending = [...outbox.pendingFor(this.runId, session.me?.id), ...this.inflight];
     this.pending = pending.length;
     if (pending.length === 0) {
       this.run = this.server;
       return;
     }
+    // The log is refetched a moment after each change, so it can trail the server's state. Built
+    // on a short log, the view would drop changes the server already accepted; catch up first.
+    if (this.events.length < this.server.event_count && navigator.onLine) {
+      const h = await runsApi.history(this.runId).catch(() => null);
+      if (h && h.events.length > this.events.length) this.events = h.events;
+      if (gen !== this.generation) return;
+    }
+    const server = this.server;
     try {
-      const local = await localRunState(this.server.content, this.events, pending, session.me?.id ?? '', this.role);
-      this.run = { ...this.server, ...local };
+      const local = await localRunState(server.content, this.events, pending, session.me?.id ?? '', this.role);
+      if (gen === this.generation) this.run = { ...server, ...local };
     } catch (e) {
       console.error('local run state failed', e);
-      this.run = this.server;
+      if (gen === this.generation) this.run = this.server;
     }
   }
 
@@ -252,6 +272,7 @@ export class RunConnection {
         break;
       case 'state': {
         const run = msg.run as RunPayload;
+        if (this.server && run.event_count < this.server.event_count) break;
         this.server = run;
         if (this.detail) {
           this.detail = { ...this.detail, run };
@@ -290,7 +311,7 @@ export class RunConnection {
     this.eventsTimer = setTimeout(async () => {
       this.eventsTimer = null;
       const h = await runsApi.history(this.runId).catch(() => null);
-      if (!h) return;
+      if (!h || h.events.length < this.events.length) return;
       this.events = h.events;
       const people = (h as { people?: Record<string, string> }).people;
       if (people) this.people = { ...this.people, ...people };
