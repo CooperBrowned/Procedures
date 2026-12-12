@@ -75,6 +75,13 @@ test('make_07 build a battery pack from stock in the browser', async ({ browser 
   await confirm.getByLabel('I understand Rev A can never be edited again').check();
   await confirm.getByRole('button', { name: 'Lock Rev A' }).click();
   await expect(page.getByText('Locked', { exact: true }).first()).toBeVisible();
+  // The locked revision still says what a run makes and uses, open and read-only.
+  const parts = page.locator('.make-panel');
+  await expect(parts.locator('summary')).toContainText('Makes Battery pack · uses 1 part');
+  await expect(parts.locator('.make-uses')).toContainText('18650 cell');
+  await expect(parts.getByLabel('Add something it makes')).toHaveCount(0);
+  await expect(parts.getByText('Installs')).toHaveCount(0);
+  await expect(parts.locator('input')).toHaveCount(0);
 
   // Run it: pick the lot at the part check, complete the step.
   await page.getByRole('button', { name: 'Start run' }).first().click();

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import type * as Y from 'yjs';
   import { inventory, type PartSummary } from '../inventory/api';
   import PartPicker from '../inventory/PartPicker.svelte';
@@ -9,7 +10,9 @@
 
   // MAKE-01/02: what this procedure makes, and what it uses beyond the outputs' BOMs. The server
   // works out the full list of inputs and checks it (MAKE-03); this panel shows that answer.
-  let { doc, make, editable }: { doc: Y.Doc; make: MakeState; editable: boolean } = $props();
+  // Without a doc it is the read-only view of a locked revision: open, and only what's declared.
+  let { doc, make, editable }: { doc?: Y.Doc; make: MakeState; editable: boolean } = $props();
+  const locked = $derived(!doc);
 
   type ListKey = 'outputs' | 'materials' | 'installs' | 'uninstalls';
   // Things used beyond the BOM ("materials") aren't a section of their own: they are extra rows
@@ -22,12 +25,12 @@
 
   const spec = $derived(make.spec ?? emptyMake());
   const empty = $derived(!make.spec || (spec.outputs.length + spec.materials.length + spec.installs.length + spec.uninstalls.length === 0 && !spec.build_hours));
-  let open = $state(false);
+  let open = $state(untrack(() => !doc));
   let error = $state('');
 
   function save(next: MakeSpec) {
     const isEmpty = next.outputs.length + next.materials.length + next.installs.length + next.uninstalls.length === 0 && !next.build_hours;
-    setMake(doc, isEmpty ? null : next);
+    if (doc) setMake(doc, isEmpty ? null : next);
   }
 
   async function add(key: ListKey, p: PartSummary) {
@@ -127,17 +130,31 @@
   const bomRows = $derived((make.derived?.inputs ?? []).filter((i) => !isPureExtra(i)));
   const stockOf = (partId: string) => make.derived?.inputs.find((i) => i.part_id === partId && i.mode === 'consume' && !i.via_mix);
   const showUses = $derived(editable || bomRows.length > 0 || spec.materials.length > 0);
+
+  // The closed panel's one line: everything declared, so a locked revision reads at a glance.
+  const names = (l: MakeLine[]) => l.map((x) => (Number(x.qty) === 1 ? x.name : `${x.qty} × ${x.name}`)).join(', ');
+  const summary = $derived(
+    [
+      spec.outputs.length || !(spec.installs.length || spec.uninstalls.length) ? `Makes ${spec.outputs.length ? names(spec.outputs) : 'nothing'}` : '',
+      spec.installs.length ? `installs ${names(spec.installs)}` : '',
+      spec.uninstalls.length ? `removes ${names(spec.uninstalls)}` : '',
+      make.derived?.inputs.length ? `uses ${make.derived.inputs.length} part${make.derived.inputs.length === 1 ? '' : 's'}` : '',
+    ]
+      .filter(Boolean)
+      .join(' · ')
+      .replace(/^./, (c) => c.toUpperCase()),
+  );
 </script>
 
-{#if make.workspaceId}
+{#if make.workspaceId && !(locked && empty)}
   <details class="card make-panel" bind:open>
     <summary>
       <strong>Parts</strong>
       <span class="small muted">
         {#if empty}This procedure doesn’t make or use stock.
-        {:else}Makes {spec.outputs.length ? spec.outputs.map((o) => o.name).join(', ') : 'nothing'}{#if make.derived?.inputs.length}{' '}· uses {make.derived.inputs.length} part{make.derived.inputs.length === 1 ? '' : 's'}{/if}{/if}
+        {:else}{summary}{/if}
       </span>
-      {#if make.derived?.problems.length}<span class="tag tag-warn">{make.derived.problems.length} to fix before locking</span>{/if}
+      {#if make.derived?.problems.length}<span class="tag tag-warn">{make.derived.problems.length} {locked ? 'problem' + (make.derived.problems.length === 1 ? '' : 's') : 'to fix before locking'}</span>{/if}
     </summary>
     <div class="stack">
       {#if empty}
@@ -146,7 +163,7 @@
           can instead list parts it removes or installs, with nothing made.
         </p>
       {/if}
-      {#each SECTIONS as sec (sec.key)}
+      {#each SECTIONS.filter((x) => !locked || spec[x.key].length) as sec (sec.key)}
         <section class="stack-tight" aria-labelledby={`make-${sec.key}`}>
           <h3 id={`make-${sec.key}`} class="small">{sec.title}</h3>
           {#if spec[sec.key].length}
@@ -154,11 +171,15 @@
               {#each spec[sec.key] as l, i (l.part_id + i)}
                 <li class="row">
                   <span class="grow">{l.name} <span class="small muted">{l.ipn}</span></span>
-                  <label class="row">
-                    <span class="sr-only">Quantity of {l.name}</span>
-                    <input class="short" inputmode="decimal" value={l.qty} readonly={!editable} onchange={(e) => setQty(sec.key, i, (e.currentTarget as HTMLInputElement).value)} />
-                    <span class="small muted">{unitOf(l.part_id)}</span>
-                  </label>
+                  {#if locked}
+                    <span>{l.qty} {unitOf(l.part_id)}</span>
+                  {:else}
+                    <label class="row">
+                      <span class="sr-only">Quantity of {l.name}</span>
+                      <input class="short" inputmode="decimal" value={l.qty} readonly={!editable} onchange={(e) => setQty(sec.key, i, (e.currentTarget as HTMLInputElement).value)} />
+                      <span class="small muted">{unitOf(l.part_id)}</span>
+                    </label>
+                  {/if}
                   {#if editable}<button class="button icon" aria-label={`Remove ${l.name}`} onclick={() => remove(sec.key, i)}>✕</button>{/if}
                 </li>
               {/each}
@@ -171,10 +192,14 @@
           {/if}
         </section>
       {/each}
+      {#if locked && spec.build_hours}
+        <p class="small">Build time per run: {spec.build_hours} h</p>
+      {:else if !locked}
       <label class="row">
         <span>Build time per run (hours)</span>
         <input class="short" inputmode="decimal" value={spec.build_hours ?? ''} readonly={!editable} placeholder="optional" onchange={(e) => setHours((e.currentTarget as HTMLInputElement).value)} />
       </label>
+      {/if}
       {#if error}<p class="field-error" role="alert">{error}</p>{/if}
 
       {#if showUses}
@@ -187,8 +212,8 @@
                 {#each bomRows as i (i.key)}
                   <tr class:short={i.short !== '0'}>
                     <td>{i.name}{#if i.via_mix} <span class="small muted">in {i.via_mix}</span>{/if}{#if i.mode !== 'consume'} <span class="tag tag-muted">{i.mode === 'install' ? 'installs' : 'removes'}</span>{/if}{#if extraOf(i)} <span class="small muted">(includes {extraOf(i)?.qty} not on the BOM)</span>{/if}</td>
-                    <td>{i.qty} {i.unit ?? ''}</td>
-                    <td>{i.have} {i.unit ?? ''}</td>
+                    <td data-label="Each run">{i.qty} {i.unit ?? ''}</td>
+                    <td data-label="In stock">{i.have} {i.unit ?? ''}</td>
                     <td>{#if i.short !== '0'}<span class="range-out">Short {i.short}</span>{/if}</td>
                   </tr>
                 {/each}
@@ -196,14 +221,18 @@
                   {@const st = stockOf(l.part_id)}
                   <tr class="extra-row" class:short={!!st && isPureExtra(st) && st.short !== '0'}>
                     <td>{l.name} <span class="tag tag-muted">not on the BOM</span></td>
-                    <td>
-                      <label class="row">
-                        <span class="sr-only">Quantity of {l.name}</span>
-                        <input class="short" inputmode="decimal" value={l.qty} readonly={!editable} onchange={(e) => setQty('materials', n, (e.currentTarget as HTMLInputElement).value)} />
-                        <span class="small muted">{unitOf(l.part_id)}</span>
-                      </label>
+                    <td data-label="Each run">
+                      {#if locked}
+                        {l.qty} {unitOf(l.part_id)}
+                      {:else}
+                        <label class="row">
+                          <span class="sr-only">Quantity of {l.name}</span>
+                          <input class="short" inputmode="decimal" value={l.qty} readonly={!editable} onchange={(e) => setQty('materials', n, (e.currentTarget as HTMLInputElement).value)} />
+                          <span class="small muted">{unitOf(l.part_id)}</span>
+                        </label>
+                      {/if}
                     </td>
-                    <td>{#if st}{st.have} {st.unit ?? ''}{/if}</td>
+                    <td data-label="In stock">{#if st}{st.have} {st.unit ?? ''}{/if}</td>
                     <td>
                       <span class="row extra-actions">
                         {#if st && isPureExtra(st) && st.short !== '0'}<span class="range-out">Short {st.short}</span>{/if}
@@ -225,7 +254,7 @@
         </section>
       {/if}
       {#if make.derived?.problems.length}
-        <ul class="stack-tight make-problems" aria-label="To fix before locking">
+        <ul class="stack-tight make-problems" aria-label={locked ? 'Problems' : 'To fix before locking'}>
           {#each make.derived.problems as p (p)}<li class="field-error">{p}</li>{/each}
         </ul>
       {/if}

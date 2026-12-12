@@ -26,6 +26,7 @@
   import { formatTime } from '../lib/time';
   import { confirmAction, feedback, toast } from '../lib/ui/feedback.svelte';
   import Run from './Run.svelte';
+  import RevisionParts from '../lib/editor/RevisionParts.svelte';
 
   // SHR-04: /p/{id}/rev/{letter}.
   let { id, letter }: { id: string; letter: string } = $props();
@@ -307,6 +308,7 @@
           <p class="muted small">Loading runs…</p>
         {/if}
       </section>
+      <RevisionParts content={rev.content} workspaceId={proc.workspace?.id ?? null} />
       <h2>Steps</h2>
       <RevisionView content={rev.content} />
     {/if}
