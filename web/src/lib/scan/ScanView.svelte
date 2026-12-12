@@ -11,6 +11,10 @@
   let frame = 0;
   let cameraError = $state('');
   let typed = $state('');
+  // A dialog starts on its first field, which on a phone pops the keyboard over the camera. Touch
+  // screens start on the camera view instead; with a mouse, the field keeps focus so a USB
+  // scanner (which types the code) works straight away.
+  const typeFirst = typeof matchMedia === 'function' && matchMedia('(pointer: fine)').matches;
   let last = { text: '', at: 0 };
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
@@ -65,7 +69,7 @@
   }
 </script>
 
-<div class="stack-tight scan-view">
+<div class="stack-tight scan-view" tabindex="-1" data-autofocus={typeFirst ? undefined : true}>
   {#if cameraError}
     <p class="small muted" role="status">{cameraError}</p>
   {:else}
@@ -76,7 +80,7 @@
   <form class="row" onsubmit={submit}>
     <label class="grow">
       <span class="sr-only">Label code</span>
-      <input bind:value={typed} placeholder="Or type the code under the QR" autocomplete="off" autocapitalize="off" />
+      <input bind:value={typed} data-autofocus={typeFirst ? true : undefined} placeholder="Or type the code under the QR" autocomplete="off" autocapitalize="off" />
     </label>
     <button class="button">Go</button>
   </form>

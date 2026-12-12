@@ -11,6 +11,7 @@ pub mod kicad;
 pub mod ledger;
 pub mod location;
 pub mod make;
+pub mod order;
 pub mod part;
 pub mod qty;
 pub mod serials;

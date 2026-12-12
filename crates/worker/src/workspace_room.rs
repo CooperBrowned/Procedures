@@ -26,6 +26,7 @@ use procedures_core::inv::export::{self, Label};
 use procedures_core::inv::ipn::{parse_bare_number, IpnError, Kind, Scheme, YearTree};
 use procedures_core::inv::kicad::{self, KicadLine};
 use procedures_core::inv::ledger::{verify_chain, LedgerBody, LedgerEntry, GENESIS};
+use procedures_core::inv::order::{natural_cmp, PartSort};
 use procedures_core::inv::part::{create, param_matches, NewPart, Part, PartError, Source};
 use procedures_core::inv::qty::Qty;
 use procedures_core::inv::stock::Tracking;
@@ -985,9 +986,14 @@ impl WorkspaceRoom {
                     .collect();
                 // TRC-05: the same list as CSV.
                 let as_csv = query("format").as_deref() == Some("csv");
-                let cap = if as_csv { 10_000 } else { LIST_LIMIT };
-                let limit = if filters.is_empty() && !as_csv { LIST_LIMIT } else { 10_000 };
-                sql += &format!(" ORDER BY number DESC LIMIT {limit}");
+                // INV-06: the order the user picked (an unknown one is the default, newest first).
+                // SQL can't compare names naturally ("Bolt 9" before "bolt 10"), so a name order
+                // reads every match and sorts here.
+                let order = query("sort").and_then(|s| PartSort::parse(&s)).unwrap_or_default();
+                let by_name = !as_csv && matches!(order, PartSort::Name | PartSort::NameDesc);
+                let cap = if as_csv || by_name { 10_000 } else { LIST_LIMIT };
+                let limit = if filters.is_empty() && !as_csv && !by_name { LIST_LIMIT } else { 10_000 };
+                sql += &format!(" ORDER BY {} LIMIT {limit}", order.sql());
                 #[derive(Deserialize)]
                 struct Row {
                     json: String,
@@ -1017,6 +1023,14 @@ impl WorkspaceRoom {
                 if as_csv {
                     full.sort_by(|a, b| summary(&a.0, a.1).ipn.cmp(&summary(&b.0, b.1).ipn));
                     return self.parts_csv(full);
+                }
+                if by_name {
+                    out.sort_by(|a, b| {
+                        let o = natural_cmp(&a.name, &b.name);
+                        let o = if order == PartSort::NameDesc { o.reverse() } else { o };
+                        o.then_with(|| b.number.cmp(&a.number))
+                    });
+                    out.truncate(LIST_LIMIT as usize);
                 }
                 reply(&out, 200)
             }

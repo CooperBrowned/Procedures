@@ -1330,6 +1330,12 @@ textarea.invalid {
   position: relative;
 }
 
+/* INV-06: the list's order, beside its filters. */
+.sort-select {
+  width: auto;
+  flex: 0 0 auto;
+}
+
 .filters-menu > summary {
   list-style: none;
 }
@@ -4980,6 +4986,9 @@ input.short {
   padding: 10px 12px;
 }
 
+.scan-view:focus {
+  outline: none;
+}
 .scan-video {
   width: 100%;
   max-height: 50vh;

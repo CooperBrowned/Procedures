@@ -11,6 +11,7 @@ use procedures_core::inv::bom::build_check;
 use procedures_core::inv::ipn::Kind;
 use procedures_core::inv::ledger::LedgerBody;
 use procedures_core::inv::location::{self, Location, LocationError, ROOT_ID};
+use procedures_core::inv::order::{natural_cmp, stock_cmp, StockKey, StockSort};
 use procedures_core::inv::part::{Part, PartError};
 use procedures_core::inv::qty::Qty;
 use procedures_core::inv::serials::{project, Projection, Series};
@@ -27,6 +28,9 @@ pub(super) const ROOT: &str = ROOT_ID;
 const USAGE_WINDOW_MS: u64 = 90 * 86_400_000;
 /// Items per list.
 const ITEM_LIMIT: i64 = 500;
+/// INV-06: how many items a sorted list reads before sorting and keeping the first
+/// `ITEM_LIMIT`.
+const SORT_READ_LIMIT: i64 = 5_000;
 /// Serial items one Add can create.
 const MAX_SERIALS_PER_ADD: i128 = 500;
 
@@ -511,6 +515,31 @@ impl WorkspaceRoom {
         }))
     }
 
+    /// INV-06: item views in `sort` order, the first `ITEM_LIMIT` of them.
+    fn sorted_views(&self, items: &[StockItem], sort: StockSort, locs: &BTreeMap<String, Location>) -> Result<Vec<Value>> {
+        let mut parts = BTreeMap::new();
+        let views: Vec<Value> = items.iter().map(|i| self.item_view(i, locs, &mut parts)).collect::<Result<_>>()?;
+        let paths: Vec<Vec<String>> =
+            items.iter().map(|i| i.location_id.as_deref().map(|l| location::path(locs, l)).unwrap_or_default()).collect();
+        let key = |n: usize| {
+            let it = &items[n];
+            StockKey {
+                part: parts.get(&it.part_id).and_then(|x| x.as_ref()).map_or("", |(p, _)| p.name.as_str()),
+                location: &paths[n],
+                code: it.serial.as_deref().or(it.lot.as_deref()).unwrap_or(""),
+                qty: it.qty,
+                expiry: it.expiry.as_deref(),
+                created_ms: it.created_ms,
+                id: &it.id,
+            }
+        };
+        let mut order: Vec<usize> = (0..items.len()).collect();
+        order.sort_by(|&a, &b| stock_cmp(sort, &key(a), &key(b)));
+        order.truncate(ITEM_LIMIT as usize);
+        let mut views: Vec<Option<Value>> = views.into_iter().map(Some).collect();
+        Ok(order.into_iter().filter_map(|n| views[n].take()).collect())
+    }
+
     fn hist(&self, clause: &str, args: Vec<SqlStorageValue>, limit: i64) -> Result<Vec<HistRow>> {
         self.sql().exec(&format!("SELECT * FROM stock_hist WHERE {clause} ORDER BY seq DESC LIMIT {limit}"), args)?.to_array()
     }
@@ -696,12 +725,14 @@ impl WorkspaceRoom {
                 let ids = if query("deep").is_some() { location::subtree(&locs, lid) } else { vec![lid.to_string()] };
                 let ph = vec!["?"; ids.len().min(500)].join(",");
                 let items = self.items_where(
-                    &format!("location_id IN ({ph}) ORDER BY part_id, serial, lot"),
+                    &format!("location_id IN ({ph}) ORDER BY created_ms DESC"),
                     ids.iter().take(500).map(|s| s.as_str().into()).collect(),
-                    ITEM_LIMIT,
+                    SORT_READ_LIMIT,
                 )?;
-                let mut parts = BTreeMap::new();
-                let views: Vec<Value> = items.iter().map(|i| self.item_view(i, &locs, &mut parts)).collect::<Result<_>>()?;
+                // INV-06: by part name; with the places inside, by place first.
+                let default = if ids.len() > 1 { StockSort::Location } else { StockSort::Part };
+                let sort = query("sort").and_then(|s| StockSort::parse(&s)).unwrap_or(default);
+                let views = self.sorted_views(&items, sort, &locs)?;
                 let children: Vec<&Location> = locs.values().filter(|c| c.parent_id.as_deref() == Some(*lid)).collect();
                 reply(&json!({ "location": l, "path": location::path(&locs, lid), "children": children, "items": views }), 200)
             }
@@ -737,11 +768,13 @@ impl WorkspaceRoom {
                     args.extend([like.clone().into(), like.clone().into(), like.into()]);
                 }
                 clause += " ORDER BY created_ms DESC";
-                let items = self.items_where(&clause, args, ITEM_LIMIT)?;
+                // INV-06: newest first reads only what it shows; any other order sorts the first
+                // SORT_READ_LIMIT matches.
+                let sort = query("sort").and_then(|s| StockSort::parse(&s)).unwrap_or(StockSort::Newest);
+                let read = if sort == StockSort::Newest { ITEM_LIMIT } else { SORT_READ_LIMIT };
+                let items = self.items_where(&clause, args, read)?;
                 let locs = self.locations()?;
-                let mut parts = BTreeMap::new();
-                let views: Vec<Value> = items.iter().map(|i| self.item_view(i, &locs, &mut parts)).collect::<Result<_>>()?;
-                reply(&views, 200)
+                reply(&self.sorted_views(&items, sort, &locs)?, 200)
             }
             (Method::Post, ["stock"]) => {
                 let b: AddBody = match req.json().await {
@@ -892,13 +925,14 @@ impl WorkspaceRoom {
             (Method::Get, ["parts", pid, "stock"]) => {
                 let Some((p, _)) = self.load_part(pid)? else { return Ok(Some(fail(404, "no such part")?)) };
                 let items = self.items_where(
-                    "part_id = ? AND status IN ('ok', 'damaged', 'installed') ORDER BY location_id, serial, lot",
+                    "part_id = ? AND status IN ('ok', 'damaged', 'installed') ORDER BY created_ms DESC",
                     vec![(*pid).into()],
-                    ITEM_LIMIT,
+                    SORT_READ_LIMIT,
                 )?;
+                // INV-06: by place, then serial or lot.
+                let sort = query("sort").and_then(|s| StockSort::parse(&s)).unwrap_or(StockSort::Location);
                 let locs = self.locations()?;
-                let mut parts = BTreeMap::new();
-                let views: Vec<Value> = items.iter().map(|i| self.item_view(i, &locs, &mut parts)).collect::<Result<_>>()?;
+                let views = self.sorted_views(&items, sort, &locs)?;
                 let available = self.available(pid, None)?;
                 let value = items.iter().filter(|i| StockState::is_available(i)).try_fold(Qty::ZERO, |a, i| match i.unit_price {
                     Some(u) => u.checked_mul(i.qty).and_then(|v| a.checked_add(v)),
@@ -938,14 +972,35 @@ impl WorkspaceRoom {
                     if p.obsolete {
                         continue;
                     }
-                    let row = json!({ "part": summary(&p, u), "available": avail, "min_qty": min, "projection": self.projection(&m.part_id, min, avail)? });
+                    let projection = self.projection(&m.part_id, min, avail)?;
+                    let days = projection.get("days").and_then(Value::as_f64);
+                    let row = json!({ "part": summary(&p, u), "available": avail, "min_qty": min, "projection": projection });
+                    let entry = (avail, min, p.name.clone(), days, row);
                     if avail <= min {
-                        low.push(row);
+                        low.push(entry);
                     } else {
-                        watch.push(row);
+                        watch.push(entry);
                     }
                 }
-                reply(&json!({ "low": low, "watch": watch }), 200)
+                // INV-06: furthest below its minimum (as a share of it) first; on the watch list,
+                // soonest to reach it first.
+                type Entry = (Qty, Qty, String, Option<f64>, Value);
+                let share = |a: &Entry, b: &Entry| {
+                    let (x, y) = (a.0.micro().saturating_mul(b.1.micro().max(1)), b.0.micro().saturating_mul(a.1.micro().max(1)));
+                    x.cmp(&y)
+                };
+                low.sort_by(|a, b| share(a, b).then_with(|| natural_cmp(&a.2, &b.2)));
+                watch.sort_by(|a, b| {
+                    let days = match (a.3, b.3) {
+                        (Some(x), Some(y)) => x.total_cmp(&y),
+                        (Some(_), None) => std::cmp::Ordering::Less,
+                        (None, Some(_)) => std::cmp::Ordering::Greater,
+                        (None, None) => std::cmp::Ordering::Equal,
+                    };
+                    days.then_with(|| share(a, b)).then_with(|| natural_cmp(&a.2, &b.2))
+                });
+                let rows = |v: Vec<Entry>| v.into_iter().map(|e| e.4).collect::<Vec<_>>();
+                reply(&json!({ "low": rows(low), "watch": rows(watch) }), 200)
             }
             (Method::Get, ["parts", pid, "revisions", rid, "build-check"]) => {
                 let Some((p, _)) = self.load_part(pid)? else { return Ok(Some(fail(404, "no such part")?)) };

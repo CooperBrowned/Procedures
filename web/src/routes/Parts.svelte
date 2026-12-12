@@ -4,7 +4,7 @@
   import LoadState from '../lib/components/LoadState.svelte';
   import Menu from '../lib/components/Menu.svelte';
   import PageHeader from '../lib/components/PageHeader.svelte';
-  import { FORMS, inventory, leavesUnder, paramTemplates, pathOf, type ParamTemplate, type PartSummary, type TreeResponse } from '../lib/inventory/api';
+  import { FORMS, inventory, leavesUnder, PART_SORTS, paramTemplates, pathOf, type ParamTemplate, type PartSummary, type TreeResponse } from '../lib/inventory/api';
   import { InventoryLive } from '../lib/inventory/live.svelte';
   import NewPartDialog from '../lib/inventory/NewPartDialog.svelte';
   import BundleImportDialog from '../lib/exchange/BundleImportDialog.svelte';
@@ -30,6 +30,7 @@
   const kind = $derived((router.param('kind') ?? '') as '' | 'designed' | 'catalogue');
   const showObsolete = $derived(flag('obsolete'));
   const showVoid = $derived(flag('void'));
+  const sort = $derived(router.param('sort') ?? '');
   const canEdit = $derived(!!ws && !ws.archived && (ws.role === 'editor' || ws.role === 'admin'));
 
   // svelte-ignore state_referenced_locally
@@ -65,7 +66,7 @@
     const mine = ++seq;
     try {
       const cats = category && tree ? leavesUnder(tree.tree, category) : undefined;
-      const r = await api.parts({ q: q.trim() || undefined, category: cats, kind: kind || undefined, obsolete: showObsolete, void: showVoid, params: paramFilters });
+      const r = await api.parts({ q: q.trim() || undefined, category: cats, kind: kind || undefined, obsolete: showObsolete, void: showVoid, params: paramFilters, sort: sort || undefined });
       if (mine === seq) parts = r;
     } catch (e) {
       if (isNoAccess(e)) noAccess = true;
@@ -75,7 +76,7 @@
 
   loadMeta();
   $effect(() => {
-    void [q, category, kind, showObsolete, showVoid, tree, JSON.stringify(paramFilters)];
+    void [q, category, kind, showObsolete, showVoid, sort, tree, JSON.stringify(paramFilters)];
     const t = setTimeout(loadParts, q || paramFilters.length ? 150 : 0);
     return () => clearTimeout(t);
   });
@@ -175,6 +176,9 @@
           <label class="check-inline"><input type="checkbox" checked={showVoid} onchange={(e) => setFlag('void', (e.currentTarget as HTMLInputElement).checked)} /> Show void</label>
         </div>
       </details>
+      <select class="sort-select" aria-label="Sort parts" value={sort || 'new'} onchange={(e) => setParam('sort', (e.currentTarget as HTMLSelectElement).value === 'new' ? null : (e.currentTarget as HTMLSelectElement).value)}>
+        {#each PART_SORTS as s (s.value)}<option value={s.value}>{s.label}</option>{/each}
+      </select>
     </div>
 
     {#if crumbs.length}
@@ -272,7 +276,7 @@
           </li>
         {/each}
       </ul>
-      {#if parts.length >= 200}<p class="small muted">Showing the newest 200. Search or filter to narrow it down.</p>{/if}
+      {#if parts.length >= 200}<p class="small muted">Showing the first 200. Search or filter to narrow it down.</p>{/if}
     {/if}
   </section>
 

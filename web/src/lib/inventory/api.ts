@@ -466,7 +466,7 @@ export const OP_LABEL: Record<string, string> = {
 
 /** Location tree helpers. */
 export function locationChildren(all: Location[], parent: string | null): Location[] {
-  return all.filter((l) => l.parent_id === parent).sort((a, b) => a.name.localeCompare(b.name));
+  return all.filter((l) => l.parent_id === parent).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
 }
 
 export function locationPath(all: Location[], id: string): string[] {
@@ -594,7 +594,26 @@ export interface BundlePlan {
   root?: string;
 }
 
-type PartsQuery = { q?: string; category?: string[]; kind?: Kind; obsolete?: boolean; void?: boolean; params?: [string, string][] };
+type PartsQuery = { q?: string; category?: string[]; kind?: Kind; obsolete?: boolean; void?: boolean; params?: [string, string][]; sort?: string };
+
+/** INV-06: the orders the lists offer. The first is each list's default (sent as no `sort`). */
+export const PART_SORTS = [
+  { value: 'new', label: 'Newest first' },
+  { value: 'old', label: 'Oldest first' },
+  { value: 'name', label: 'Name A–Z' },
+  { value: 'name-desc', label: 'Name Z–A' },
+  { value: 'ipn', label: 'By part number' },
+  { value: 'updated', label: 'Recently changed first' },
+] as const;
+export const STOCK_SORTS = [
+  { value: 'new', label: 'Newest first' },
+  { value: 'old', label: 'Oldest first' },
+  { value: 'part', label: 'By part name' },
+  { value: 'location', label: 'By location' },
+  { value: 'qty', label: 'Largest quantity first' },
+  { value: 'code', label: 'By serial / lot' },
+  { value: 'expiry', label: 'Expiring soonest first' },
+] as const;
 
 function partsParams(q: PartsQuery): URLSearchParams {
   const p = new URLSearchParams();
@@ -603,6 +622,7 @@ function partsParams(q: PartsQuery): URLSearchParams {
   if (q.kind) p.set('kind', q.kind);
   if (q.obsolete) p.set('obsolete', '1');
   if (q.void) p.set('void', '1');
+  if (q.sort) p.set('sort', q.sort);
   for (const [name, value] of q.params ?? []) p.append('param', `${name}=${value}`);
   return p;
 }
@@ -685,10 +705,15 @@ export function inventory(ws: string) {
     addLocation: (name: string, parent_id: string | null) => call<{ location: Location }>(`${base}/locations`, post({ name, parent_id })),
     updateLocation: (id: string, change: Partial<Pick<Location, 'name' | 'parent_id' | 'inactive' | 'notes'>>) =>
       call<{ location: Location }>(`${base}/locations/${enc(id)}`, { method: 'PATCH', body: JSON.stringify(change) }),
-    location: (id: string, deep = false) =>
-      call<{ location: Location; path: string[]; children: Location[]; items: ItemView[] }>(`${base}/locations/${enc(id)}${deep ? '?deep=1' : ''}`),
+    location: (id: string, deep = false, sort = '') => {
+      const p = new URLSearchParams();
+      if (deep) p.set('deep', '1');
+      if (sort) p.set('sort', sort);
+      const s = p.toString();
+      return call<{ location: Location; path: string[]; children: Location[]; items: ItemView[] }>(`${base}/locations/${enc(id)}${s ? `?${s}` : ''}`);
+    },
     locationHistory: (id: string, op?: string) => call<HistView[]>(`${base}/locations/${enc(id)}/history${op ? `?op=${enc(op)}` : ''}`),
-    stock: (q: { part?: string; location?: string; status?: string; q?: string } = {}) => {
+    stock: (q: { part?: string; location?: string; status?: string; q?: string; sort?: string } = {}) => {
       const p = new URLSearchParams(Object.entries(q).filter(([, v]) => v) as [string, string][]);
       const s = p.toString();
       return call<ItemView[]>(`${base}/stock${s ? `?${s}` : ''}`);

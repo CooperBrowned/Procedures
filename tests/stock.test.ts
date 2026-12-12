@@ -235,4 +235,52 @@ describe('Stock (STK-01..14)', () => {
     expect(Date.now() - t).toBeLessThan(1_000);
     sock.close();
   });
+
+  it('INV-06 lists sort by the order asked for; names and places compare naturally', async () => {
+    const { c, ws, catalogue, add, loc } = await setup();
+    const shop = await loc('Shop');
+    const shelf10 = await loc('Shelf 10', shop.id);
+    const shelf2 = await loc('Shelf 2', shop.id);
+    const big = await catalogue('bolt 10');
+    const small = await catalogue('Bolt 9');
+    const anchor = await catalogue('Anchor');
+    await add({ part_id: big.id, qty: '5', location_id: shelf2.id });
+    await add({ part_id: small.id, qty: '50', location_id: shelf10.id });
+    await add({ part_id: anchor.id, qty: '1', location_id: shelf10.id });
+
+    const stock = async (sort: string) => (await c.get(inv(ws, `stock?sort=${sort}`))).body.map((v: any) => v.part.name);
+    expect(await stock('new')).toEqual(['Anchor', 'Bolt 9', 'bolt 10']);
+    expect(await stock('old')).toEqual(['bolt 10', 'Bolt 9', 'Anchor']);
+    expect(await stock('part')).toEqual(['Anchor', 'Bolt 9', 'bolt 10']);
+    expect(await stock('location')).toEqual(['bolt 10', 'Anchor', 'Bolt 9']);
+    expect(await stock('qty')).toEqual(['Bolt 9', 'bolt 10', 'Anchor']);
+    // An unknown order is the default.
+    expect(await stock('nonsense')).toEqual(['Anchor', 'Bolt 9', 'bolt 10']);
+
+    // A location's contents: by part name; with the places inside, by place first.
+    let view = (await c.get(inv(ws, `locations/${shelf10.id}`))).body;
+    expect(view.items.map((v: any) => v.part.name)).toEqual(['Anchor', 'Bolt 9']);
+    view = (await c.get(inv(ws, `locations/${shop.id}?deep=1`))).body;
+    expect(view.items.map((v: any) => v.location.at(-1))).toEqual(['Shelf 2', 'Shelf 10', 'Shelf 10']);
+    view = (await c.get(inv(ws, `locations/${shop.id}?deep=1&sort=qty`))).body;
+    expect(view.items.map((v: any) => v.item.qty)).toEqual(['50', '5', '1']);
+
+    // A part's stock: by place.
+    await add({ part_id: big.id, qty: '7', location_id: shelf10.id });
+    const s = (await c.get(inv(ws, `parts/${big.id}/stock`))).body;
+    expect(s.items.map((v: any) => v.location.at(-1))).toEqual(['Shelf 2', 'Shelf 10']);
+
+    const parts = async (sort: string) => (await c.get(inv(ws, `parts?sort=${sort}`))).body.map((p: any) => p.name);
+    expect(await parts('new')).toEqual(['Anchor', 'Bolt 9', 'bolt 10']);
+    expect(await parts('old')).toEqual(['bolt 10', 'Bolt 9', 'Anchor']);
+    expect(await parts('name')).toEqual(['Anchor', 'Bolt 9', 'bolt 10']);
+    expect(await parts('name-desc')).toEqual(['bolt 10', 'Bolt 9', 'Anchor']);
+    expect((await c.get(inv(ws, 'parts?sort=x%20DESC;'))).status).toBe(200);
+
+    // Low stock: furthest below the minimum (as a share of it) first.
+    await c.patch(inv(ws, `parts/${big.id}`), { field: 'min_qty', value: '100' });
+    await c.patch(inv(ws, `parts/${anchor.id}`), { field: 'min_qty', value: '2' });
+    const low = (await c.get(inv(ws, 'low-stock'))).body;
+    expect(low.low.map((r: any) => r.part.name)).toEqual(['bolt 10', 'Anchor']);
+  });
 });

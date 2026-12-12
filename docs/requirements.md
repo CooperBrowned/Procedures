@@ -604,6 +604,7 @@ Method: **A** = automated test (unit/integration/E2E in CI), **M** = manual test
 | INV-03 | Inventory rules covered by `procedures-core` tests | I |
 | INV-04 | Load test at the stated volumes stays within §15 | A |
 | INV-05 | Each limit enforced on the server | A |
+| INV-06 | Parts, stock and location lists sort by each order; names, places and serials compare naturally; low stock furthest below first | A, I |
 
 ---
 
@@ -829,7 +830,7 @@ Part II adds workspaces, a parts catalogue, part numbers, BOMs, stock, and proce
 - **LBL-01** Parts, stock items and locations SHALL each have a **QR code** encoding a short app URL (`/q/{code}`) that points at the record, not the IPN, so re-filing never breaks a label. Opening it with any phone camera opens the record (after sign-in).
 - **LBL-02** Each label SHALL export as **SVG** (QR + IPN + revision + name), **PNG** and **PDF** sized for Brother DK 62 mm continuous and 29 × 90 mm rolls and Avery 5160 sheets **[ASSUMED sizes]**; as a **QR-only SVG**; and as **.txt** (IPN, revision, name). Several labels (e.g. every serial from a run) SHALL export as one sheet.
 - **LBL-03** Each part and stock item SHALL export a **3D text label** (IPN, revision, name; no QR) as **STL** and **3MF**, generated in the browser, 0.1 or 0.2 mm thick, at the smallest legible size for a 0.4 mm nozzle **[ASSUMED: 4 mm cap height]**; the user scales it in the slicer.
-- **LBL-04** The app SHALL have an in-app camera **scanner** using a bundled decoder (works in iOS Safari), reachable from the search box, and a **scan-to-move** mode: scan an item, then scan a location.
+- **LBL-04** The app SHALL have an in-app camera **scanner** using a bundled decoder (works in iOS Safari), reachable from the search box, and a **scan-to-move** mode: scan an item, then scan a location. On a touch screen the scanner SHALL open on the camera without focusing the typed-code field (no keyboard over the camera); with a mouse that field SHALL have focus, so a USB scanner can type into it.
 - **LBL-05** One **search box** SHALL search procedures, parts and stock across the user's workspaces: name, any IPN, bare number, MPN, SKU and parameter values.
 
 ## 28. Traceability, import and export (`TRC`)
@@ -850,6 +851,7 @@ Part II adds workspaces, a parts catalogue, part numbers, BOMs, stock, and proce
 - **INV-03** All inventory validation (IPN, units, ledger reducer, never-negative, BOM cycles, lock rules) SHALL live in `procedures-core` and be unit- and property-tested natively; the Worker calls it (as SEC-04).
 - **INV-04** Inventory SHALL stay within the §15 free-tier budget at team scale: target ≤ 10,000 parts, ≤ 50,000 stock items and ≤ 500 ledger events per workspace per day. Live typing is broadcast, not persisted (RT-05).
 - **INV-05** Limits (enforced on the server): category depth 6, code width 1–3, parameters 50 per part, BOM lines 500 per revision, BOM depth 16, outputs 20 per procedure, location depth 16. **[ASSUMED]**
+- **INV-06** The parts list, the stock list and a location's contents SHALL offer a **sort order**, kept in the URL: parts by newest, oldest, name (A–Z, Z–A), part number or recently changed; stock by newest, oldest, part name, location, largest quantity, serial/lot or soonest expiry. The server sorts before applying the list limit. Names, location paths, serials and lots SHALL compare naturally (case-insensitive, digit runs by value: `SN-2` before `SN-10`). Defaults: parts newest first, stock newest first, a location's contents by part name (by place with the places inside included), a part's stock by place. Low stock SHALL list the part furthest below its minimum (as a share of it) first, and the watch list the soonest to reach it first.
 
 ## 30. Later (not v1)
 

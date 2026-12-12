@@ -6,7 +6,7 @@
   import LoadState from '../lib/components/LoadState.svelte';
   import PageHeader from '../lib/components/PageHeader.svelte';
   import LabelDialog from '../lib/labels/LabelDialog.svelte';
-  import { inventory, locationChildren, locationOptions, STATUS_LABEL, type HistView, type ItemView, type Location } from '../lib/inventory/api';
+  import { inventory, locationChildren, locationOptions, STATUS_LABEL, STOCK_SORTS, type HistView, type ItemView, type Location } from '../lib/inventory/api';
   import InvNav from '../lib/inventory/InvNav.svelte';
   import { InventoryLive } from '../lib/inventory/live.svelte';
   import StockHistory from '../lib/inventory/StockHistory.svelte';
@@ -40,6 +40,9 @@
 
   const selected = $derived(router.param('at') ?? 'root');
   const deep = $derived(router.param('deep') === '1');
+  // INV-06: by part name; with the places inside included, by place first.
+  const defaultSort = $derived(deep ? 'location' : 'part');
+  const sort = $derived(router.param('sort') ?? '');
   const locations = $derived(all?.map((l) => l.location) ?? []);
   const counts = $derived(new Map(all?.map((l) => [l.location.id, l.items]) ?? []));
   const canEdit = $derived(!!ws && !ws.archived && (ws.role === 'editor' || ws.role === 'admin'));
@@ -57,7 +60,7 @@
   }
   async function loadView() {
     try {
-      view = await api.location(selected, deep);
+      view = await api.location(selected, deep, sort);
       history = null;
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
@@ -65,7 +68,7 @@
   }
   loadAll();
   $effect(() => {
-    void [selected, deep];
+    void [selected, deep, sort];
     loadView();
   });
   const off = live.on({
@@ -147,7 +150,14 @@
               <button class="button small" onclick={() => retire(false)}>Restore</button>
             {/if}
           </div>
-          <label class="chip-toggle"><input type="checkbox" checked={deep} onchange={(e) => setParam('deep', (e.currentTarget as HTMLInputElement).checked ? '1' : null)} /> Include locations inside</label>
+          <div class="row wrap">
+            <label class="chip-toggle"><input type="checkbox" checked={deep} onchange={(e) => setParam('deep', (e.currentTarget as HTMLInputElement).checked ? '1' : null)} /> Include locations inside</label>
+            {#if view.items.length > 1}
+              <select class="sort-select" aria-label="Sort stock here" value={sort || defaultSort} onchange={(e) => { const v = (e.currentTarget as HTMLSelectElement).value; setParam('sort', v === defaultSort ? null : v); }}>
+                {#each STOCK_SORTS as s (s.value)}<option value={s.value}>{s.label}</option>{/each}
+              </select>
+            {/if}
+          </div>
           {#if view.items.length}
             <ul class="items card" aria-label="Stock here">
               {#each view.items as v (v.item.id)}

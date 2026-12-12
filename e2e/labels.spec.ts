@@ -75,6 +75,10 @@ test('lbl_02 print a label, open its QR link, find it, and scan to move', async 
   await page.goto(`/w/${ws}/stock`);
   await page.getByRole('button', { name: 'Scan to move' }).click();
   const scan = page.getByRole('dialog', { name: 'Scan to move' });
+  // A phone starts on the camera, with no keyboard over it; with a mouse the code field has
+  // focus, so a USB scanner (which types) works straight away.
+  if (test.info().project.use.isMobile) await expect(scan.getByLabel('Label code')).not.toBeFocused();
+  else await expect(scan.getByLabel('Label code')).toBeFocused();
   const typeCode = async (text: string) => {
     await scan.getByLabel('Label code').fill(text);
     await scan.getByRole('button', { name: 'Go' }).click();

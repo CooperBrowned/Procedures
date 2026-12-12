@@ -5,7 +5,7 @@
   import PageHeader from '../lib/components/PageHeader.svelte';
   import AddStockFlow from '../lib/inventory/AddStockFlow.svelte';
   import ScanMove from '../lib/scan/ScanMove.svelte';
-  import { inventory, locationOptions, STATUS_LABEL, type ItemView, type Location } from '../lib/inventory/api';
+  import { inventory, locationOptions, STATUS_LABEL, STOCK_SORTS, type ItemView, type Location } from '../lib/inventory/api';
   import InvNav from '../lib/inventory/InvNav.svelte';
   import { InventoryLive } from '../lib/inventory/live.svelte';
   import { navigate, router } from '../lib/router.svelte';
@@ -30,6 +30,7 @@
   const q = $derived(router.param('q') ?? '');
   const location = $derived(router.param('location') ?? '');
   const status = $derived(router.param('status') ?? '');
+  const sort = $derived(router.param('sort') ?? '');
 
   async function loadMeta() {
     try {
@@ -43,7 +44,7 @@
   async function load() {
     const mine = ++seq;
     try {
-      const r = await api.stock({ q: q.trim(), location, status });
+      const r = await api.stock({ q: q.trim(), location, status, sort });
       if (mine === seq) items = r;
     } catch (e) {
       if (isNoAccess(e)) noAccess = true;
@@ -52,7 +53,7 @@
   }
   loadMeta();
   $effect(() => {
-    void [q, location, status];
+    void [q, location, status, sort];
     const t = setTimeout(load, q ? 150 : 0);
     return () => clearTimeout(t);
   });
@@ -99,6 +100,9 @@
         <option value="scrapped">Scrapped</option>
         <option value="all">Everything</option>
       </select>
+      <select class="sort-select" aria-label="Sort stock" value={sort || 'new'} onchange={(e) => setParam('sort', (e.currentTarget as HTMLSelectElement).value === 'new' ? null : (e.currentTarget as HTMLSelectElement).value)}>
+        {#each STOCK_SORTS as s (s.value)}<option value={s.value}>{s.label}</option>{/each}
+      </select>
     </div>
 
     {#if items === null}
@@ -129,7 +133,7 @@
           </li>
         {/each}
       </ul>
-      {#if items.length >= 500}<p class="small muted">Showing the newest 500. Search or filter to narrow it down.</p>{/if}
+      {#if items.length >= 500}<p class="small muted">Showing the first 500. Search or filter to narrow it down.</p>{/if}
     {/if}
   </section>
 {/if}
