@@ -315,7 +315,7 @@
       confirmLabel: 'Complete run',
       danger: true,
     });
-    if (ok && (await conn.submit({ type: 'run.completed', payload: {} }))[0]?.status === 'accepted') toast('Run completed');
+    if (ok && (await conn.submit({ type: 'run.completed', payload: {} }))[0]?.status === 'accepted') feedback.settle('Run completed');
   }
 
   const describeRemaining = (r: Remaining) => {

@@ -515,8 +515,16 @@ code {
 
 .ws-switcher {
   font-weight: 600;
-  max-width: 38vw;
+  max-width: min(38vw, 100%);
+  min-width: 64px;
   border: 1px solid var(--separator);
+}
+
+/* The workspace name gives way first: with the run page's Back button the bar is one icon
+   fuller, and at 360 px the account button went off the edge. */
+.topbar > .menu:has(> .ws-switcher) {
+  flex: 0 1 auto;
+  min-width: 0;
 }
 
 .ws-switcher-name {
@@ -4060,10 +4068,17 @@ button.row-caret:hover {
     overflow-wrap: anywhere;
   }
 
+  /* The status keeps its width ("Complete" was cut to "Complet"); the title, two lines and
+     clamped, is what gives way. */
   .run-page .page-status {
+    flex: 0 0 auto;
     flex-wrap: nowrap;
-    min-width: 0;
+    max-width: 50%;
     overflow: hidden;
+  }
+
+  .run-page .page-title {
+    flex: 1 1 auto;
   }
 
   .run-page .page-status .tag {

@@ -96,7 +96,7 @@ test('raw_09 a BOM blank, the build check in blanks, and a run that cuts them', 
   await bar.getByRole('button', { name: 'Complete run' }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByTestId('cm-blank')).toContainText('Blank Ø 1.000 × 4.000 in');
-  await expect(dialog.getByRole('combobox', { name: 'Stock item for 6061 round' })).toContainText('LT1 · Ø1 × 36 in × 2 · gives 16 blanks · 1 cut each');
+  await expect(dialog.getByRole('combobox', { name: 'Stock item for 6061 round' })).toContainText('LT1 · Ø1 × 36 in × 2 · 16 blanks · 1 cut');
   await expect(dialog.getByLabel('Blanks cut from this piece of 6061 round')).toHaveValue('2');
   const drawing = dialog.getByRole('img', { name: 'Cut drawing' });
   await expect(drawing.locator('[data-kind="used"]')).toHaveCount(1);
@@ -109,6 +109,10 @@ test('raw_09 a BOM blank, the build check in blanks, and a run that cuts them', 
 
   // One bar was split: its offcut LT1-1 (36 − 2 × 4.125 = 27.75 in) is offered a label.
   const left = page.getByTestId('run-offcuts');
+  // The run page's bar (with Back) fits a 360 px phone, and the toasts leave the banner in view.
+  expect(await noSideScroll(page)).toBe(true);
+  expect(await page.locator('.toast').count()).toBeLessThanOrEqual(2);
+  expect(await page.locator('.page-status .tag').first().evaluate((t) => t.scrollWidth <= t.clientWidth + 1 && t.getBoundingClientRect().right <= (t.closest('.page-status') as HTMLElement).getBoundingClientRect().right + 1)).toBe(true);
   await expect(left).toContainText('one piece is left');
   await expect(left.getByRole('link', { name: /LT1-1 \(Ø1 × 27\.75 in\)/ })).toBeVisible();
   await shot(page, '16-offcut-banner');

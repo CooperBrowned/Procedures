@@ -27,7 +27,7 @@ describe('raw material sizes (RAW-03)', () => {
   it('builds sizes and blanks from dimensions, and describes them', () => {
     expect(sizeFrom('round', { l: '914.4', d: null })).toBeNull();
     const rod = sizeFrom('round', { l: '914.4', d: '25.4' })!;
-    expect(sizeText(rod)).toBe('Ø 1.000 × 36.000 in (Ø 25.40 × 914.40 mm)');
+    expect(sizeText(rod)).toBe('Ø\u00a01.000 × 36.000 in (Ø\u00a025.40 × 914.40 mm)');
     expect(sizeShort(rod)).toBe('Ø1 × 36 in');
     const plate = sizeFrom('plate', { l: '304.8', w: '203.2', t: '6.35' })!;
     expect(plate).toEqual({ shape: 'plate', t: '6.35', outline: [{ x: '0', y: '0', w: '304.8', h: '203.2' }] });

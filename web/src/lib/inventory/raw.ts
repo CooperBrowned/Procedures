@@ -144,7 +144,7 @@ export function sizeText(s: Size): string {
     case 'block':
       return fmtDims([s.l, s.w, s.h]);
     case 'round':
-      return `Ø ${fmtDims([s.d, s.l])}`.replace(' in (', ' in (Ø ');
+      return `Ø\u00a0${fmtDims([s.d, s.l])}`.replace(' in (', ' in (Ø\u00a0');
     case 'tube':
       return fmtDims([s.od, s.wall, s.l], [' OD', ' wall', '']);
     case 'plate':
@@ -166,7 +166,7 @@ export function blankText(b: Blank): string {
     case 'sheet':
       return fmtDims([b.l, b.w]);
     case 'round':
-      return `Ø ${fmtDims([b.d, b.l])}`.replace(' in (', ' in (Ø ');
+      return `Ø\u00a0${fmtDims([b.d, b.l])}`.replace(' in (', ' in (Ø\u00a0');
     case 'tube':
       return fmtDims([b.od, b.wall, b.l], [' OD', ' wall', '']);
   }

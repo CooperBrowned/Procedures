@@ -31,6 +31,8 @@ interface Toast {
   action?: ToastAction;
 }
 
+const MAX_TOASTS = 2;
+
 class Feedback {
   confirmation = $state<PendingConfirm | null>(null);
   toasts = $state<Toast[]>([]);
@@ -48,8 +50,22 @@ class Feedback {
 
   toast(message: string, kind: Toast['kind'] = 'info', action?: ToastAction) {
     const id = this.nextId++;
-    this.toasts = [...this.toasts.slice(-3), { id, message, kind, action }];
+    // Two at most: a stack of four covers what the page is showing (on a phone, the result
+    // of the very action they report). An older note goes before an error does.
+    const next = [...this.toasts, { id, message, kind, action }];
+    while (next.length > MAX_TOASTS) {
+      const i = next.findIndex((t) => t.kind !== 'error');
+      next.splice(i >= 0 && i < next.length - 1 ? i : 0, 1);
+    }
+    this.toasts = next;
     setTimeout(() => this.dismiss(id), action ? 7000 : kind === 'error' ? 8000 : 4000);
+  }
+
+  /** A toast that ends what the others were about (a run completed): the notes before it, and
+   *  their Undo, no longer apply. Errors stay. */
+  settle(message: string) {
+    this.toasts = this.toasts.filter((t) => t.kind === 'error');
+    this.toast(message);
   }
 
   dismiss(id: number) {
