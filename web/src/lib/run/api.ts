@@ -1,5 +1,6 @@
 // Runs API client (RUN-*, HIST-*).
 
+import type { Size } from '../inventory/raw';
 import { api, type Role } from '../api';
 import type { NodeDef, RevisionContent } from '../editor/content';
 import type { Hlc } from '../ids';
@@ -132,7 +133,9 @@ export interface PickLine {
   source: 'check' | 'number' | 'plan';
   tracking: Tracking;
   picks: { item_id: string; qty: string }[];
-  candidates: { item_id: string; label: string; qty: string; expiry: string | null; location: string[] | null }[];
+  /** RAW-10: for a raw input, each piece's size and how many blanks it gives (`qty`, in blanks). */
+  candidates: { item_id: string; label: string; qty: string; expiry: string | null; location: string[] | null; size?: Size | null; per_piece?: number; pieces?: string; exact?: boolean }[];
+  kerf?: string;
 }
 
 export interface MakePlan extends MakeDerived {

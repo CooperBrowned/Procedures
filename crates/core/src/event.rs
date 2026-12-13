@@ -56,6 +56,9 @@ pub struct MakeOutcome {
     pub scrapped: Vec<Scrap>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub batch_id: Option<String>,
+    /// RAW-10: raw pieces left after cutting blanks (offcuts and resized pieces), for labels.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub offcuts: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

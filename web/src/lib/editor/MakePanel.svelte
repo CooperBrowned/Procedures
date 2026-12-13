@@ -2,7 +2,9 @@
   import { untrack } from 'svelte';
   import type * as Y from 'yjs';
   import { inventory, type PartSummary } from '../inventory/api';
+  import BlankForm from '../inventory/BlankForm.svelte';
   import PartPicker from '../inventory/PartPicker.svelte';
+  import { blankText, sameBlank, type Blank } from '../inventory/raw';
   import { emptyMake, type MakeLine, type MakeSpec } from './content';
   import { setMake } from './doc';
   import type { MakeState } from './make.svelte';
@@ -33,9 +35,17 @@
     if (doc) setMake(doc, isEmpty ? null : next);
   }
 
+  // RAW-09: a raw material it uses waits for the size of the blank cut from it.
+  let pendingRaw = $state<PartSummary | null>(null);
+  function addRaw(p: PartSummary, blank: Blank, qty: string) {
+    pendingRaw = null;
+    save({ ...spec, materials: [...spec.materials, { part_id: p.id, revision_id: null, qty, name: p.name, ipn: p.ipn, blank }] });
+  }
+
   async function add(key: ListKey, p: PartSummary) {
     error = '';
     if (!make.workspaceId) return;
+    if (key === 'materials' && p.kind === 'raw' && p.shape) return void (pendingRaw = p);
     let revision_id: string | null = null;
     let ipn = p.ipn;
     if (p.kind === 'designed') {
@@ -121,14 +131,17 @@
   const exclude = (key: ListKey) => spec[key].map((l) => l.part_id);
 
   // A derived input that is exactly one of the extra lines (not also on a BOM) shows as that line.
-  const extraOf = (i: { part_id: string; mode: string; via_mix: string | null; qty: string }) =>
-    i.mode === 'consume' && !i.via_mix ? spec.materials.find((m) => m.part_id === i.part_id) : undefined;
-  const isPureExtra = (i: { part_id: string; mode: string; via_mix: string | null; qty: string }) => {
+  type In = { part_id: string; mode: string; via_mix: string | null; qty: string; blank?: Blank | null };
+  const extraOf = (i: In) =>
+    i.mode === 'consume' && !i.via_mix ? spec.materials.find((m) => m.part_id === i.part_id && sameBlank(m.blank, i.blank)) : undefined;
+  const isPureExtra = (i: In) => {
     const m = extraOf(i);
     return !!m && Number(m.qty) === Number(i.qty);
   };
   const bomRows = $derived((make.derived?.inputs ?? []).filter((i) => !isPureExtra(i)));
-  const stockOf = (partId: string) => make.derived?.inputs.find((i) => i.part_id === partId && i.mode === 'consume' && !i.via_mix);
+  const stockOf = (partId: string, blank?: Blank | null) =>
+    make.derived?.inputs.find((i) => i.part_id === partId && i.mode === 'consume' && !i.via_mix && sameBlank(i.blank, blank));
+  const blanks = (n: string) => (n === '1' ? 'blank' : 'blanks');
   const showUses = $derived(editable || bomRows.length > 0 || spec.materials.length > 0);
 
   // The closed panel's one line: everything declared, so a locked revision reads at a glance.
@@ -211,16 +224,16 @@
               <tbody>
                 {#each bomRows as i (i.key)}
                   <tr class:short={i.short !== '0'}>
-                    <td>{i.name}{#if i.via_mix} <span class="small muted">in {i.via_mix}</span>{/if}{#if i.mode !== 'consume'} <span class="tag tag-muted">{i.mode === 'install' ? 'installs' : 'removes'}</span>{/if}{#if extraOf(i)} <span class="small muted">(includes {extraOf(i)?.qty} not on the BOM)</span>{/if}</td>
-                    <td data-label="Each run">{i.qty} {i.unit ?? ''}</td>
-                    <td data-label="In stock">{i.have} {i.unit ?? ''}</td>
+                    <td>{i.name}{#if i.via_mix} <span class="small muted">in {i.via_mix}</span>{/if}{#if i.mode !== 'consume'} <span class="tag tag-muted">{i.mode === 'install' ? 'installs' : 'removes'}</span>{/if}{#if extraOf(i)} <span class="small muted">(includes {extraOf(i)?.qty} not on the BOM)</span>{/if}{#if i.blank}<div class="small muted" data-testid="uses-blank">Blank {blankText(i.blank)}</div>{/if}</td>
+                    <td data-label="Each run">{i.qty} {i.blank ? blanks(i.qty) : (i.unit ?? '')}</td>
+                    <td data-label="In stock">{i.have} {i.blank ? blanks(i.have) : (i.unit ?? '')}</td>
                     <td>{#if i.short !== '0'}<span class="range-out">Short {i.short}</span>{/if}</td>
                   </tr>
                 {/each}
                 {#each spec.materials as l, n (l.part_id + n)}
-                  {@const st = stockOf(l.part_id)}
+                  {@const st = stockOf(l.part_id, l.blank)}
                   <tr class="extra-row" class:short={!!st && isPureExtra(st) && st.short !== '0'}>
-                    <td>{l.name} <span class="tag tag-muted">not on the BOM</span></td>
+                    <td>{l.name} <span class="tag tag-muted">not on the BOM</span>{#if l.blank}<div class="small muted" data-testid="uses-blank">Blank {blankText(l.blank)}</div>{/if}</td>
                     <td data-label="Each run">
                       {#if locked}
                         {l.qty} {unitOf(l.part_id)}
@@ -232,7 +245,7 @@
                         </label>
                       {/if}
                     </td>
-                    <td data-label="In stock">{#if st}{st.have} {st.unit ?? ''}{/if}</td>
+                    <td data-label="In stock">{#if st}{st.have} {st.blank ? blanks(st.have) : (st.unit ?? '')}{/if}</td>
                     <td>
                       <span class="row extra-actions">
                         {#if st && isPureExtra(st) && st.short !== '0'}<span class="range-out">Short {st.short}</span>{/if}
@@ -249,6 +262,13 @@
           {#if editable}
             <div class="uses-add">
               <PartPicker workspaceId={make.workspaceId} label="+ Add something not on the BOM (glue, sandpaper…)" exclude={exclude('materials')} onpick={(p) => add('materials', p)} />
+              {#if pendingRaw?.shape}
+                {@const p = pendingRaw}
+                <div class="card stack-tight">
+                  <strong class="small">{p.name} is raw material: what size is cut for each run?</strong>
+                  <BlankForm shape={p.shape!} name={p.name} saveLabel="Add" onsave={(b, q) => addRaw(p, b, q)} oncancel={() => (pendingRaw = null)} />
+                </div>
+              {/if}
             </div>
           {/if}
         </section>

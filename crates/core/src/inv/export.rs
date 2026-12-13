@@ -145,6 +145,7 @@ mod tests {
             est_price: price.map(q),
             obsolete: false,
             void: false,
+            shape: None,
         }
     }
 
@@ -157,6 +158,7 @@ mod tests {
             ref_des: refs.into(),
             notes: String::new(),
             substitutes: vec![],
+            blank: None,
         }
     }
 

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import { inventory, type BuildCheckView } from './api';
+  import { blankText } from './raw';
   import type { InventoryLive } from './live.svelte';
 
   // BOM-06: can we build N of this revision from available stock? Per line: needed, on hand,
@@ -47,9 +48,13 @@
           <table class="bom-table">
             <thead><tr><th>Part</th><th>Needed</th><th>Available</th><th>Short</th></tr></thead>
             <tbody>
-              {#each check.lines as l (`${l.need.part_id}-${l.need.revision_id}`)}
+              {#each check.lines as l, i (`${l.need.part_id}-${l.need.revision_id}-${i}`)}
                 <tr class:short-row={l.need.short !== '0'}>
-                  <td data-label="Part"><span class="mono small">{l.ipn}</span> {l.name}</td>
+                  <td data-label="Part">
+                    <span class="mono small">{l.ipn}</span> {l.name}
+                    <!-- RAW-09: counted in blanks of this size, as the pieces that fit would give. -->
+                    {#if l.need.blank}<div class="small muted" data-testid="check-blank">Blanks {blankText(l.need.blank)}</div>{/if}
+                  </td>
                   <td data-label="Needed">{l.need.need}{l.unit && l.unit !== 'ea' ? ` ${l.unit}` : ''}</td>
                   <td data-label="Available">{l.need.have}{l.unit && l.unit !== 'ea' ? ` ${l.unit}` : ''}</td>
                   <td data-label="Short">{l.need.short === '0' ? '—' : `${l.need.short}${l.unit && l.unit !== 'ea' ? ` ${l.unit}` : ''}`}</td>

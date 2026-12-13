@@ -1,5 +1,7 @@
 <script lang="ts">
+  import BlankForm from './BlankForm.svelte';
   import BuildCheck from './BuildCheck.svelte';
+  import { blankText } from './raw';
   import { onDestroy } from 'svelte';
   import { navigate } from '../router.svelte';
   import { feedback } from '../ui/feedback.svelte';
@@ -40,6 +42,8 @@
   let busy = $state(false);
   let importing = $state(false);
   let openLine = $state<string | null>(null);
+  // RAW-09: a raw material being added waits for its blank size.
+  let pendingRaw = $state<PartSummary | null>(null);
 
   const field = $derived(`bom:${rev.id}`);
   const lockedBy = $derived(live.heldByOther(field));
@@ -92,6 +96,7 @@
     ref_des: l.line.ref_des,
     notes: l.line.notes,
     substitutes: l.line.substitutes,
+    ...(l.line.blank ? { blank: l.line.blank } : {}),
     ...patch,
   });
 
@@ -133,7 +138,14 @@
 
   function add(p: PartSummary) {
     if (!view) return;
+    if (p.kind === 'raw' && p.shape) return void (pendingRaw = p);
     save([...view.lines.map((l) => toIn(l)), { child_part_id: p.id, qty: '1' }]);
+  }
+
+  function addRaw(p: PartSummary, blank: NonNullable<LineIn['blank']>, qty: string) {
+    if (!view) return;
+    pendingRaw = null;
+    save([...view.lines.map((l) => toIn(l)), { child_part_id: p.id, qty, blank }]);
   }
 
   async function bump(lineId?: string) {
@@ -150,6 +162,7 @@
 
   const k = (v: string) => shiftDecimal(v, 3);
   const qtyText = (l: BomViewLine) => {
+    if (l.line.blank) return `${l.line.qty} ${l.line.qty === '1' ? 'blank' : 'blanks'}`;
     const q = perKg ? k(l.line.qty) : l.line.qty;
     return l.child && l.child.unit !== 'ea' ? `${q} ${l.child.unit}` : q;
   };
@@ -227,10 +240,11 @@
                     <button class="button small" disabled={busy} onclick={() => bump(l.line.id)}>Use Rev {l.child.latest.letter}</button>
                   {/if}
                   {#if l.substitutes.length}<div class="small muted">Or: {l.substitutes.map((s) => s.name).join(', ')}</div>{/if}
+                  {#if l.line.blank}<div class="small" data-testid="bom-blank">Blank {blankText(l.line.blank)}</div>{/if}
                 </td>
                 <td data-label={`Qty${perKg ? ' per kg' : ''}`}>
                   {#if canWrite}
-                    <input class="qty-input" aria-label={`Quantity of ${l.child?.name}`} value={qtyText(l)} onchange={(e) => setQty(i, (e.currentTarget as HTMLInputElement).value)} />
+                    <input class="qty-input" aria-label={`Quantity of ${l.child?.name}`} value={l.line.blank ? l.line.qty : qtyText(l)} onchange={(e) => setQty(i, (e.currentTarget as HTMLInputElement).value)} />
                   {:else}
                     {qtyText(l)}
                   {/if}
@@ -255,6 +269,9 @@
                 <tr class="line-details">
                   <td colspan="6">
                     <div class="stack-tight">
+                      {#if l.line.blank && l.child?.shape}
+                        <BlankForm shape={l.child.shape} name={l.child.name} blank={l.line.blank} qty={l.line.qty} saveLabel="Save blank" onsave={(blank, qty) => update(i, { blank, qty })} />
+                      {/if}
                       <label class="small">Notes <input value={l.line.notes} maxlength="1000" onchange={(e) => update(i, { notes: (e.currentTarget as HTMLInputElement).value })} /></label>
                       <span class="small">Substitutes</span>
                       {#each l.substitutes as s (s.id)}
@@ -292,6 +309,13 @@
     {#if canWrite}
       <div onfocusin={takeLease}>
         <PartPicker {workspaceId} label="Add a part to the BOM" exclude={[part.id]} onpick={add} />
+        {#if pendingRaw?.shape}
+          {@const p = pendingRaw}
+          <div class="card stack-tight">
+            <strong class="small">{p.name} is raw material: what size is cut for this part?</strong>
+            <BlankForm shape={p.shape!} name={p.name} saveLabel="Add to BOM" onsave={(b, q) => addRaw(p, b, q)} oncancel={() => (pendingRaw = null)} />
+          </div>
+        {/if}
       </div>
     {/if}
   {/if}  {#if view?.lines.length && !part.is_mix}<BuildCheck {live} {workspaceId} partId={part.id} revId={rev.id} />{/if}

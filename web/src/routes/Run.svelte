@@ -30,7 +30,7 @@
   import { formatTime } from '../lib/time';
   import { confirmAction, feedback, toast } from '../lib/ui/feedback.svelte';
   import { fitToViewport } from '../lib/ui/fit';
-  import { labelDetail, labelExtra } from '../lib/inventory/raw';
+  import { labelDetail, labelExtra, sizeShort } from '../lib/inventory/raw';
 
   let {
     id,
@@ -77,24 +77,33 @@
   let labelsOpen = $state(false);
   // What it made, each linked (build-parts-with-a-run.md §4). Loaded once the run is complete.
   let madeViews = $state<ItemView[]>([]);
+  // RAW-10: the raw pieces left after cutting its blanks, each needing a label with its new size.
+  let offcutViews = $state<ItemView[]>([]);
+  let labelsTitle = $state('Labels for what this run made');
   let madeFor = '';
   $effect(() => {
     const ws = proc?.workspace?.id;
     const made = run?.state.completion?.make?.made ?? [];
-    if (!ws || !made.length || madeFor === id) return;
+    const offcuts = run?.state.completion?.make?.offcuts ?? [];
+    if (!ws || !(made.length || offcuts.length) || madeFor === id) return;
     madeFor = id;
     const api = inventory(ws);
     Promise.all(made.map((m) => api.item(m)))
       .then((v) => (madeViews = v))
       .catch(() => {});
+    Promise.all(offcuts.map((m) => api.item(m)))
+      .then((v) => (offcutViews = v.filter((x) => x.item.status === 'ok')))
+      .catch(() => {});
   });
-  async function labelMade() {
+  async function labelMade(which: 'made' | 'offcuts' = 'made') {
     const ws = proc?.workspace?.id;
-    const made = run?.state.completion?.make?.made ?? [];
-    if (!ws || !made.length) return;
+    const ids = (which === 'made' ? run?.state.completion?.make?.made : run?.state.completion?.make?.offcuts) ?? [];
+    const have = which === 'made' ? madeViews : offcutViews;
+    if (!ws || !ids.length) return;
     try {
       const api = inventory(ws);
-      const views = madeViews.length === made.length ? madeViews : await Promise.all(made.map((m) => api.item(m)));
+      const views = which === 'offcuts' ? have : have.length === ids.length ? have : await Promise.all(ids.map((m) => api.item(m)));
+      labelsTitle = which === 'made' ? 'Labels for what this run made' : 'Labels for the pieces left after cutting';
       madeLabels = views.map((v) => ({
         kind: 'item' as const,
         id: v.item.id,
@@ -545,9 +554,20 @@
             {run.state.completion.make.made.length} stock item{run.state.completion.make.made.length === 1 ? '' : 's'}.
           {/if}
         </span>
-        {#if proc?.workspace}<button class="button small primary" onclick={labelMade}>Print label{run.state.completion.make.made.length === 1 ? '' : 's'}</button>{/if}
+        {#if proc?.workspace}<button class="button small primary" onclick={() => labelMade('made')}>Print label{run.state.completion.make.made.length === 1 ? '' : 's'}</button>{/if}
       </div>
-      {#if proc?.workspace}<LabelDialog bind:open={labelsOpen} workspaceId={proc.workspace.id} records={madeLabels} title="Labels for what this run made" />{/if}
+    {/if}
+    {#if completed && offcutViews.length && proc?.workspace}
+      <div class="banner row wrap" role="status" data-testid="run-offcuts">
+        <span class="grow">
+          Cut from raw material, {offcutViews.length === 1 ? 'one piece is' : `${offcutViews.length} pieces are`} left:
+          {#each offcutViews as v, i (v.item.id)}{i ? ', ' : ' '}<a href={`/w/${proc.workspace.id}/stock/${v.item.id}`} onclick={navigate}>{itemName(v)}{v.item.size ? ` (${sizeShort(v.item.size)})` : ''}</a>{/each}. Label {offcutViews.length === 1 ? 'it' : 'them'} with the new size.
+        </span>
+        <button class="button small primary" onclick={() => labelMade('offcuts')}>Print label{offcutViews.length === 1 ? '' : 's'}</button>
+      </div>
+    {/if}
+    {#if completed && proc?.workspace && (madeViews.length || offcutViews.length)}
+      <LabelDialog bind:open={labelsOpen} workspaceId={proc.workspace.id} records={madeLabels} title={labelsTitle} />
     {/if}
     {#if completed}
       <p class="banner" role="status">

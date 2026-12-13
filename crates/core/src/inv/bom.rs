@@ -3,6 +3,7 @@
 
 use super::ipn::Kind;
 use super::qty::{Qty, Ratio};
+use super::raw::{Blank, Shape};
 use super::stock::Tracking;
 use super::units::{mass_of, Factors, Form};
 use serde::{Deserialize, Serialize};
@@ -28,6 +29,9 @@ pub struct BomLine {
     pub notes: String,
     #[serde(default)]
     pub substitutes: Vec<String>,
+    /// RAW-09: a raw-material line's blank; `qty` is then a whole number of blanks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blank: Option<Blank>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -43,6 +47,9 @@ pub struct PartInfo {
     pub est_price: Option<Qty>,
     pub obsolete: bool,
     pub void: bool,
+    /// Raw material: its shape (RAW-01). For raw material `est_price` is per kilogram.
+    #[serde(default)]
+    pub shape: Option<Shape>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -116,6 +123,46 @@ pub enum BomError {
     MixOutput,
     #[error("a procedure can make at most {MAX_OUTPUTS} different parts")]
     TooManyOutputs,
+    #[error("{0} is raw material, so its line gives the size of the blank cut from it")]
+    NeedsBlank(String),
+    #[error("only raw-material lines give a blank size ({0} isn't raw material)")]
+    BlankNotRaw(String),
+    #[error("{0}: {1}")]
+    BadBlank(String, String),
+    #[error("{0} is cut into whole blanks: give a whole number")]
+    WholeBlanks(String),
+}
+
+/// RAW-09: a raw-material line names a blank of the part's shape and a whole number of them;
+/// any other line has no blank. Shared by BOM lines and a procedure's materials.
+pub fn check_blank(p: &PartInfo, part_id: &str, blank: Option<&Blank>, qty: Qty) -> Result<(), BomError> {
+    match (p.kind, blank) {
+        (Kind::Raw, None) => Err(BomError::NeedsBlank(part_id.into())),
+        (Kind::Raw, Some(b)) => {
+            if let Some(shape) = p.shape {
+                b.validate(shape).map_err(|e| BomError::BadBlank(part_id.into(), e.to_string()))?;
+            }
+            if qty.is_whole() {
+                Ok(())
+            } else {
+                Err(BomError::WholeBlanks(part_id.into()))
+            }
+        }
+        (_, Some(_)) => Err(BomError::BlankNotRaw(part_id.into())),
+        (_, None) => Ok(()),
+    }
+}
+
+/// RAW-04/09: one blank's mass (g) and cost (its mass × the price per kilogram).
+pub fn blank_rollup(p: &PartInfo, b: &Blank) -> (Option<Qty>, Option<Qty>) {
+    let mass = b.mass(p.factors.density, p.factors.areal_density);
+    let cost = match (mass, p.est_price) {
+        (Some(m), Some(per_kg)) => {
+            m.as_ratio().checked_mul(per_kg.as_ratio()).and_then(|r| r.checked_mul(Ratio::new(1, 1000)?)).and_then(Ratio::to_qty)
+        }
+        _ => None,
+    };
+    (mass, cost)
 }
 
 fn check_line(cat: &dyn Catalog, l: &BomLine) -> Result<(), BomError> {
@@ -126,7 +173,7 @@ fn check_line(cat: &dyn Catalog, l: &BomLine) -> Result<(), BomError> {
     match (p.kind, &l.child_revision_id) {
         (Kind::Designed, None) => Err(BomError::NeedsRevision(l.child_part_id.clone())),
         (Kind::Catalogue | Kind::Raw, Some(_)) => Err(BomError::NoRevisionAllowed(l.child_part_id.clone())),
-        _ => Ok(()),
+        _ => check_blank(p, &l.child_part_id, l.blank.as_ref(), l.qty),
     }
 }
 
@@ -230,6 +277,29 @@ pub struct Rollup {
 }
 
 pub fn rollup(cat: &dyn Catalog, key: &Key) -> Rollup {
+    /// A line's child, per one of the line's units: a blank for a raw line (RAW-09).
+    fn line_unit(cat: &dyn Catalog, l: &BomLine, depth: usize) -> Rollup {
+        match (cat.part(&l.child_part_id), &l.blank) {
+            (Some(p), Some(b)) if p.kind == Kind::Raw => {
+                let mut r = Rollup::default();
+                let (mass, cost) = blank_rollup(p, b);
+                match mass {
+                    Some(m) => r.mass = m,
+                    None => {
+                        r.missing_mass.insert(l.child_part_id.clone());
+                    }
+                }
+                match cost {
+                    Some(c) => r.cost = c,
+                    None => {
+                        r.missing_cost.insert(l.child_part_id.clone());
+                    }
+                }
+                r
+            }
+            _ => unit(cat, &child_key(l), depth),
+        }
+    }
     fn unit(cat: &dyn Catalog, key: &Key, depth: usize) -> Rollup {
         let mut r = Rollup::default();
         let Some(p) = cat.part(&key.0) else {
@@ -240,7 +310,7 @@ pub fn rollup(cat: &dyn Catalog, key: &Key) -> Rollup {
         let bom = if depth < MAX_DEPTH { bom_of(cat, key) } else { &[] };
         let mut from_children = Rollup::default();
         for l in bom {
-            let c = unit(cat, &child_key(l), depth + 1);
+            let c = line_unit(cat, l, depth + 1);
             from_children.cost = from_children.cost.checked_add(c.cost.checked_mul(l.qty).unwrap_or_default()).unwrap_or_default();
             from_children.mass = from_children.mass.checked_add(c.mass.checked_mul(l.qty).unwrap_or_default()).unwrap_or_default();
             from_children.missing_cost.extend(c.missing_cost);
@@ -281,7 +351,7 @@ pub fn rollup(cat: &dyn Catalog, key: &Key) -> Rollup {
     }
     let mut r = Rollup::default();
     for l in bom {
-        let c = unit(cat, &child_key(l), 1);
+        let c = line_unit(cat, l, 1);
         r.cost = r.cost.checked_add(c.cost.checked_mul(l.qty).unwrap_or_default()).unwrap_or_default();
         r.mass = r.mass.checked_add(c.mass.checked_mul(l.qty).unwrap_or_default()).unwrap_or_default();
         r.missing_cost.extend(c.missing_cost);
@@ -310,6 +380,9 @@ pub struct Input {
     pub mode: InputMode,
     /// Set when the input comes from expanding a mix (MAKE-09).
     pub via_mix: Option<String>,
+    /// RAW-09: the blank cut from a raw material; `qty` is then a number of blanks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blank: Option<Blank>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -317,22 +390,42 @@ pub struct PlannedLine {
     pub part_id: String,
     pub revision_id: Option<String>,
     pub qty: Qty,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blank: Option<Blank>,
 }
 
 /// Expand a line, replacing mixes with their (scaled) recipes, recursively.
-fn expand(cat: &dyn Catalog, part_id: &str, rev: Option<&str>, qty: Qty, via: Option<&str>, depth: usize, out: &mut Vec<Input>) {
+#[allow(clippy::too_many_arguments)]
+fn expand(
+    cat: &dyn Catalog,
+    part_id: &str,
+    rev: Option<&str>,
+    blank: Option<&Blank>,
+    qty: Qty,
+    via: Option<&str>,
+    depth: usize,
+    out: &mut Vec<Input>,
+) {
     let Some(p) = cat.part(part_id) else { return };
     if p.is_mix && depth < MAX_DEPTH {
         if let Some(r) = rev.and_then(|r| cat.revision(part_id, r)) {
             for l in &r.bom {
                 let q = l.qty.checked_mul(qty).unwrap_or_default();
-                expand(cat, &l.child_part_id, l.child_revision_id.as_deref(), q, Some(via.unwrap_or(part_id)), depth + 1, out);
+                let via = Some(via.unwrap_or(part_id));
+                expand(cat, &l.child_part_id, l.child_revision_id.as_deref(), l.blank.as_ref(), q, via, depth + 1, out);
             }
             return;
         }
     }
     let mode = if p.tracking == Tracking::Serial { InputMode::Install } else { InputMode::Consume };
-    out.push(Input { part_id: part_id.into(), revision_id: rev.map(Into::into), qty, mode, via_mix: via.map(Into::into) });
+    out.push(Input {
+        part_id: part_id.into(),
+        revision_id: rev.map(Into::into),
+        qty,
+        mode,
+        via_mix: via.map(Into::into),
+        blank: blank.cloned(),
+    });
 }
 
 /// MAKE-02: a procedure's inputs = Σ outputs' BOMs × quantity (mixes expanded) + process
@@ -357,7 +450,8 @@ pub fn derive_inputs(
             return Err(BomError::NotPositive);
         }
         for l in bom_of(cat, &(o.part_id.clone(), o.revision_id.clone())) {
-            expand(cat, &l.child_part_id, l.child_revision_id.as_deref(), l.qty.checked_mul(o.qty).unwrap_or_default(), None, 1, &mut raw);
+            let q = l.qty.checked_mul(o.qty).unwrap_or_default();
+            expand(cat, &l.child_part_id, l.child_revision_id.as_deref(), l.blank.as_ref(), q, None, 1, &mut raw);
         }
     }
     for l in process {
@@ -365,7 +459,7 @@ pub fn derive_inputs(
             return Err(BomError::NotPositive);
         }
         let before = raw.len();
-        expand(cat, &l.part_id, l.revision_id.as_deref(), l.qty, None, 1, &mut raw);
+        expand(cat, &l.part_id, l.revision_id.as_deref(), l.blank.as_ref(), l.qty, None, 1, &mut raw);
         for i in &mut raw[before..] {
             if i.via_mix.is_none() {
                 i.mode = InputMode::Consume;
@@ -374,13 +468,21 @@ pub fn derive_inputs(
     }
     for (lines, mode) in [(installs, InputMode::Install), (uninstalls, InputMode::Uninstall)] {
         for l in lines {
-            raw.push(Input { part_id: l.part_id.clone(), revision_id: l.revision_id.clone(), qty: l.qty, mode, via_mix: None });
+            raw.push(Input {
+                part_id: l.part_id.clone(),
+                revision_id: l.revision_id.clone(),
+                qty: l.qty,
+                mode,
+                via_mix: None,
+                blank: None,
+            });
         }
     }
-    let mut merged: BTreeMap<(String, Option<String>, InputMode, Option<String>), Qty> = BTreeMap::new();
+    type InKey = (String, Option<String>, InputMode, Option<String>, Option<Blank>);
+    let mut merged: BTreeMap<InKey, Qty> = BTreeMap::new();
     let mut order = Vec::new();
     for i in raw {
-        let k = (i.part_id, i.revision_id, i.mode, i.via_mix);
+        let k = (i.part_id, i.revision_id, i.mode, i.via_mix, i.blank);
         match merged.get_mut(&k) {
             Some(q) => *q = q.checked_add(i.qty).unwrap_or(*q),
             None => {
@@ -389,13 +491,16 @@ pub fn derive_inputs(
             }
         }
     }
-    Ok(order.into_iter().map(|k| Input { qty: merged[&k], part_id: k.0, revision_id: k.1, mode: k.2, via_mix: k.3 }).collect())
+    Ok(order.into_iter().map(|k| Input { qty: merged[&k], part_id: k.0, revision_id: k.1, mode: k.2, via_mix: k.3, blank: k.4 }).collect())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LineNeed {
     pub part_id: String,
     pub revision_id: Option<String>,
+    /// RAW-09: counts are blanks of this size.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blank: Option<Blank>,
     pub per_unit: Qty,
     pub need: Qty,
     pub have: Qty,
@@ -409,16 +514,21 @@ pub struct BuildCheck {
     pub lines: Vec<LineNeed>,
 }
 
-/// BOM-06 / MAKE-06: how many of `key` can be made now, and the shortfall for `n`.
-pub fn build_check(cat: &dyn Catalog, key: &Key, n: Qty, available: &dyn Fn(&str, Option<&str>) -> Qty) -> BuildCheck {
+/// What's available of a part (and revision), or, given a blank, how many of it the stock gives.
+pub type Available<'a> = dyn Fn(&str, Option<&str>, Option<&Blank>) -> Qty + 'a;
+
+/// BOM-06 / MAKE-06: how many of `key` can be made now, and the shortfall for `n`. A raw line
+/// counts blanks (RAW-09); two lines cutting different blanks from one material are counted
+/// apart, each against all its stock.
+pub fn build_check(cat: &dyn Catalog, key: &Key, n: Qty, available: &Available) -> BuildCheck {
     let mut raw = Vec::new();
     for l in bom_of(cat, key) {
-        expand(cat, &l.child_part_id, l.child_revision_id.as_deref(), l.qty, None, 1, &mut raw);
+        expand(cat, &l.child_part_id, l.child_revision_id.as_deref(), l.blank.as_ref(), l.qty, None, 1, &mut raw);
     }
-    let mut per: BTreeMap<Key, Qty> = BTreeMap::new();
+    let mut per: BTreeMap<(String, Option<String>, Option<Blank>), Qty> = BTreeMap::new();
     let mut order = Vec::new();
     for i in raw {
-        let k = (i.part_id, i.revision_id);
+        let k = (i.part_id, i.revision_id, i.blank);
         match per.get_mut(&k) {
             Some(q) => *q = q.checked_add(i.qty).unwrap_or(*q),
             None => {
@@ -432,14 +542,14 @@ pub fn build_check(cat: &dyn Catalog, key: &Key, n: Qty, available: &dyn Fn(&str
         .into_iter()
         .map(|k| {
             let per_unit = per[&k];
-            let have = available(&k.0, k.1.as_deref());
+            let have = available(&k.0, k.1.as_deref(), k.2.as_ref());
             let need = per_unit.checked_mul(n).unwrap_or_default();
             let short = need.checked_sub(have).filter(|s| s.is_positive()).unwrap_or_default();
             if per_unit.is_positive() {
                 let can = Ratio::new(have.micro(), per_unit.micro()).map_or(0, |r| r.num().div_euclid(r.den()));
                 max = Some(max.map_or(can, |m: i128| m.min(can)));
             }
-            LineNeed { part_id: k.0, revision_id: k.1, per_unit, need, have, short }
+            LineNeed { part_id: k.0, revision_id: k.1, blank: k.2, per_unit, need, have, short }
         })
         .collect();
     BuildCheck { max_buildable: max.unwrap_or(0), lines }
@@ -464,6 +574,7 @@ mod tests {
             est_price: None,
             obsolete: false,
             void: false,
+            shape: None,
         }
     }
 
@@ -476,6 +587,7 @@ mod tests {
             ref_des: String::new(),
             notes: String::new(),
             substitutes: vec![],
+            blank: None,
         }
     }
 
@@ -588,8 +700,8 @@ mod tests {
     #[test]
     fn make_02_inputs_expand_mixes_and_split_install() {
         let c = catalog();
-        let outputs = [PlannedLine { part_id: "grain".into(), revision_id: Some("gA".into()), qty: q("4") }];
-        let process = [PlannedLine { part_id: "liner".into(), revision_id: None, qty: q("1") }];
+        let outputs = [PlannedLine { part_id: "grain".into(), revision_id: Some("gA".into()), qty: q("4"), blank: None }];
+        let process = [PlannedLine { part_id: "liner".into(), revision_id: None, qty: q("1"), blank: None }];
         let inputs = derive_inputs(&c, &outputs, &process, &[], &[]).unwrap();
         let find =
             |p: &str, via: Option<&str>| inputs.iter().find(|i| i.part_id == p && i.via_mix.as_deref() == via).map(|i| (i.qty, i.mode));
@@ -597,11 +709,11 @@ mod tests {
         assert_eq!(find("htpb", Some("mix")), Some((q("1536"), InputMode::Consume)));
         assert_eq!(find("liner", None), Some((q("5"), InputMode::Consume)), "4 from BOM + 1 process material");
         assert!(inputs.iter().all(|i| i.part_id != "mix"), "the mix itself is never an input");
-        let rocket = [PlannedLine { part_id: "rocket".into(), revision_id: Some("rA".into()), qty: q("1") }];
+        let rocket = [PlannedLine { part_id: "rocket".into(), revision_id: Some("rA".into()), qty: q("1"), blank: None }];
         let inputs = derive_inputs(&c, &rocket, &[], &[], &[]).unwrap();
         assert!(inputs.iter().any(|i| i.part_id == "bay" && i.mode == InputMode::Install));
         assert!(inputs.iter().any(|i| i.part_id == "grain" && i.mode == InputMode::Install && i.qty == q("4")));
-        let mix_out = [PlannedLine { part_id: "mix".into(), revision_id: Some("mA".into()), qty: q("1") }];
+        let mix_out = [PlannedLine { part_id: "mix".into(), revision_id: Some("mA".into()), qty: q("1"), blank: None }];
         assert_eq!(derive_inputs(&c, &mix_out, &[], &[], &[]), Err(BomError::MixOutput));
     }
 
@@ -609,12 +721,66 @@ mod tests {
     fn bom_06_build_check() {
         let c = catalog();
         let stock: BTreeMap<&str, Qty> = [("ap", q("5000")), ("htpb", q("1000")), ("liner", q("10"))].into();
-        let avail = |p: &str, _r: Option<&str>| stock.get(p).copied().unwrap_or_default();
+        let avail = |p: &str, _r: Option<&str>, _b: Option<&Blank>| stock.get(p).copied().unwrap_or_default();
         let bc = build_check(&c, &("grain".into(), Some("gA".into())), q("4"), &avail);
         // HTPB limits: 1000 / (1200 × 0.32 = 384) = 2 grains.
         assert_eq!(bc.max_buildable, 2);
         let htpb = bc.lines.iter().find(|l| l.part_id == "htpb").unwrap();
         assert_eq!((htpb.need, htpb.have, htpb.short), (q("1536"), q("1000"), q("536")));
         assert_eq!(bc.lines.iter().find(|l| l.part_id == "liner").unwrap().short, Qty::ZERO);
+    }
+
+    #[test]
+    fn raw_09_blank_lines_check_roll_up_and_count_blanks() {
+        let mut c = catalog();
+        let mut rod = part(Kind::Raw, Form::Count, Tracking::Lot);
+        rod.shape = Some(Shape::Round);
+        rod.factors.density = Some(q("2.7"));
+        rod.est_price = Some(q("10"));
+        c.parts.insert("rod".into(), rod);
+        let blank = Blank::Round { l: q("100"), d: q("25") };
+        let mut l = line("r1", "rod", None, "2");
+        // A raw line names a blank of its shape and a whole number of them; others name none.
+        assert_eq!(check_line(&c, &l), Err(BomError::NeedsBlank("rod".into())));
+        l.blank = Some(Blank::Block { l: q("1"), w: q("1"), h: q("1") });
+        assert!(matches!(check_line(&c, &l), Err(BomError::BadBlank(..))));
+        l.blank = Some(blank.clone());
+        assert_eq!(check_line(&c, &l), Ok(()));
+        l.qty = q("1.5");
+        assert_eq!(check_line(&c, &l), Err(BomError::WholeBlanks("rod".into())));
+        l.qty = q("2");
+        let mut screw = line("s", "liner", None, "1");
+        screw.blank = Some(blank.clone());
+        assert_eq!(check_line(&c, &screw), Err(BomError::BlankNotRaw("liner".into())));
+        // Cost and mass per blank: π/4 × 25² × 100 mm³ × 2.7 g/cm³ = 132.536 g, × $10/kg.
+        let (mass, cost) = blank_rollup(c.part("rod").unwrap(), &blank);
+        assert_eq!(mass, Some(q("132.536")));
+        assert_eq!(cost, Some(q("1.32536")));
+        let mut fin = part(Kind::Designed, Form::Count, Tracking::Serial);
+        fin.est_price = None;
+        c.parts.insert("fin".into(), fin);
+        let mut short = l.clone();
+        short.id = "r2".into();
+        short.blank = Some(Blank::Round { l: q("50"), d: q("25") });
+        short.qty = q("1");
+        c.revisions.insert(("fin".into(), "fA".into()), rev("A", true, vec![l.clone(), short]));
+        let r = rollup(&c, &("fin".into(), Some("fA".into())));
+        assert_eq!(r.mass, q("331.34"), "2 × 132.536 + 66.268");
+        assert!(r.missing_cost.is_empty() && r.missing_mass.is_empty());
+        // Build check: each blank size is its own line, counted in blanks.
+        let avail = |_p: &str, _r: Option<&str>, b: Option<&Blank>| match b {
+            Some(Blank::Round { l, .. }) if *l == q("100") => q("5"),
+            Some(_) => q("1"),
+            None => Qty::ZERO,
+        };
+        let bc = build_check(&c, &("fin".into(), Some("fA".into())), q("3"), &avail);
+        assert_eq!(bc.lines.len(), 2);
+        assert_eq!(bc.max_buildable, 1, "one 50 mm blank");
+        let long = bc.lines.iter().find(|l| l.blank == Some(blank.clone())).unwrap();
+        assert_eq!((long.per_unit, long.need, long.have, long.short), (q("2"), q("6"), q("5"), q("1")));
+        // A process material with a blank keeps it through derive_inputs.
+        let process = [PlannedLine { part_id: "rod".into(), revision_id: None, qty: q("3"), blank: Some(blank.clone()) }];
+        let inputs = derive_inputs(&c, &[], &process, &[], &[]).unwrap();
+        assert_eq!(inputs[0].blank, Some(blank));
     }
 }

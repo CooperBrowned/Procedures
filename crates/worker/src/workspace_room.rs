@@ -551,9 +551,17 @@ impl WorkspaceRoom {
             .iter()
             .map(|l| {
                 let child = parts.get(&l.child_part_id);
-                let r = rollup(&cat, &(l.child_part_id.clone(), l.child_revision_id.clone()));
-                let cost = r.missing_cost.is_empty().then_some(r.cost);
-                let mass = r.missing_mass.is_empty().then_some(r.mass);
+                // RAW-09: a raw line's cost and mass are per blank.
+                let (cost, mass) = match (&l.blank, cat.part(&l.child_part_id)) {
+                    (Some(b), Some(info)) => {
+                        let (m, c) = procedures_core::inv::bom::blank_rollup(info, b);
+                        (c, m)
+                    }
+                    _ => {
+                        let r = rollup(&cat, &(l.child_part_id.clone(), l.child_revision_id.clone()));
+                        (r.missing_cost.is_empty().then_some(r.cost), r.missing_mass.is_empty().then_some(r.mass))
+                    }
+                };
                 let (ipn, letter) = child.map(|c| ipn_and_letter(c, l.child_revision_id.as_deref())).unwrap_or_default();
                 json!({
                     "line": l,
@@ -561,7 +569,7 @@ impl WorkspaceRoom {
                         "id": c.id, "name": c.name, "kind": c.kind, "is_mix": c.is_mix, "form": c.effective_form().0,
                         "unit": c.effective_form().0.canonical_unit(), "ipn": ipn, "letter": letter,
                         "latest": c.latest_locked().map(|r| json!({ "id": r.id, "letter": r.letter })),
-                        "obsolete": c.obsolete, "void": c.void.is_some(),
+                        "obsolete": c.obsolete, "void": c.void.is_some(), "shape": c.shape,
                     })),
                     "flags": line_flags(&cat, l),
                     "unit_cost": cost, "unit_mass": mass,
@@ -761,6 +769,9 @@ struct LineIn {
     notes: String,
     #[serde(default)]
     substitutes: Vec<String>,
+    /// RAW-09: a raw-material line's blank.
+    #[serde(default)]
+    blank: Option<procedures_core::inv::raw::Blank>,
 }
 
 #[derive(Deserialize)]
@@ -1390,19 +1401,22 @@ impl WorkspaceRoom {
                                 // BOM-06: how many of the latest revision that uses it this part's
                                 // available stock (STK-07) alone would make, ignoring the other lines
                                 // and substitutes. A mix's BOM is per unit of the mix, so it's an amount.
-                                let mut per: BTreeMap<Option<&str>, Qty> = BTreeMap::new();
+                                // RAW-09: a raw line counts the blanks its pieces give.
+                                type PerKey<'a> = (Option<&'a str>, Option<&'a procedures_core::inv::raw::Blank>);
+                                let mut per: BTreeMap<PerKey, Qty> = BTreeMap::new();
                                 for l in using.last().map_or(&[][..], |r| r.bom.as_slice()).iter().filter(|l| l.child_part_id == *part_id) {
-                                    let q = per.entry(l.child_revision_id.as_deref()).or_default();
+                                    let q = per.entry((l.child_revision_id.as_deref(), l.blank.as_ref())).or_default();
                                     *q = q.checked_add(l.qty).unwrap_or(*q);
                                 }
                                 let mut enough: Option<i128> = None;
-                                for (rev, q) in &per {
+                                for ((rev, blank), q) in &per {
                                     if q.is_positive() {
-                                        let can = self.available(part_id, *rev)?.micro() / q.micro();
+                                        let can = self.available_for(part_id, *rev, *blank)?.micro() / q.micro();
                                         enough = Some(enough.map_or(can, |e| e.min(can)));
                                     }
                                 }
                                 let per_one = per.values().try_fold(Qty::ZERO, |a, q| a.checked_add(*q));
+                                let blanks: Vec<_> = per.keys().filter_map(|(_, b)| *b).collect();
                                 out.push(json!({
                                     "part": summary(&p, u),
                                     "revisions": letters,
@@ -1410,6 +1424,7 @@ impl WorkspaceRoom {
                                     "enough_for": enough.map(|e| e.to_string()),
                                     "unit": p.effective_form().0.canonical_unit(),
                                     "is_mix": p.is_mix,
+                                    "blanks": blanks,
                                 }));
                             }
                         }
@@ -1494,6 +1509,7 @@ impl WorkspaceRoom {
                                 ref_des: l.ref_des,
                                 notes: l.notes,
                                 substitutes: l.substitutes,
+                                blank: l.blank,
                             });
                         }
                         let old = match part.set_bom(&cat, rev_id, lines) {
@@ -1632,6 +1648,7 @@ impl WorkspaceRoom {
                                     ref_des: refs,
                                     notes: String::new(),
                                     substitutes: vec![],
+                                    blank: None,
                                 }),
                             }
                         }

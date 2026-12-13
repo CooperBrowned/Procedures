@@ -5000,6 +5000,12 @@ input.short {
 .complete-make fieldset {
   border: 1px solid var(--border);
   padding: 10px 12px;
+  /* A fieldset won't shrink below its content by default: a long piece name would widen the dialog. */
+  min-width: 0;
+}
+
+.complete-make label.grow {
+  min-width: 0;
 }
 
 .complete-make legend {
@@ -5009,6 +5015,8 @@ input.short {
 
 .complete-make select {
   max-width: 100%;
+  width: 100%;
+  text-overflow: ellipsis;
 }
 
 .complete-make legend .muted {

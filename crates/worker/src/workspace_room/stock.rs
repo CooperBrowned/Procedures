@@ -441,6 +441,28 @@ impl WorkspaceRoom {
         Ok(Qty::from_micro(r.first().and_then(|s| s.q).unwrap_or(0) as i128))
     }
 
+    /// RAW-09: how many `blank`s the part's available pieces give, each cut with the part's kerf.
+    pub(super) fn blanks_available(&self, part_id: &str, blank: &Blank) -> Result<Qty> {
+        let Some((p, _)) = self.load_part(part_id)? else { return Ok(Qty::ZERO) };
+        let kerf = p.kerf_mm();
+        let items = self.items_where(
+            "part_id = ? AND status = 'ok' AND location_id IS NOT NULL AND installed_in IS NULL",
+            vec![part_id.into()],
+            5_000,
+        )?;
+        let n: i128 =
+            items.iter().filter_map(|it| Some(it.size.as_ref()?.yield_of(blank, kerf).0 as i128 * (it.qty.micro() / 1_000_000))).sum();
+        Ok(Qty::from_micro(n.saturating_mul(1_000_000)))
+    }
+
+    /// What's available of a part, or with a blank, how many of it its pieces give (RAW-09).
+    pub(super) fn available_for(&self, part_id: &str, revision_id: Option<&str>, blank: Option<&Blank>) -> Result<Qty> {
+        match blank {
+            Some(b) => self.blanks_available(part_id, b),
+            None => self.available(part_id, revision_id),
+        }
+    }
+
     /// The items a batch touches, plus every item above an install target (cycle check).
     fn state_for(&self, ops: &[StockOp]) -> Result<StockState> {
         let mut st = StockState::default();
@@ -1293,7 +1315,7 @@ impl WorkspaceRoom {
                 }
                 let n = query("qty").and_then(|q| Qty::parse(&q)).filter(|q| q.is_positive()).unwrap_or(Qty::whole(1));
                 let (cat, parts) = self.catalog_for(vec![p.clone()], &[])?;
-                let avail = |part: &str, rev: Option<&str>| self.available(part, rev).unwrap_or_default();
+                let avail = |part: &str, rev: Option<&str>, blank: Option<&Blank>| self.available_for(part, rev, blank).unwrap_or_default();
                 let check = build_check(&cat, &(p.id.clone(), Some(rid.to_string())), n, &avail);
                 let lines: Vec<Value> = check
                     .lines
@@ -1306,6 +1328,7 @@ impl WorkspaceRoom {
                             "name": c.map(|c| c.name.clone()),
                             "ipn": rev.map_or_else(|| c.map(|c| c.current_ipn().to_string()).unwrap_or_default(), |r| r.ipn.clone()),
                             "unit": c.map(|c| c.effective_form().0.canonical_unit()),
+                            "shape": c.and_then(|c| c.shape),
                         })
                     })
                     .collect();

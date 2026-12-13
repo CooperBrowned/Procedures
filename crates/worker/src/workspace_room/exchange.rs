@@ -776,6 +776,7 @@ impl WorkspaceRoom {
                         ref_des: l.ref_des.clone(),
                         notes: l.notes.clone(),
                         substitutes: l.substitutes.clone(),
+                        blank: l.blank.clone(),
                     })
                     .collect(),
                 _ => vec![],
@@ -950,6 +951,7 @@ impl WorkspaceRoom {
                     ref_des: l.ref_des.clone(),
                     notes: l.notes.clone(),
                     substitutes: l.substitutes.iter().map(|s| new_ids[s].0.clone()).collect(),
+                    blank: l.blank.clone(),
                 });
             }
             match part.revisions.first_mut() {

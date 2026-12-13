@@ -218,6 +218,15 @@ export function blankFrom(shape: Shape, d: Record<string, string | null | undefi
   return out as unknown as Blank;
 }
 
+/** The same blank, however its numbers were written (`100` and `100.0`). */
+export function sameBlank(a: Blank | null | undefined, b: Blank | null | undefined): boolean {
+  if (!a || !b) return !a && !b;
+  if (a.shape !== b.shape) return false;
+  const x = a as unknown as Record<string, string>;
+  const y = b as unknown as Record<string, string>;
+  return shapeInfo(a.shape).dims.every((d) => Math.abs(Number(x[d.key]) - Number(y[d.key])) < 1e-9);
+}
+
 /** A blank's (or a rectangular piece's) dimensions in mm, by key, to prefill a form. */
 export function dimsOf(v: Size | Blank): Record<string, string> {
   if ('outline' in v) {

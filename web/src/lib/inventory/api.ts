@@ -180,6 +180,9 @@ export interface MakeInput extends MakePartLine {
   via_mix: string | null;
   have: string;
   short: string;
+  /** RAW-09: counted in blanks of this size. */
+  blank?: Blank | null;
+  shape?: Shape | null;
 }
 
 export interface MakeDerived {
@@ -262,6 +265,8 @@ export interface BomLine {
   ref_des: string;
   notes: string;
   substitutes: string[];
+  /** RAW-09: a raw-material line's blank; `qty` is then a number of blanks. */
+  blank?: Blank | null;
 }
 
 export type LineFlag = { flag: 'superseded'; detail: string } | { flag: 'obsolete' } | { flag: 'void' } | { flag: 'unlocked' };
@@ -286,6 +291,7 @@ export interface BomViewLine {
     latest: { id: string; letter: string } | null;
     obsolete: boolean;
     void: boolean;
+    shape?: Shape | null;
   } | null;
   flags: LineFlag[];
   unit_cost: string | null;
@@ -313,6 +319,7 @@ export interface LineIn {
   ref_des?: string;
   notes?: string;
   substitutes?: string[];
+  blank?: Blank | null;
 }
 
 export interface KicadLine {
@@ -432,6 +439,8 @@ export interface UsedIn {
   /** The using part's unit; a mix's BOM is per one of it. */
   unit: string;
   is_mix: boolean;
+  /** RAW-09: the blank sizes it cuts from this raw material; `per` is then blanks. */
+  blanks?: Blank[];
 }
 
 /** STK-16: one row of the stock list: a part revision, with its total. */
@@ -477,7 +486,7 @@ export interface LowStockRow {
 export interface BuildCheckView {
   qty: string;
   max_buildable: string;
-  lines: { need: { part_id: string; revision_id: string | null; per_unit: string; need: string; have: string; short: string }; name: string | null; ipn: string; unit: string | null }[];
+  lines: { need: { part_id: string; revision_id: string | null; blank?: Blank | null; per_unit: string; need: string; have: string; short: string }; name: string | null; ipn: string; unit: string | null; shape?: Shape | null }[];
 }
 
 export interface AddStock {

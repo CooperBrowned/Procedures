@@ -482,6 +482,7 @@ impl Part {
             est_price: self.unit_price().map(|(p, _)| p),
             obsolete: self.obsolete,
             void: self.void.is_some(),
+            shape: self.shape,
         }
     }
 
@@ -1290,6 +1291,7 @@ mod tests {
             ref_des: String::new(),
             notes: String::new(),
             substitutes: vec![],
+            blank: None,
         });
         let cat = catalog_of(&[&child, &parent]);
         assert!(

@@ -1,5 +1,6 @@
 // Revision content as the server stores it (procedures-core/src/revision.rs). Locked revisions,
 // runs, exports and the clipboard all use this shape.
+import type { Blank } from '../inventory/raw';
 
 export type VerificationKind =
   | { type: 'checkbox' }
@@ -42,6 +43,8 @@ export interface MakeLine {
   /** STK-15: as written, so a cached revision renders offline. */
   name: string;
   ipn: string;
+  /** RAW-09: a raw material's blank; `qty` is then a whole number of blanks. */
+  blank?: Blank | null;
 }
 
 export interface MakeSpec {

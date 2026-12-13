@@ -8,9 +8,10 @@ use super::{fail, id, now, reply, Caller, Settings, WorkspaceRoom};
 use procedures_core::event::{MakeOutcome, PartPick, Scrap};
 use procedures_core::inv::bom::{derive_inputs, Input, InputMode, PlannedLine};
 use procedures_core::inv::ipn::Kind;
-use procedures_core::inv::make::{prefill, Candidate};
+use procedures_core::inv::make::{prefill, Candidate, PieceSim};
 use procedures_core::inv::part::Part;
 use procedures_core::inv::qty::Qty;
+use procedures_core::inv::raw::Size;
 use procedures_core::inv::serials::Series;
 use procedures_core::inv::stock::{Status, StockItem, StockOp, Tracking, UsedFor};
 use procedures_core::inv::units::to_canonical;
@@ -27,7 +28,19 @@ pub(super) fn input_key(i: &Input) -> String {
         InputMode::Install => "install",
         InputMode::Uninstall => "remove",
     };
-    format!("{mode}:{}:{}:{}", i.part_id, i.revision_id.as_deref().unwrap_or(""), i.via_mix.as_deref().unwrap_or(""))
+    let base = format!("{mode}:{}:{}:{}", i.part_id, i.revision_id.as_deref().unwrap_or(""), i.via_mix.as_deref().unwrap_or(""));
+    // RAW-09: each blank size is its own input. Keys without one stay as they were.
+    match &i.blank {
+        Some(b) => format!("{base}:{}", serde_json::to_string(b).unwrap_or_default()),
+        None => base,
+    }
+}
+
+/// RAW-10: the order pieces are offered and taken in: smallest first, so offcuts go before
+/// full lengths, then oldest.
+fn smallest_first(a: &StockItem, b: &StockItem) -> std::cmp::Ordering {
+    let v = |i: &StockItem| i.size.as_ref().map_or(f64::MAX, Size::volume_mm3);
+    v(a).total_cmp(&v(b)).then(a.created_ms.cmp(&b.created_ms)).then(a.id.cmp(&b.id))
 }
 
 #[derive(Deserialize)]
@@ -175,7 +188,7 @@ fn qty_of(l: &MakeLine) -> Qty {
 }
 
 fn planned(l: &MakeLine) -> PlannedLine {
-    PlannedLine { part_id: l.part_id.clone(), revision_id: l.revision_id.clone(), qty: qty_of(l) }
+    PlannedLine { part_id: l.part_id.clone(), revision_id: l.revision_id.clone(), qty: qty_of(l), blank: l.blank.clone() }
 }
 
 impl WorkspaceRoom {
@@ -249,6 +262,20 @@ impl WorkspaceRoom {
                 if matches!(verb, "installs" | "removes") && p.tracking != Tracking::Serial {
                     problems.push(format!("Only serial parts are installed or removed; {} is used up instead.", p.name));
                 }
+                // RAW-09: a material cut from raw stock gives its blank and a whole number of them.
+                match (verb, p.kind, &l.blank) {
+                    ("uses", Kind::Raw, None) => problems.push(format!("Give the size of the blank cut from {}.", p.name)),
+                    ("uses", Kind::Raw, Some(b)) => {
+                        if let Some(Err(e)) = p.shape.map(|s| b.validate(s)) {
+                            problems.push(format!("{}: {e}.", p.name));
+                        }
+                        if !qty_of(l).is_whole() {
+                            problems.push(format!("{} is cut into whole blanks: give a whole number.", p.name));
+                        }
+                    }
+                    (_, _, Some(_)) => problems.push(format!("Only a raw material it uses has a blank size, not {}.", p.name)),
+                    _ => {}
+                }
                 if verb == "makes" && p.kind == Kind::Raw {
                     problems.push(format!("{} is raw material: it's bought and cut, not made by a run.", p.name));
                 }
@@ -321,7 +348,7 @@ impl WorkspaceRoom {
             let mut v = self.part_line(&d.parts, &i.part_id, i.revision_id.as_deref());
             let have = match i.mode {
                 InputMode::Uninstall => self.installed_count(&i.part_id, i.revision_id.as_deref())?,
-                _ => self.available(&i.part_id, i.revision_id.as_deref())?,
+                _ => self.available_for(&i.part_id, i.revision_id.as_deref(), i.blank.as_ref())?,
             };
             let short = if have < i.qty { i.qty.checked_sub(have).unwrap_or_default() } else { Qty::ZERO };
             v["key"] = json!(input_key(i));
@@ -330,6 +357,8 @@ impl WorkspaceRoom {
             v["via_mix"] = json!(i.via_mix.as_deref().map(|m| d.parts.get(m).map_or(m.to_string(), |p| p.name.clone())));
             v["have"] = json!(have);
             v["short"] = json!(short);
+            v["blank"] = json!(i.blank);
+            v["shape"] = json!(d.parts.get(&i.part_id).and_then(|p| p.shape));
             inputs.push(v);
         }
         Ok(json!({ "outputs": outputs, "inputs": inputs, "problems": d.problems, "notes": d.notes }))
@@ -364,6 +393,7 @@ impl WorkspaceRoom {
                 it.id == c
                     || it.serial.as_deref().is_some_and(|s| s.eq_ignore_ascii_case(c))
                     || it.lot.as_deref().is_some_and(|l| l.eq_ignore_ascii_case(c))
+                    || (it.piece.is_some() && it.code().is_some_and(|k| k.eq_ignore_ascii_case(c)))
             })
             .map(|it| it.id.clone())
     }
@@ -375,9 +405,51 @@ impl WorkspaceRoom {
         let mut view = self.derived_view(&d)?;
         let mut serial_next: BTreeMap<String, u32> = BTreeMap::new();
         let mut lines = Vec::new();
+        // RAW-10: one simulation across the inputs, so two cutting from one piece don't count it twice.
+        let mut sim = PieceSim::default();
+        let mut sim_n = 0u32;
         for (idx, i) in d.inputs.iter().enumerate() {
-            let cands = self.candidates(i)?;
+            let mut cands = self.candidates(i)?;
             let tracking = d.parts.get(&i.part_id).map_or(Tracking::None, |p| p.tracking);
+            // RAW-10: pieces the blank fits, smallest first, picked in blanks.
+            if let Some(blank) = &i.blank {
+                let kerf = d.parts.get(&i.part_id).map_or(Qty::ZERO, Part::kerf_mm);
+                cands.retain(|it| it.size.as_ref().is_some_and(|s| s.fits(blank)));
+                cands.sort_by(smallest_first);
+                let mut left = i.qty.micro() / 1_000_000;
+                let mut picks: Vec<(String, Qty)> = Vec::new();
+                for it in &cands {
+                    let mut got = 0i64;
+                    while left > 0 {
+                        sim_n += 1;
+                        if sim.cut_one(it, blank, kerf, format!("plan-{sim_n}")).is_none() {
+                            break;
+                        }
+                        got += 1;
+                        left -= 1;
+                    }
+                    if got > 0 {
+                        picks.push((it.id.clone(), Qty::whole(got)));
+                    }
+                }
+                lines.push(json!({
+                    "index": idx,
+                    "source": "plan",
+                    "tracking": tracking,
+                    "picks": picks.iter().map(|(id, q)| json!({ "item_id": id, "qty": q })).collect::<Vec<_>>(),
+                    "candidates": cands.iter().map(|it| {
+                        let (per, exact) = it.size.as_ref().map_or((0, true), |s| s.yield_of(blank, kerf));
+                        json!({
+                            "item_id": it.id, "label": it.code().unwrap_or_default(),
+                            "qty": Qty::from_micro(per as i128 * (it.qty.micro() / 1_000_000) * 1_000_000),
+                            "pieces": it.qty, "size": it.size, "per_piece": per, "exact": exact, "expiry": it.expiry,
+                            "location": it.location_id.as_deref().map(|l| location_path(self, l)),
+                        })
+                    }).collect::<Vec<_>>(),
+                    "kerf": kerf,
+                }));
+                continue;
+            }
             let mut picks: Vec<(String, Qty)> = Vec::new();
             let mut source = "plan";
             if let Some(pp) = b.part_picks.iter().find(|p| p.input == i.part_id && !p.picks.is_empty()) {
@@ -717,6 +789,9 @@ impl WorkspaceRoom {
 
         // Inputs: every one needs picks (MAKE-08: no override).
         let mut missing = Vec::new();
+        // RAW-10: the cuts, in order across the inputs, and the next piece number per lot.
+        let mut sim = PieceSim::default();
+        let mut piece_next: BTreeMap<(String, Option<String>), u32> = BTreeMap::new();
         for i in &d.inputs {
             let name = d.parts.get(&i.part_id).map_or(String::new(), |p| p.name.clone());
             let picks: Vec<&ItemPick> = c.inputs.iter().filter(|p| p.key == input_key(i)).flat_map(|p| p.picks.iter()).collect();
@@ -729,8 +804,43 @@ impl WorkspaceRoom {
                 if it.part_id != i.part_id || (i.revision_id.is_some() && it.revision_id != i.revision_id) {
                     return fail(400, format!("{name}: that stock item is a different part or revision"));
                 }
-                match i.mode {
-                    InputMode::Consume => {
+                match (i.mode, &i.blank) {
+                    (InputMode::Consume, Some(blank)) => {
+                        let n = pk.qty.as_deref().and_then(Qty::parse).filter(|q| q.is_positive() && q.is_whole());
+                        let Some(n) = n else { return fail(400, format!("{name}: enter how many blanks are cut from each piece")) };
+                        let kerf = d.parts.get(&i.part_id).map_or(Qty::ZERO, Part::kerf_mm);
+                        let code = it.code().unwrap_or_default();
+                        for k in 0..n.micro() / 1_000_000 {
+                            let Some(step) = sim.cut_one(&it, blank, kerf, id()?) else {
+                                return fail(400, format!("{name}: {code} gives only {k} of these blanks"));
+                            };
+                            // An offcut split from identical pieces gets the lot's next piece number.
+                            let piece = match &step.offcut_id {
+                                Some(_) => {
+                                    let key = (it.part_id.clone(), it.lot.clone());
+                                    let next = match piece_next.get(&key) {
+                                        Some(p) => *p,
+                                        None => self.next_piece(&it.part_id, it.lot.as_deref())?,
+                                    };
+                                    piece_next.insert(key, next + 1);
+                                    Some(next)
+                                }
+                                None => None,
+                            };
+                            ops.push(StockOp::Cut {
+                                item_id: step.item_id,
+                                blank: blank.clone(),
+                                at: Some(step.at),
+                                kerf,
+                                offcut_id: step.offcut_id,
+                                piece,
+                                scrap_rest: false,
+                                reason: None,
+                                used_for: Some(UsedFor::Run(b.run_id.clone())),
+                            });
+                        }
+                    }
+                    (InputMode::Consume, None) => {
                         let q = pk.qty.as_deref().and_then(Qty::parse).filter(|q| q.is_positive());
                         let Some(q) = q else { return fail(400, format!("{name}: enter how much was used")) };
                         let used_for = match &i.via_mix {
@@ -739,14 +849,14 @@ impl WorkspaceRoom {
                         };
                         ops.push(StockOp::UseUp { item_id: it.id.clone(), qty: q, reason: None, used_for: Some(used_for) });
                     }
-                    InputMode::Install => {
+                    (InputMode::Install, _) => {
                         let parent = first_serial.clone().or(c.install_into.clone());
                         let Some(parent) = parent else {
                             return fail(400, "choose the serial item the parts are installed into");
                         };
                         ops.push(StockOp::Install { item_id: it.id.clone(), parent_id: parent });
                     }
-                    InputMode::Uninstall => {
+                    (InputMode::Uninstall, _) => {
                         let to = pk.to_location_id.clone().unwrap_or_else(|| super::stock::ROOT.to_string());
                         ops.push(StockOp::Uninstall { item_id: it.id.clone(), to_location_id: to });
                     }
@@ -773,7 +883,7 @@ impl WorkspaceRoom {
                 ],
             )?;
         }
-        let outcome = MakeOutcome { ledger_seq: posted.seq, made, scrapped, batch_id };
+        let outcome = MakeOutcome { ledger_seq: posted.seq, made, scrapped, batch_id, offcuts: sim.leftovers() };
         self.sql().exec(
             "INSERT INTO run_posts (completion_id, run_id, json) VALUES (?, ?, ?)",
             vec![b.completion_id.as_str().into(), b.run_id.as_str().into(), serde_json::to_string(&outcome)?.into()],

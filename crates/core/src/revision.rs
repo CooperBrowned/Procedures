@@ -61,6 +61,10 @@ pub struct MakeLine {
     pub name: String,
     #[serde(default)]
     pub ipn: String,
+    /// RAW-09: a raw material's blank; `qty` is then a whole number of blanks. Absent from
+    /// older specs, so their hashes don't change.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blank: Option<crate::inv::raw::Blank>,
 }
 
 pub const MAX_MAKE_OUTPUTS: usize = 20;
@@ -459,6 +463,7 @@ mod tests {
             qty: q.into(),
             name: " Fin can ".into(),
             ipn: "S26_1".into(),
+            blank: None,
         };
         let mut c = RevisionContent {
             make: Some(MakeSpec { outputs: vec![line("2.50")], build_hours: Some("1.5".into()), ..Default::default() }),

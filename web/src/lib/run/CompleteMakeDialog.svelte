@@ -6,6 +6,9 @@
   import type { RunConnection } from './connection.svelte';
   import { events as device } from './device';
   import { recentLocations, useLocation } from '../inventory/remember';
+  import CutDrawing from '../inventory/CutDrawing.svelte';
+  import { blankText, sizeShort, type Cut } from '../inventory/raw';
+  import { rawCuts } from '../core';
 
   // MAKE-07: the completion screen for a run that makes or uses parts. Everything is pre-filled
   // (part checks, linked numbers, then earliest-expiry-first); the server checks it all again and
@@ -50,6 +53,26 @@
   });
 
   const sum = (rows: Row[]) => rows.reduce((t, r) => t + (Number(r.qty) || 0), 0);
+  const blanks = (n: string | number) => (Number(n) === 1 ? 'blank' : 'blanks');
+
+  // RAW-10: the first cut from each picked piece, drawn (red: the blank, green: what's left).
+  let drawings = $state<Record<string, Cut | null>>({});
+  $effect(() => {
+    if (!plan) return;
+    plan.inputs.forEach((i, k) => {
+      const b = i.blank;
+      if (!b) return;
+      for (const r of inputs[k] ?? []) {
+        const key = `${k}:${r.item_id}`;
+        const c = plan!.picks[k]?.candidates.find((x) => x.item_id === r.item_id);
+        if (!c?.size || key in untrack(() => drawings)) continue;
+        drawings[key] = null;
+        rawCuts(c.size, b, plan!.picks[k]?.kerf ?? '3.175')
+          .then((x) => (drawings[key] = x.cuts[0] ?? null))
+          .catch(() => {});
+      }
+    });
+  });
   const label = (k: number, id: string) => plan?.picks[k]?.candidates.find((c) => c.item_id === id)?.label ?? 'Stock item';
   const locName = (id: string) => plan?.locations.find((l) => l.id === id)?.path.join(' › ') ?? 'Storage';
 
@@ -148,19 +171,23 @@
             <fieldset class="card stack-tight">
               <legend>
                 {i.mode === 'install' ? 'Installs' : i.mode === 'uninstall' ? 'Removes' : ''}
-                {i.name} <span class="small muted">{i.qty} {i.unit ?? ''} planned{i.via_mix ? ` · in ${i.via_mix}` : ''}{plan.picks[k]?.source === 'check' ? ' · from the part check' : plan.picks[k]?.source === 'number' ? ' · from the measured amount' : ''}</span>
+                {i.name} <span class="small muted">{i.qty} {i.blank ? blanks(i.qty) : (i.unit ?? '')} planned{i.via_mix ? ` · in ${i.via_mix}` : ''}{plan.picks[k]?.source === 'check' ? ' · from the part check' : plan.picks[k]?.source === 'number' ? ' · from the measured amount' : ''}</span>
               </legend>
+              {#if i.blank}
+                <p class="small" data-testid="cm-blank">Blank {blankText(i.blank)}. The smallest pieces that fit come first; offcuts get their own number.</p>
+              {/if}
               {#each inputs[k] ?? [] as r, j (j)}
                 <div class="row wrap">
                   <label class="grow">
                     <span class="sr-only">Stock item for {i.name}</span>
                     <select bind:value={r.item_id}>
                       <option value="">—</option>
-                      {#each plan.picks[k]?.candidates ?? [] as c (c.item_id)}<option value={c.item_id}>{c.label} · {c.qty} {i.unit ?? ''}{c.location ? ` · ${c.location.join(' › ')}` : ''}</option>{/each}
+                      {#each plan.picks[k]?.candidates ?? [] as c (c.item_id)}<option value={c.item_id}>{c.label} · {#if i.blank && c.size}{sizeShort(c.size)}{Number(c.pieces) > 1 ? ` × ${c.pieces}` : ''} · gives {c.exact === false ? 'about ' : ''}{c.qty} {blanks(c.qty)}{:else}{c.qty} {i.unit ?? ''}{/if}{c.location ? ` · ${c.location.join(' › ')}` : ''}</option>{/each}
                       {#if r.item_id && !(plan.picks[k]?.candidates ?? []).some((c) => c.item_id === r.item_id)}<option value={r.item_id}>{label(k, r.item_id)}</option>{/if}
                     </select>
                   </label>
-                  {#if !serial}<label><span class="sr-only">How much of {i.name}</span><input class="short" inputmode="decimal" bind:value={r.qty} /></label>{/if}
+                  {#if i.blank}<label class="small">Blanks <input class="short" inputmode="numeric" bind:value={r.qty} aria-label={`Blanks cut from this piece of ${i.name}`} /></label>
+                  {:else if !serial}<label><span class="sr-only">How much of {i.name}</span><input class="short" inputmode="decimal" bind:value={r.qty} /></label>{/if}
                   {#if i.mode === 'uninstall'}
                     <label>
                       <span class="sr-only">Put the removed {i.name} in</span>
@@ -169,11 +196,14 @@
                   {/if}
                   <button type="button" class="button icon" aria-label={`Remove this ${i.name} line`} onclick={() => (inputs[k] = inputs[k]!.filter((_, x) => x !== j))}>✕</button>
                 </div>
+                {@const piece = i.blank ? plan.picks[k]?.candidates.find((c) => c.item_id === r.item_id) : undefined}
+                {@const cut = drawings[`${k}:${r.item_id}`]}
+                {#if piece?.size && cut}<CutDrawing piece={piece.size} {cut} kerf={plan.picks[k]?.kerf ?? '3.175'} />{/if}
               {/each}
               <div class="row wrap small">
                 {#if (plan.picks[k]?.candidates.length ?? 0) > (inputs[k]?.length ?? 0)}<button type="button" class="button small" onclick={() => addRow(k)}>+ Another</button>{/if}
-                {#if !serial}<span class="muted">Picked {total} of {i.qty} {i.unit ?? ''}</span>{/if}
-                {#if i.short !== '0'}<span class="range-out">Only {i.have} {i.unit ?? ''} in stock</span>{/if}
+                {#if !serial}<span class="muted">Picked {total} of {i.qty} {i.blank ? blanks(i.qty) : (i.unit ?? '')}</span>{/if}
+                {#if i.short !== '0'}<span class="range-out">Only {i.have} {i.blank ? `${blanks(i.have)} in the pieces that fit` : `${i.unit ?? ''} in stock`}</span>{/if}
                 {#if i.mode === 'uninstall'}<span class="muted">Goes back to {locName(inputs[k]?.[0]?.to ?? 'root')}</span>{/if}
               </div>
             </fieldset>

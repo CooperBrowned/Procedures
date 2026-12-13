@@ -28,6 +28,8 @@ export interface MakeOutcome {
   made: string[];
   scrapped: { part_id: string; name: string; qty: string; reason: string }[];
   batch_id?: string;
+  /** RAW-10: raw pieces left after cutting blanks (offcuts, and pieces cut down), for labels. */
+  offcuts?: string[];
 }
 
 export type EventBody =

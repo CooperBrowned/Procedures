@@ -20,7 +20,7 @@
   import CategoryPicker from '../lib/inventory/CategoryPicker.svelte';
   import LiveField from '../lib/inventory/LiveField.svelte';
   import SuppliersDialog from '../lib/inventory/SuppliersDialog.svelte';
-  import { DEFAULT_KERF_MM, fmtLen, lenIn, lenUnit, parseLen, shapeInfo } from '../lib/inventory/raw';
+  import { blankText, DEFAULT_KERF_MM, fmtLen, lenIn, lenUnit, parseLen, shapeInfo } from '../lib/inventory/raw';
   import { navigate, router } from '../lib/router.svelte';
   import { formatTime } from '../lib/time';
   import { confirmAction, feedback } from '../lib/ui/feedback.svelte';
@@ -707,7 +707,12 @@
         {#each usedIn as u (u.part.id)}
           <li>
             <a href={`/w/${id}/parts/${u.part.id}`} onclick={navigate}><span class="mono small">{u.part.ipn}</span> {u.part.name}</a>
+            {#if u.blanks?.length}
+              <!-- RAW-09: what it cuts from this material, in blanks. -->
+              <span class="small muted" data-testid="used-blanks">Rev {u.revisions.at(-1)} · uses {u.per} {u.per === '1' ? 'blank' : 'blanks'}: {u.blanks.map(blankText).join('; ')}</span>
+            {:else}
             <span class="small muted">Rev {u.revisions.at(-1)}{#if u.per}{' · '}uses {u.per}{(formInfo?.unit ?? 'ea') !== 'ea' ? ` ${formInfo?.unit}` : ''}{u.is_mix ? ` per ${u.unit}` : ''}{/if}</span>
+            {/if}
             {#if u.enough_for !== null}
               <!-- BOM-06: what this part's stock alone would make of it. -->
               <span class="small enough-for" data-testid="enough-for">Enough for <strong>{u.enough_for}{u.is_mix && u.unit !== 'ea' ? ` ${u.unit}` : ''}</strong></span>

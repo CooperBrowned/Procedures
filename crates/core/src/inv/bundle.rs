@@ -98,6 +98,9 @@ pub struct BundleLine {
     pub notes: String,
     #[serde(default)]
     pub substitutes: Vec<String>,
+    /// RAW-09: a raw-material line's blank.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blank: Option<super::raw::Blank>,
 }
 
 /// Check a bundle and order its parts children first, so each BOM line's child exists before its
@@ -195,6 +198,7 @@ mod tests {
                     ref_des: String::new(),
                     notes: String::new(),
                     substitutes: vec![],
+                    blank: None,
                 })
                 .collect(),
             shape: None,
