@@ -1509,6 +1509,14 @@ textarea.invalid {
   color: var(--warn);
 }
 
+a.tag {
+  text-decoration: none;
+}
+
+.warn-text {
+  color: var(--warn);
+}
+
 /* ---- Lists (grouped, Apple Settings style) ------------------------------------------------- */
 
 .items,

@@ -14,11 +14,11 @@ lot number from a recall notice.
 
 Start: a team member's `/` (Home, titled **Personal**, error where the procedures would be).
 
-1. magnifier → type the lot, e.g. "L0003". Lot numbers restart per part (STK-09), so every part's
-   L0003 is listed; the part name in each row tells them apart. Tap the right one
+1. magnifier → type the lot, e.g. "LT3". Lot numbers restart per part (STK-09), so every part's
+   LT3 is listed; the part name in each row tells them apart. Tap the right one
    (`StockItem.svelte`). 2 taps.
 2. Scroll past the details, fields and photos to **Traceability** (`lib/exchange/Traceability.svelte`).
-3. **Where lot L0003 went** (or **Where it went**): tap to expand. A tree (`TraceTree.svelte`):
+3. **Where lot LT3 went** (or **Where it went**): tap to expand. A tree (`TraceTree.svelte`):
    "6 used in the run, which made:" → the items it made → onward, plus "Installed in:". "The lot is in
    3 items." when it was split or moved. 1 tap.
 4. **What went into it**: for something made by a run or holding installed parts: "Made by the run,

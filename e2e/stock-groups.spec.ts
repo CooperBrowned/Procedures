@@ -42,7 +42,7 @@ test('stk_16 stock rows per part revision, opened into lots, with a runout date'
   await expect(rows).toHaveCount(2);
   await expect(rows.nth(0)).toContainText('Laminating epoxy');
   await expect(rows.nth(0)).toContainText('680');
-  await expect(rows.nth(0)).toContainText('2 lots: L0001, L0002');
+  await expect(rows.nth(0)).toContainText('2 lots: LT1, LT2');
   await expect(rows.nth(0)).toContainText('2 places');
   await expect(rows.nth(0)).toContainText(/runs out ~/);
   await expect(rows.nth(1)).toContainText('Mixing cup');
@@ -53,11 +53,11 @@ test('stk_16 stock rows per part revision, opened into lots, with a runout date'
 
   // Filtered to Shelf A, the epoxy row is one lot, and opening it keeps the filter.
   await page.getByLabel('Location').selectOption(shelf.id);
-  await expect(rows.nth(0)).toContainText('L0001');
-  await expect(rows.nth(0)).not.toContainText('L0002');
+  await expect(rows.nth(0)).toContainText('LT1');
+  await expect(rows.nth(0)).not.toContainText('LT2');
   // Only one item matches now, so the row opens it; clear the filter for the list.
   await page.getByLabel('Location').selectOption('');
-  await expect(rows.nth(0)).toContainText('L0002');
+  await expect(rows.nth(0)).toContainText('LT2');
   await rows.nth(0).getByRole('link').click();
   await expect(page).toHaveURL(new RegExp(`/w/${ws}/stock/part/${resin.part.id}`));
   await expect(page.getByRole('heading', { name: 'Laminating epoxy' })).toBeVisible();
@@ -68,10 +68,10 @@ test('stk_16 stock rows per part revision, opened into lots, with a runout date'
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
   // Opened from a search, only the matches, with Show all.
-  await page.goto(`/w/${ws}/stock?q=L0002&sort=part`);
+  await page.goto(`/w/${ws}/stock?q=LT2&sort=part`);
   await expect(rows).toHaveCount(1);
   await expect(rows.nth(0).getByRole('link')).toHaveAttribute('href', `/w/${ws}/stock/${l2.id}`);
-  await page.goto(`/w/${ws}/stock/part/${resin.part.id}?q=L00`);
+  await page.goto(`/w/${ws}/stock/part/${resin.part.id}?q=LT`);
   await expect(page.getByText(/Only what matches the stock list’s filters/)).toBeVisible();
   await page.getByRole('button', { name: 'Show all' }).click();
   await expect(page).toHaveURL(new RegExp(`/w/${ws}/stock/part/${resin.part.id}$`));

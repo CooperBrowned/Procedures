@@ -338,4 +338,31 @@ describe('Photos and parameter templates (PART-04, PART-06)', () => {
     // Search covers parameters too.
     expect((await editor.get(inv(ws, 'parts?q=0402'))).body.map((p: any) => p.name)).toEqual(['100 0402']);
   });
+
+  it('PART-06 a required parameter must be given and can\'t be cleared; older parts just lack it', async () => {
+    const { admin, editor, ws } = await team();
+    const tree = (required: boolean) => ({
+      level_widths: [1, 2],
+      categories: [
+        { id: 'm', parent_id: null, code: 'M', name: 'Material' },
+        { id: 'm-al', parent_id: 'm', code: 'AL', name: 'Aluminium', params: [{ name: 'Alloy', unit: null, required }, { name: 'Spec', unit: null }] },
+      ],
+    });
+    expect((await admin.put(inv(ws, 'tree'), tree(false))).status).toBe(200);
+    const make = (name: string, parameters: unknown[]) => editor.post(inv(ws, 'parts'), { kind: 'catalogue', name, category_id: 'm-al', form: 'count', tracking: 'none', parameters });
+    const older = (await make('Old bar', [])).body.part;
+    expect((await admin.put(inv(ws, 'tree'), tree(true))).status).toBe(200);
+    expect((await editor.get(inv(ws, 'tree'))).body.tree.categories[1].params[0]).toEqual({ name: 'Alloy', unit: null, required: true });
+
+    const none = await make('No alloy', [{ name: 'Alloy', value: '  ', unit: null }]);
+    expect([none.status, none.body.error]).toEqual([400, 'this category needs Alloy']);
+    const bar = (await make('6061 bar', [{ name: 'Alloy', value: '6061-T6', unit: null }])).body.part;
+    expect(bar.parameters).toEqual([{ name: 'Alloy', value: '6061-T6', unit: null }]);
+    const clear = await editor.patch(inv(ws, `parts/${bar.id}`), { field: 'parameters', value: [{ name: 'Alloy', value: '', unit: null }] });
+    expect([clear.status, clear.body.error]).toEqual([400, 'this category needs Alloy']);
+    expect((await editor.patch(inv(ws, `parts/${bar.id}`), { field: 'parameters', value: [] })).status).toBe(400);
+    expect((await editor.patch(inv(ws, `parts/${bar.id}`), { field: 'parameters', value: [{ name: 'alloy', value: '7075-T6', unit: null }] })).status).toBe(200);
+    // A part filed before it was required can still change its other parameters.
+    expect((await editor.patch(inv(ws, `parts/${older.id}`), { field: 'parameters', value: [{ name: 'Spec', value: 'AMS 4027', unit: null }] })).status).toBe(200);
+  });
 });

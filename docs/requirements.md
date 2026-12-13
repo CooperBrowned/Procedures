@@ -550,7 +550,7 @@ Method: **A** = automated test (unit/integration/E2E in CI), **M** = manual test
 | WS-13 | Each membership/role/link/archive change audited | A |
 | PART-01..04 | Create designed and catalogue parts with every field; mix flag; mix has no Add stock and never appears in stock lists | A |
 | PART-05 | Suggestions per rule; override works; tracking change refused once stock exists | A |
-| PART-06 | Parameters CRUD; category template prompts; search/filter by parameter | A |
+| PART-06 | Parameters CRUD; category template prompts; required templates refuse a missing or cleared value, older parts show it missing; search/filter by parameter | A |
 | PART-07..12 | IPN shown first everywhere; MPN + alternates; supplier listing with pack size in another unit; revision-specific listing; USD stored with currency; estimated price derivation and override | A |
 | PART-13..14 | One draft at a time; new revision copies latest locked; confirmation dialog; inactive draft | A+M |
 | PART-15..16 | Lock dialog as REV-04; frozen fields refused by API after lock; editable fields still editable with history; no unlock endpoint | A+I |
@@ -575,7 +575,7 @@ Method: **A** = automated test (unit/integration/E2E in CI), **M** = manual test
 | STK-05..06 | Every operation works; every operation that would go negative is refused with the shortfall, including concurrent ones | A |
 | STK-07 | Damaged/installed/consumed stock not available; expired flagged but available | A |
 | STK-08 | Add 3 packs of a 200 g listing for $45 → 600 g at $0.075/g | A |
-| STK-09 | SN/L/B sequences per part; revision B continues A's serials; note shown | A |
+| STK-09 | SN/L/B sequences per part without leading zeros, continuing after zero-padded ones; revision B continues A's serials; note shown | A |
 | STK-10 | Install/uninstall; contents tree; history | A |
 | STK-11..12 | Every op in the ledger; tampering breaks the chain indicator; history filters | A |
 | STK-13 | Two clients see stock changes ≤ 1 s p95 | A |
@@ -601,6 +601,7 @@ Method: **A** = automated test (unit/integration/E2E in CI), **M** = manual test
 | LBL-04 | Scanner works in iOS Safari and Android Chrome; scan-to-move moves the item | M |
 | LBL-05 | Search finds by name, each IPN, bare number, MPN, SKU, parameter, honoring permissions | A |
 | LBL-06 | P21 job bytes and bitmap (unit), one-click print with a stand-in port, busy and out-of-labels handling (E2E); printed on a real P21 | A+M |
+| RAW-01..11 | Fit and yield for every shape (exact plate thickness and tube wall, turned blocks, L-shaped outlines, kerf); cut leaves the right rest, splits an offcut with the next piece number, keeps price by volume; BOM blanks in build check, enough-for and the pick panel; the cut drawing on desktop and phone | A |
 | TRC-01..04 | Where-used (with enough-for, a mix's per unit), genealogy and reverse trace on a 3-level fixture with a mix; history export | A |
 | TRC-05 | CSV exports match fixtures | A |
 | TRC-06 | Import: row-numbered errors and nothing created on a bad row; KiCad and InvenTree fixtures import | A |
@@ -700,13 +701,14 @@ Part II adds workspaces, a parts catalogue, part numbers, BOMs, stock, and proce
 ### 21.1 What a part is
 
 - **PART-01** A **part** SHALL be a definition (what a thing is). **Stock** (§24) is the physical things. Parts and stock are separate records and separate screens.
-- **PART-02** A part SHALL be one of two kinds, fixed at creation:
+- **PART-02** A part SHALL be one of three kinds, fixed at creation:
   - **Designed:** something we design. It has revisions (§21.3) and a preferred source of **Make** or **Buy** (a hint, not enforced: a designed part may be both made and bought from a shop).
   - **Catalogue:** off-the-shelf. No revisions; always bought.
+  - **Raw material:** stock bought in sizes and cut to fit, such as 6061-T6 plate or 4130 tube: one part per material and shape, each piece carrying its own size (§30). No revisions; always bought.
 - **PART-03** A designed part MAY be flagged **Mix** (an intermediate such as a propellant mix; a "phantom assembly"). The app SHALL call it a **Recipe** wherever users see it, since "mix" reads as a mix of parts and these are usually made by mass; "mix" stays the name in the data, the API and these requirements. A mix SHALL NOT hold stock: it has no Add stock action and never appears in stock lists or counts. Its BOM is a recipe per one canonical unit of the mix (§25, BOM-04). It is made and used up inside a single run (MAKE-09).
 - **PART-04** A part SHALL have: name (plain text, ≤ 200 chars), description (Markdown as EDIT-05/06, ≤ 50,000 chars), category (a leaf, §22), unit form and conversions (§23), tracking mode (PART-05), photos (D81, rules of §11), parameters (PART-06), notes (plain text, ≤ 10,000 chars), estimated price (PART-14), minimum quantity (STK-14), and, for designed parts, **design mass**, estimated **build time** (hours) and default **lead time** (days).
 - **PART-05** Every part SHALL have a **tracking mode**: **Serial** (each unit has its own serial number), **Lot** (stock comes in lots) or **None** (bulk; quantities only). When a part is created the app SHALL suggest one: Serial for designed parts with an expected quantity under 10; Lot for designed parts with 10 or more, and for catalogue parts marked *expires* or *flight-critical*; None otherwise. The user can always change the suggestion. Tracking mode can't change once the part has stock. **[ASSUMED]**
-- **PART-06** Parts SHALL support **parameters**: name, value (text or decimal) and optional unit, ≤ 50 per part. Admins MAY define **parameter templates** on a category; parts created in it are prompted for those parameters. Parameters SHALL be searchable and filterable. A part with none SHALL show no Parameters section except while it's being edited. Parameter rows typed while an earlier row is saving SHALL NOT be lost: saves go one at a time, in the order the rows were left.
+- **PART-06** Parts SHALL support **parameters**: name, value (text or decimal) and optional unit, ≤ 50 per part. Admins MAY define **parameter templates** on a category; parts created in it are prompted for those parameters. A template MAY be marked **required**: a part can't be created in that category without a value for it, and its value can't be cleared or the parameter removed while the part is filed there. A part filed there before the template became required (or re-filed into it) SHALL show the parameter as **missing** in its Parameters section and on its page header, not be blocked. Parameters SHALL be searchable and filterable. A part with none SHALL show no Parameters section except while it's being edited. Parameter rows typed while an earlier row is saving SHALL NOT be lost: saves go one at a time, in the order the rows were left.
 
 ### 21.2 Identity, suppliers, price
 
@@ -747,7 +749,7 @@ Part II adds workspaces, a parts catalogue, part numbers, BOMs, stock, and proce
   S 27 L AV _ 00012 _ B
   ```
 
-  - **kind:** one character per kind, set by admins (default `S` designed, `C` catalogue; the two must differ).
+  - **kind:** one character per kind, set by admins (default `S` designed, `C` catalogue, `R` raw material; all different).
   - **year:** two digits, the workspace's current **year stamp** (IPN-04) when the revision or filing was created.
   - **category codes:** the codes of the part's category path in that year's tree (IPN-05).
   - **number:** the workspace counter (IPN-02), zero-padded to the workspace's width.
@@ -798,7 +800,7 @@ Part II adds workspaces, a parts catalogue, part numbers, BOMs, stock, and proce
 - **STK-06** Stock SHALL **never go negative**. The server SHALL validate every operation against current stock in one serialized transaction and refuse it with the shortfall otherwise. There is no override in v1.
 - **STK-07** Only **OK** stock that isn't installed counts as available. Expired lots are flagged but still available. **[ASSUMED]**
 - **STK-08** **Add stock** SHALL take: quantity in any compatible unit or as packs of a supplier listing, **total paid** (→ actual unit price = total ÷ quantity in the canonical unit), supplier, supplier lot/serial, expiry, location and photos. No shipping or tax allocation in v1.
-- **STK-09** Serial, lot and batch numbers SHALL be generated in **fixed formats**: serials `SN001`, `SN002` … per part number; lots `L0001` … per part number; mix batches `B0001` … per mix part. Numbers continue across revisions and never restart; the UI SHALL say so wherever a serial number is assigned or shown next to a revision. Supplier lots/serials are kept separately.
+- **STK-09** Serial, lot and batch numbers SHALL be generated in **fixed formats**, without leading zeros: serials `SN1`, `SN2` … per part number; lots `L1` … per part number; mix batches `B1` … per mix part. Numbers given before this (`L0003`) keep their zeros and still count (the next is `L4`). A raw-material offcut is a **piece** of its lot: `L3-1`, `L3-2` … (RAW-06). Numbers continue across revisions and never restart; the UI SHALL say so wherever a serial number is assigned or shown next to a revision. Supplier lots/serials are kept separately.
 - **STK-10** Installing SHALL link a serial item to a serial parent (lot and untracked stock is consumed instead, STK-04). A serial item SHALL show its **contents tree**. Uninstalling returns the child to a chosen location with status OK; both directions are history events.
 - **STK-11** Every stock operation SHALL be an append-only event in the **workspace ledger**: who, when, operation, items, quantities before → after, reason, and the run that caused it, if any. The ledger SHALL be **hash-chained** (as HIST-03) with a "history verified" indicator. No API edits or deletes events.
 - **STK-12** History views SHALL exist per stock item, per part and per location, filterable by operation and user.
@@ -861,6 +863,34 @@ Part II adds workspaces, a parts catalogue, part numbers, BOMs, stock, and proce
 - **INV-05** Limits (enforced on the server): category depth 6, code width 1–3, parameters 50 per part, BOM lines 500 per revision, BOM depth 16, outputs 20 per procedure, location depth 16. **[ASSUMED]**
 - **INV-06** The parts list, the stock list and a location's contents SHALL offer a **sort order**, kept in the URL: parts by recently edited by me, recently edited by anyone, newest, oldest, name (A–Z, Z–A) or part number; stock by recently changed by me, recently changed by anyone, newest, oldest, part name, location, largest quantity, serial/lot or soonest expiry. "By me" puts what the caller last edited (a part's fields and revisions; a stock item added, moved, used, counted or edited) first, most recent first, then everything else by its last edit by anyone. The server sorts before applying the list limit. Names, location paths, serials and lots SHALL compare naturally (case-insensitive, digit runs by value: `SN-2` before `SN-10`). Defaults: parts and stock recently edited by me, a location's contents by part name (by place with the places inside included), a part's stock by place. Opening a category in the parts browser SHALL add a history entry, so Back (or a swipe back) returns to the level above. Low stock SHALL list the part furthest below its minimum (as a share of it) first, and the watch list the soonest to reach it first.
 
+
+## 30. Raw material (`RAW`)
+
+- **RAW-01** A raw-material part SHALL have a **shape**, fixed at creation. Each **piece** of it has a size; a **blank** is the size something needs:
+
+  | Shape | A piece has | A blank fits a piece when |
+  |---|---|---|
+  | **Block** (bar, billet) | length × width × height | each of its three sizes fits, turned any way |
+  | **Plate** | an outline (length × width when bought; cut corners stay part of it) and a thickness | the thickness is the same (within 0.001 in, so 1/4 in never passes for 6 mm) and a length × width rectangle fits inside the outline, turned flat any way |
+  | **Sheet** (cloth, film, laminate) | an outline | a length × width rectangle fits inside the outline |
+  | **Round** (rod) | length × diameter | the diameter and length are at least the blank's |
+  | **Tube** | length × outside diameter × wall | the outside diameter and wall are the same (within 0.001 in); the length is at least the blank's |
+
+  Area parts (UNIT-01) stay for material where only the amount matters.
+- **RAW-02** Raw-material stock SHALL be counted in **pieces** and always lot-tracked. A stock item is a set of identical pieces of one lot at one location: adding stock takes the piece size, the number of pieces, the total paid (→ a price per piece), supplier and location, and gives the delivery its lot (STK-09), which keeps where and when it came from.
+- **RAW-03** Sizes SHALL be stored in millimetres (up to 6 decimals) and shown in **decimal inches with millimetres in brackets**, `1.500 in (38.10 mm)`. Every size input SHALL take either unit through an in/mm switch, inches by default, the last choice remembered on the device.
+- **RAW-04** A raw-material part SHALL have a **kerf**, the width a cut removes, default 1/8 in (3.175 mm), editable, and MAY have a **density** (g/cm³). A piece's mass is its volume × the density; a blank's estimated cost is its mass × the part's estimated price, which for raw material is per kilogram.
+- **RAW-05** Using a piece (**Use** on a stock item, or a run's pick panel) SHALL **cut** a blank from it. The cut dialog SHALL show a **dimensioned drawing** of the piece with the cut plane, the blank in red and what's left in green, each with its sizes in in (mm):
+  - Round and tube are cut across their length, leaving the rest of the length (less the kerf).
+  - A block is cut across one axis (the longest by default; the user may pick another): the slab cut off holds the blank, and what's left keeps the cross-section.
+  - Plate and sheet have the blank cut from a corner of the outline, with the kerf around its inside edges. The app SHALL suggest the corner that leaves the largest rectangle and let the user try the others. What's left stays **one piece**, L-shaped (or more), so a later, longer blank can still be cut from it.
+  - What's left MAY be marked scrap in the same step; nothing left means the piece is used up.
+- **RAW-06** Cutting one of several identical pieces SHALL split it off as its own item: the same lot, the next **piece number** of that lot (`L3-1`), and its own label, which the dialog SHALL offer to print at once. Cutting a piece that is alone in its item keeps its item and number with the new size. A piece's price follows its volume: the share cut off goes with the blank.
+- **RAW-07** A raw piece's label SHALL show its lot and piece, its size, the supplier and the date received.
+- **RAW-08** A raw-material part's stock section SHALL list its pieces with their sizes and offer a **fits** search (pieces a blank fits); the stock list's row for the part counts pieces.
+- **RAW-09** A BOM line or process material of a raw-material part SHALL give a **blank** (its shape's sizes) and a whole number of blanks. **Build check**, **Enough for** and the **pick panel** SHALL count how many blanks each piece that fits would give: round, tube and block by whole cuts with the kerf (a block by the best grid of blanks over its turnings), plate and sheet by a grid estimate shown as "about".
+- **RAW-10** A run's pick panel SHALL list, for a raw-material input, the pieces that fit, smallest first (offcuts before full lengths), pre-filled with as many as it needs, each with the cut drawing. Completion cuts the blanks as RAW-05/06, and the completion summary SHALL list the offcuts made, with **Print labels**.
+- **RAW-11** Runout dates (STK-16) don't apply to raw material, whose pieces change size rather than number; a minimum quantity (STK-14) counts pieces.
 ## 30. Later (not v1)
 
 Recorded so v1 doesn't design them out: tasking and a schedule/Gantt view built from build and lead times (D15); CAD upload, an in-browser viewer and STEP files required on release (D4); purchase orders and reordering (D57, D59); stocktake / count mode (D71); scoped MCP access for creating parts (D60); a stock-shortfall override (D55); sales, customers and invoicing (D1); supplier autofill from links; offline inventory.

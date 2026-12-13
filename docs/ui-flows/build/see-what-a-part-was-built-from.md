@@ -5,7 +5,7 @@ failure · **Device:** either · **Requirements:** TRC-02, TRC-03, MAKE-09, MAKE
 
 ## Starting point
 
-A battery pack SN001 failed. Which cell lot went into it, who built it, with which procedure
+A battery pack SN1 failed. Which cell lot went into it, who built it, with which procedure
 revision, and what else used that lot? The person has the pack (with its label) or just the serial.
 Taps are counted from `/` (`Home.svelte`, titled **Personal**).
 
@@ -15,7 +15,7 @@ Taps are counted from `/` (`Home.svelte`, titled **Personal**).
 
 - With the label: point the phone's camera at the QR code; `/q/{code}` (`QCode.svelte`) opens the
   item. In the app: magnifier → **Scan** → aim (2 taps).
-- Without: **Workspaces** → workspace → **Stock** → search "SN001" → the item (4 taps + typing). Or
+- Without: **Workspaces** → workspace → **Stock** → search "SN1" → the item (4 taps + typing). Or
   search from the magnifier (2 taps + typing).
 
 **On the item** (`/w/:id/stock/:itemId` → `StockItem.svelte`)
@@ -24,9 +24,9 @@ Taps are counted from `/` (`Home.svelte`, titled **Personal**).
 2. Editable fields (supplier, lot, expiry, mass, price, notes), then **Contents** (serial items),
    then photos.
 3. **Traceability** (`lib/exchange/Traceability.svelte`), both closed:
-   - **What went into it**: "Made by the run, using: 4 ea of L0001 …", each lot a link, recursive,
+   - **What went into it**: "Made by the run, using: 4 ea of LT1 …", each lot a link, recursive,
      batches ("Batch 3 of Propellant: 500 mixed, 12 wasted"), and "Installed in it:".
-   - **Where lot L0001 went** (on lots): the runs it was used in and what they made.
+   - **Where lot LT1 went** (on lots): the runs it was used in and what they made.
 4. **History**: every stock movement.
 
 **Taps:** 3 with the label (scan 2, open **What went into it** 1) · 5+ without

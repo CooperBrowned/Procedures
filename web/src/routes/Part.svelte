@@ -12,7 +12,7 @@
   import { bundleZip } from '../lib/exchange/bundle';
   import { saveFile, toCsv } from '../lib/exchange/csv';
   import PageHeader from '../lib/components/PageHeader.svelte';
-  import { FORMS, inventory, money, pathOf, TRACKING, type ItemView, type LedgerEntry, type Parameter, type Part, type PartDetail, type PartSummary, type ProcRef, type Revision, type TreeResponse, type UsedIn } from '../lib/inventory/api';
+  import { FORMS, inventory, missingRequired, money, paramTemplates, pathOf, TRACKING, type ItemView, type LedgerEntry, type Parameter, type Part, type PartDetail, type PartSummary, type ProcRef, type Revision, type TreeResponse, type UsedIn } from '../lib/inventory/api';
   import BomSection from '../lib/inventory/BomSection.svelte';
   import PartPhotos from '../lib/inventory/PartPhotos.svelte';
   import PartStock from '../lib/inventory/PartStock.svelte';
@@ -285,6 +285,13 @@
     }
   }
 
+  // PART-06: required parameters this part lacks (filed before they became required, or
+  // re-filed), when it's filed in this year's tree.
+  const missingParams = $derived.by(() => {
+    if (!tree || !detail || !body) return [];
+    const [year, category] = designed && rev ? [rev.year, rev.category_id] : [detail.summary.year, detail.summary.category_id];
+    return year === tree.tree.year ? missingRequired(paramTemplates(tree.tree, category), body.parameters) : [];
+  });
   const categoryPath = $derived(tree && detail && tree.tree.year === detail.summary.year ? pathOf(tree.tree, detail.summary.category_id).map((c) => c.name).join(' › ') : '');
   const formInfo = $derived(FORMS.find((f) => f.value === body?.form));
   // UNIT-03: the one conversion factor that lets this form be entered in other units.
@@ -389,6 +396,7 @@
       {#snippet status()}
         {#if part!.void}<span class="tag tag-warn">Void</span>{:else if part!.obsolete}<span class="tag tag-muted">Obsolete</span>{/if}
         {#if part!.is_mix}<span class="tag">Recipe</span>{/if}
+        {#if missingParams.length}<a class="tag tag-warn" href="#sec-params" title="This category requires them">Missing {missingParams.join(', ')}</a>{/if}
         <span class="tag">{part!.kind === 'designed' ? 'Designed' : 'Catalogue'}</span>
       {/snippet}
       {#snippet meta()}
@@ -571,7 +579,7 @@
     </div>
 
     <!-- PART-06: no parameters and not editing them: nothing to show (Edit at the top adds some). -->
-    {#if (designed ? revEditable : partEditable) || body?.parameters.length}
+    {#if (designed ? revEditable : partEditable) || body?.parameters.length || missingParams.length}
     <div class="row wrap">
       <h2 class="grow" id="sec-params">Parameters</h2>
       {#if canEdit && !editing && !part.void}<button class="button small" aria-label="Edit parameters" onclick={() => editSection('sec-params', designed)}>Edit</button>{/if}
@@ -588,10 +596,14 @@
         {/each}
         <button class="button" onclick={() => ((paramsTouched = true), params.push({ name: '', value: '', unit: null }))}>Add parameter</button>
       </div>
-    {:else if body?.parameters.length}
+    {:else if body?.parameters.length || missingParams.length}
       <dl class="kv card">
-        {#each body.parameters as p (p.name)}<dt>{p.name}</dt><dd>{p.value}{p.unit ? ` ${p.unit}` : ''}</dd>{/each}
+        {#each body?.parameters ?? [] as p (p.name)}<dt>{p.name}</dt><dd>{p.value}{p.unit ? ` ${p.unit}` : ''}</dd>{/each}
+        {#each missingParams as name (name)}<dt>{name}</dt><dd class="warn-text" data-testid="missing-param">Missing: this category requires it</dd>{/each}
       </dl>
+    {/if}
+    {#if (designed ? revEditable : partEditable) && missingParams.length}
+      <p class="small warn-text" role="status">This category requires {missingParams.join(', ')}.</p>
     {/if}
     {/if}
 

@@ -27,7 +27,7 @@ use procedures_core::inv::ipn::{parse_bare_number, IpnError, Kind, Scheme, YearT
 use procedures_core::inv::kicad::{self, KicadLine};
 use procedures_core::inv::ledger::{verify_chain, LedgerBody, LedgerEntry, GENESIS};
 use procedures_core::inv::order::{natural_cmp, PartSort};
-use procedures_core::inv::part::{create, param_matches, NewPart, Part, PartError, Source};
+use procedures_core::inv::part::{check_required, create, missing_required, param_matches, NewPart, Part, PartError, Source};
 use procedures_core::inv::qty::Qty;
 use procedures_core::inv::stock::{Status, Tracking};
 use procedures_core::inv::units::{to_canonical, Factors, Form};
@@ -1144,6 +1144,11 @@ impl WorkspaceRoom {
                     Err(e) => return fail(400, format!("bad part: {e}")),
                 };
                 let tree = self.current_tree(&settings)?;
+                // PART-06: the form must fill in what the category requires.
+                let missing = missing_required(&tree.param_templates(&new.category_id), &new.parameters);
+                if !missing.is_empty() {
+                    return part_fail(PartError::MissingParameters(missing));
+                }
                 let (part, next_number) = match create(&settings.scheme, &tree, settings.next_number, new, id()?, id()?) {
                     Ok(x) => x,
                     Err(e) => return part_fail(e),
@@ -1226,6 +1231,24 @@ impl WorkspaceRoom {
                             Ok(o) => o,
                             Err(e) => return part_fail(e),
                         };
+                        // PART-06: a required parameter can't be cleared while filed where it's required.
+                        if b.field == "parameters" {
+                            let (year, category, before, after) = match b.revision_id.as_deref().and_then(|r| part.revision(r)) {
+                                Some(r) => {
+                                    let was = before.revision(&r.id).map(|x| x.parameters.clone()).unwrap_or_default();
+                                    (r.year, r.category_id.clone(), was, r.parameters.clone())
+                                }
+                                None => match part.filings.last() {
+                                    Some(f) => (f.year, f.category_id.clone(), before.parameters.clone(), part.parameters.clone()),
+                                    None => (settings.year, String::new(), vec![], vec![]),
+                                },
+                            };
+                            if let Some((tree, _)) = self.tree(year)? {
+                                if let Err(e) = check_required(&tree.param_templates(&category), &before, &after) {
+                                    return part_fail(e);
+                                }
+                            }
+                        }
                         if old == b.value {
                             return reply(&json!({ "part": part, "summary": summary(&part, updated), "changed": false }), 200);
                         }

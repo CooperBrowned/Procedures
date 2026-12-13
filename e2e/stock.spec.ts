@@ -50,22 +50,22 @@ test('stk_08 add, use, move and check stock in the browser', async ({ browser })
   await expect(page.getByTestId('available')).toHaveText('0');
   await page.getByRole('button', { name: 'Add stock' }).click();
   const dialog = page.getByRole('dialog');
-  await expect(dialog.getByText('This becomes lot L0001.')).toBeVisible();
+  await expect(dialog.getByText('This becomes lot LT1.')).toBeVisible();
   await dialog.getByLabel('Quantity').fill('24');
   await dialog.getByLabel('Total paid (USD)').fill('96');
   await dialog.getByLabel('Location').selectOption({ label: 'Storage › Battery cabinet' });
   await axe(page);
   await dialog.getByRole('button', { name: 'Add stock' }).click();
   // The dialog reports what happened and offers the next steps (add-stock-that-arrived.md).
-  await expect(dialog.getByRole('status')).toContainText('Added 24 of 18650 cell to Storage › Battery cabinet · lot L0001');
+  await expect(dialog.getByRole('status')).toContainText('Added 24 of 18650 cell to Storage › Battery cabinet · lot LT1');
   await expect(dialog.getByRole('button', { name: 'Print label' })).toBeVisible();
   await dialog.getByRole('button', { name: 'Done' }).click();
   await expect(page.getByTestId('available')).toHaveText('24');
   await expect(page.locator('.stock-summary')).toContainText('$96.00');
 
   // Use 16 from the item page: asking for 30 is refused with the shortfall.
-  await page.getByRole('link', { name: /L0001/ }).click();
-  await expect(page.getByRole('heading', { name: '18650 cell L0001' })).toBeVisible();
+  await page.getByRole('link', { name: /LT1/ }).click();
+  await expect(page.getByRole('heading', { name: '18650 cell LT1' })).toBeVisible();
   await page.getByRole('button', { name: 'Use', exact: true }).click();
   const use = page.getByRole('dialog');
   await use.getByLabel('How much was used').fill('30');
@@ -101,7 +101,7 @@ test('stk_08 add, use, move and check stock in the browser', async ({ browser })
   // Count the shelf: 7 found, not 8 (count-stock.md).
   await page.getByRole('button', { name: 'Count this location' }).click();
   const count = page.getByRole('dialog');
-  await count.getByLabel('Counted 18650 cell L0001').fill('7');
+  await count.getByLabel('Counted 18650 cell LT1').fill('7');
   await count.getByRole('button', { name: 'Save 1 change' }).click();
   await expect(page.getByText('1 changed, 0 matched')).toBeVisible();
   await expect(page.getByRole('list', { name: 'Stock here' })).toContainText('7');
@@ -118,7 +118,7 @@ test('stk_08 add, use, move and check stock in the browser', async ({ browser })
   await expect(add2.getByLabel('Location')).toHaveValue(shelf.id);
   await add2.getByLabel('Quantity').fill('5');
   await add2.getByRole('button', { name: 'Add stock' }).click();
-  await expect(page.getByRole('dialog').getByRole('status')).toContainText('lot L0002');
+  await expect(page.getByRole('dialog').getByRole('status')).toContainText('lot LT2');
   await page.getByRole('dialog').getByRole('button', { name: 'Add another part' }).click();
   const again = page.getByRole('dialog', { name: 'Add stock: which part?' });
   await expect(again).toBeVisible();
@@ -129,7 +129,7 @@ test('stk_08 add, use, move and check stock in the browser', async ({ browser })
   const [o, d] = [await option.boundingBox(), await again.boundingBox()];
   expect(o!.y + o!.height).toBeLessThanOrEqual(d!.y + d!.height);
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('list').filter({ hasText: 'L0002' }).first()).toBeVisible();
+  await expect(page.getByRole('list').filter({ hasText: 'LT2' }).first()).toBeVisible();
 
   // Build check: 7 + 5 = 12 cells, 4 per pack → 3 packs; 4 are short by 4.
   await page.goto(`/w/${ws}/parts/${pack.id}`);

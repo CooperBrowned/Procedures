@@ -76,28 +76,28 @@ describe('Stock (STK-01..14)', () => {
     });
     r = await add({ part_id: epoxy.id, listing_id: 'west', packs: '2', total_paid: '80', location_id: bin.id, expiry: '2027-06-30' });
     expect(r.status).toBe(201);
-    expect(r.body.items[0]).toMatchObject({ qty: '1200', lot: 'L0001', supplier: 'West', expiry: '2027-06-30', unit_price: '0.066667' });
+    expect(r.body.items[0]).toMatchObject({ qty: '1200', lot: 'LT1', supplier: 'West', expiry: '2027-06-30', unit_price: '0.066667' });
     r = await add({ part_id: epoxy.id, qty: '0.5', unit: 'kg', location_id: bin.id });
-    expect(r.body.items[0].lot).toBe('L0002');
+    expect(r.body.items[0].lot).toBe('LT2');
     expect((await add({ part_id: epoxy.id, qty: '1', unit: 'parsec', location_id: bin.id })).status).toBe(400);
     expect((await add({ part_id: epoxy.id, qty: '1', location_id: bin.id, expiry: '2027-02-30' })).status).toBe(400);
     expect((await add({ part_id: screws.id, qty: '0', location_id: bin.id })).status).toBe(400);
     expect((await add({ part_id: screws.id, qty: '1', location_id: 'nowhere' })).status).toBe(404);
   });
 
-  it('STK-09 serials SN001… on locked revisions only, continuing across revisions; PART-05', async () => {
+  it('STK-09 serials SN1… on locked revisions only, continuing across revisions; PART-05', async () => {
     const { c, ws, designed, lock, add } = await setup();
     const fc = await designed('Flight computer');
     expect((await add({ part_id: fc.id, qty: '2', location_id: 'root' })).body.error).toMatch(/lock a revision first/);
     await lock(fc);
     let r = await add({ part_id: fc.id, qty: '3', location_id: 'root' });
-    expect(r.body.items.map((i: any) => i.serial)).toEqual(['SN001', 'SN002', 'SN003']);
+    expect(r.body.items.map((i: any) => i.serial)).toEqual(['SN1', 'SN2', 'SN3']);
     expect((await add({ part_id: fc.id, qty: '1.5', location_id: 'root' })).status).toBe(400);
     const b = (await c.post(inv(ws, `parts/${fc.id}/revisions`), {})).body.part;
     expect((await add({ part_id: fc.id, revision_id: b.revisions[1].id, qty: '1', location_id: 'root' })).status).toBe(409);
     await lock(b);
     r = await add({ part_id: fc.id, qty: '1', location_id: 'root' });
-    expect(r.body.items[0]).toMatchObject({ serial: 'SN004', revision_id: b.revisions[1].id });
+    expect(r.body.items[0]).toMatchObject({ serial: 'SN4', revision_id: b.revisions[1].id });
     // PART-05: tracking is fixed once there's stock.
     expect((await c.patch(inv(ws, `parts/${fc.id}`), { field: 'tracking', value: 'lot' })).status).toBe(409);
   });
@@ -110,7 +110,7 @@ describe('Stock (STK-01..14)', () => {
     // Use up more than there is: refused with the shortfall, nothing changes.
     const short = await op(lot.id, 'use-up', { qty: '40', unit: 'm', reason: 'wrapping' });
     expect(short.status).toBe(409);
-    expect(short.body.error).toMatch(/Not enough stock in Kapton tape L0001: 33 available, 40 needed/);
+    expect(short.body.error).toMatch(/Not enough stock in Kapton tape LT1: 33 available, 40 needed/);
     expect((await item(lot.id)).item.qty).toBe('33');
     expect((await op(lot.id, 'use-up', { qty: '3', unit: 'm' })).body.error).toMatch(/reason/);
     expect((await op(lot.id, 'use-up', { qty: '300', unit: 'cm', reason: 'wrapping' })).status).toBe(200);
@@ -118,7 +118,7 @@ describe('Stock (STK-01..14)', () => {
     const moved = (await op(lot.id, 'move', { qty: '10', unit: 'm', to_location_id: bin.id })).body.items;
     expect(moved).toHaveLength(2);
     const there = moved.find((i: any) => i.location_id === bin.id);
-    expect(there).toMatchObject({ qty: '10', lot: 'L0001' });
+    expect(there).toMatchObject({ qty: '10', lot: 'LT1' });
     expect((await op(lot.id, 'adjust', { qty: '19' })).body.error).toMatch(/reason/);
     expect((await op(lot.id, 'adjust', { qty: '19', reason: 'counted' })).body.items[0].qty).toBe('19');
     expect((await op(lot.id, 'split', { qty: '4' })).body.items).toHaveLength(2);
@@ -164,7 +164,7 @@ describe('Stock (STK-01..14)', () => {
     await op(g.id, 'use-up', { qty: '1', reason: 'fin fillets' });
     const byPart = (await c.get(inv(ws, `parts/${glue.id}/stock-history`))).body;
     expect(byPart.map((h: any) => h.row.ops)).toEqual(['use_up', 'move', 'add']);
-    expect(byPart[1]).toMatchObject({ from: 'Storage', to: 'Storage › Shelf', serial: 'L0001' });
+    expect(byPart[1]).toMatchObject({ from: 'Storage', to: 'Storage › Shelf', serial: 'LT1' });
     expect(byPart[0].row).toMatchObject({ before_q: '5', after_q: '4', note: 'fin fillets' });
     const moves = (await c.get(inv(ws, `locations/${shelf.id}/history?op=move`))).body;
     expect(moves).toHaveLength(1);

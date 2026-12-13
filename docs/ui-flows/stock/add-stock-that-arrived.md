@@ -19,7 +19,7 @@ Start: a team member's `/` (Home, titled **Personal**, error where the procedure
    **Add stock** (editors only). 1 tap.
 4. Dialog **Add stock: <part>** (`AddStockDialog.svelte`): **Revision** (designed parts, locked
    revisions only), **Amount / Packs** (only if the part has supplier listings), **Quantity**. It
-   says "This becomes lot **L0003**." or "Serial numbers start at **SN004**…". 1 tap.
+   says "This becomes lot **LT3**." or "Serial numbers start at **SN4**…". 1 tap.
 5. **Total paid (USD)** (optional, gives the unit price). 1 tap.
 6. **Location**: preselected **Storage** (the root). Change it from a dropdown of full paths. 2 taps.
 7. Folded **Supplier, lot and expiry**: supplier, supplier's lot or serial, expiry, notes.
@@ -57,7 +57,7 @@ To label it: tap the new lot in the part's stock list → **Label** → **PDF**.
 4. **Location** defaults to the last location used on this device in this workspace, with recent
    locations as chips and **Scan location**. 0 taps if it's the same bin.
 5. **Add photo** (camera) in the form; supplier prefilled from the preferred listing.
-6. **Add stock** → a result sheet: "Added 24 to Shelf B · L0003" with **Print label** (all new
+6. **Add stock** → a result sheet: "Added 24 to Shelf B · LT3" with **Print label** (all new
    items on one sheet), **Add another part** (back to step 2, location kept) and **Open item**. 1 tap.
 
 The part page keeps **Add stock**, with the stock summary moved up under the header on a phone.

@@ -16,14 +16,14 @@ shelf; at the end there should be a labelled battery pack in stock. Taps are cou
 2. Run page (`Run.svelte`): if stock is short, a banner "Not enough in stock for this run: …
    You can still work through it."
 3. A step with a **Part used** check (`lib/run/PartCheck.svelte`): "Cells · 18650 cell, 4 ea
-   planned". Pick from **Choose from stock…** ("L0001 · 10 ea · Shelf A · use by …"), or type in
+   planned". Pick from **Choose from stock…** ("LT1 · 10 ea · Shelf A · use by …"), or type in
    "or type or scan a serial / lot number". Type the quantity ("qty (ea)", not shown for serial
-   parts). Tap **Add**. The line "L0001 × 4" appears with **✕**. Then **Complete**.
+   parts). Tap **Add**. The line "LT1 × 4" appears with **✕**. Then **Complete**.
 4. After the last step: **Complete run** opens **Complete this run**
    (`lib/run/CompleteMakeDialog.svelte`), online only: "Check what was made and what was used.
    Completing updates stock and can't be reopened."
    - **Made**: per output, **Good** (the planned amount), **Scrapped** (needs "Why it was
-     scrapped"), **Put in** (a location; always starts at the top level), and "serial from SN001".
+     scrapped"), **Put in** (a location; always starts at the top level), and "serial from SN1".
    - **Used**: per input, prefilled from the part check, then a measured number, then
      earliest-expiring stock. Lot, quantity, **✕**, **+ Another**, "Picked 4 of 4", "Only 2 ea in
      stock".
@@ -44,7 +44,7 @@ run) · +2 for labels (Labels, PDF) · **Screens:** 2 plus 2 dialogs
   item id, serial or lot).
 - **New user:** **Put in** starts at the top-level storage every time; finished packs end up
   "nowhere" unless someone changes it.
-- **Everyone:** "Made 1 stock item." isn't a link. Finding SN001 means going to Stock or the part.
+- **Everyone:** "Made 1 stock item." isn't a link. Finding SN1 means going to Stock or the part.
 - **Veteran:** location and label size are asked again every run.
 - **Phone:** the completion dialog is long; fine, it scrolls, and **Complete run** is at the end.
 
@@ -57,7 +57,7 @@ Using the model in [navigation.md](../navigation.md).
    in-app scanner; a scanned label resolves to its item at once (online) or is kept as its code and
    resolved at completion (offline).
 3. Completion screen: **Put in** defaults to where this part was last put by this procedure.
-4. After completion: "Made **SN001**" (links to each new item), and **Print labels** as the
+4. After completion: "Made **SN1**" (links to each new item), and **Print labels** as the
    banner's main button, using the last label size.
 
 **Taps:** about 7 (location remembered) · labels 2 (Print labels, PDF) · with scan: select becomes

@@ -233,6 +233,8 @@ pub enum PartError {
     Blocked(Vec<LockBlocker>),
     #[error("{0}")]
     BadValue(String),
+    #[error("this category needs {}", .0.join(", "))]
+    MissingParameters(Vec<String>),
 }
 
 fn describe_blocker(b: &LockBlocker) -> String {
@@ -910,6 +912,28 @@ pub fn field_scope(field: &str) -> Option<FieldScope> {
 }
 
 /// PART-06: parameter list limits.
+/// PART-06: the required templates in `templates` that `params` has no value for.
+pub fn missing_required(templates: &[super::ipn::ParamTemplate], params: &[Parameter]) -> Vec<String> {
+    templates
+        .iter()
+        .filter(|t| t.required)
+        .filter(|t| !params.iter().any(|p| p.name.trim().eq_ignore_ascii_case(t.name.trim()) && !p.value.trim().is_empty()))
+        .map(|t| t.name.trim().to_string())
+        .collect()
+}
+
+/// PART-06: refuse parameters that leave a required one empty, unless it was already missing
+/// before (a part filed before the template became required isn't blocked from other edits).
+pub fn check_required(templates: &[super::ipn::ParamTemplate], before: &[Parameter], after: &[Parameter]) -> Result<(), PartError> {
+    let was = missing_required(templates, before);
+    let now: Vec<String> = missing_required(templates, after).into_iter().filter(|n| !was.contains(n)).collect();
+    if now.is_empty() {
+        Ok(())
+    } else {
+        Err(PartError::MissingParameters(now))
+    }
+}
+
 pub fn check_parameters(params: &[Parameter]) -> Result<(), PartError> {
     if params.len() > MAX_PARAMETERS {
         return Err(PartError::TooManyParameters);
@@ -1012,7 +1036,7 @@ mod tests {
     fn part_06_templates_inherit_and_prompted_values_are_kept() {
         use crate::inv::ipn::{IpnError, ParamTemplate};
         let mut t = tree(27);
-        let tpl = |n: &str, u: Option<&str>| ParamTemplate { name: n.into(), unit: u.map(Into::into) };
+        let tpl = |n: &str, u: Option<&str>| ParamTemplate { name: n.into(), unit: u.map(Into::into), required: false };
         t.categories[0].params = vec![tpl("Mass", Some("g")), tpl("Supplier lot", None)];
         t.categories[1].params = vec![tpl("Voltage", Some("V")), tpl("mass", Some("kg"))];
         t.validate().unwrap();
@@ -1048,6 +1072,26 @@ mod tests {
         let json = serde_json::to_string(&t).unwrap();
         assert_eq!(serde_json::from_str::<YearTree>(&json).unwrap(), t);
         assert!(!serde_json::to_string(&tree(27)).unwrap().contains("params"));
+        assert!(!json.contains("required"), "optional templates serialize as before");
+    }
+
+    #[test]
+    fn part_06_required_templates() {
+        use crate::inv::ipn::ParamTemplate;
+        let tpl = |n: &str, required: bool| ParamTemplate { name: n.into(), unit: None, required };
+        let p = |n: &str, v: &str| Parameter { name: n.into(), value: v.into(), unit: None };
+        let templates = vec![tpl("Alloy", true), tpl("Temper", false), tpl("Spec", true)];
+        assert_eq!(missing_required(&templates, &[p("alloy ", "6061"), p("Spec", "  ")]), vec!["Spec".to_string()]);
+        assert!(missing_required(&templates, &[p("Alloy", "6061"), p("Spec", "AMS 4027")]).is_empty());
+        // Clearing a required value is refused; one already missing doesn't block other edits.
+        let full = [p("Alloy", "6061"), p("Spec", "AMS 4027")];
+        assert_eq!(check_required(&templates, &full, &[p("Alloy", "6061")]), Err(PartError::MissingParameters(vec!["Spec".into()])));
+        assert!(check_required(&templates, &[p("Alloy", "6061")], &[p("Alloy", "7075")]).is_ok());
+        assert_eq!(PartError::MissingParameters(vec!["Alloy".into(), "Spec".into()]).to_string(), "this category needs Alloy, Spec");
+        let mut t = tree(27);
+        t.categories[1].params = vec![tpl("Alloy", true)];
+        t.validate().unwrap();
+        assert!(serde_json::to_string(&t).unwrap().contains(r#""required":true"#));
     }
 
     #[test]

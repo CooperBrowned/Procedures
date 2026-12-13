@@ -1,7 +1,7 @@
 //! Serial, lot and batch numbers (STK-09) and the low-stock projection (STK-14).
 //!
-//! Formats are fixed: `SN001`, `L0001`, `B0001`, counted per part number and never restarting
-//! on a new revision.
+//! Formats are fixed: `SN1`, `LT1`, `B1` (no leading zeros), counted per part number and never
+//! restarting on a new revision.
 
 use super::qty::Qty;
 
@@ -16,26 +16,29 @@ impl Series {
     fn prefix(self) -> &'static str {
         match self {
             Series::Serial => "SN",
-            Series::Lot => "L",
+            Series::Lot => "LT",
             Series::Batch => "B",
         }
     }
 
-    fn width(self) -> usize {
+    /// Prefixes given before: lots were `L0001`.
+    fn old_prefix(self) -> Option<&'static str> {
         match self {
-            Series::Serial => 3,
-            Series::Lot | Series::Batch => 4,
+            Series::Lot => Some("L"),
+            _ => None,
         }
     }
 
-    /// `n` ≥ 1. Widths are minimums: SN1000 follows SN999.
+    /// `n` ≥ 1, without leading zeros: `SN7`, `LT12`, `B3`.
     pub fn format(self, n: u32) -> String {
-        format!("{}{:0w$}", self.prefix(), n, w = self.width())
+        format!("{}{n}", self.prefix())
     }
 
+    /// The number in one of this series' codes, including ones given in the older, zero-padded
+    /// formats (`SN004`, `L0007`, `B0012`), so numbering carries on after them.
     pub fn parse(self, s: &str) -> Option<u32> {
-        let digits = s.strip_prefix(self.prefix())?;
-        if digits.len() < self.width() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        let digits = s.strip_prefix(self.prefix()).or_else(|| self.old_prefix().and_then(|p| s.strip_prefix(p)))?;
+        if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
             return None;
         }
         digits.parse().ok().filter(|n| *n > 0)
@@ -114,16 +117,23 @@ mod tests {
 
     #[test]
     fn stk_09_formats_and_continuation() {
-        assert_eq!(Series::Serial.format(4), "SN004");
-        assert_eq!(Series::Lot.format(7), "L0007");
-        assert_eq!(Series::Batch.format(12), "B0012");
+        assert_eq!(Series::Serial.format(4), "SN4");
+        assert_eq!(Series::Lot.format(7), "LT7");
+        assert_eq!(Series::Batch.format(12), "B12");
         assert_eq!(Series::Serial.format(1000), "SN1000");
         // Rev B continues rev A's serials: the issued list spans every revision.
-        assert_eq!(Series::Serial.next(["SN001", "SN002", "SN003"]), "SN004");
-        assert_eq!(Series::Serial.next(Vec::<&str>::new()), "SN001");
+        assert_eq!(Series::Serial.next(["SN1", "SN2", "SN3"]), "SN4");
+        assert_eq!(Series::Serial.next(Vec::<&str>::new()), "SN1");
+        // Numbers given in the old zero-padded formats still count.
+        assert_eq!(Series::Serial.next(["SN001", "SN009"]), "SN10");
+        assert_eq!(Series::Lot.next(["L0003", "LT2"]), "LT4");
+        assert_eq!(Series::Batch.next(["B0012"]), "B13");
         assert_eq!(Series::Lot.parse("L0007"), Some(7));
-        assert_eq!(Series::Lot.parse("L7"), None);
+        assert_eq!(Series::Lot.parse("LT7"), Some(7));
+        assert_eq!(Series::Lot.parse("LT"), None);
+        assert_eq!(Series::Lot.parse("LT0"), None);
         assert_eq!(Series::Serial.parse("SN-004"), None);
+        assert_eq!(Series::Serial.parse("LT4"), None);
     }
 
     #[test]

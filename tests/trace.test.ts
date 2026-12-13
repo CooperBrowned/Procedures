@@ -70,23 +70,23 @@ describe('Traceability (TRC-01..04)', () => {
     const p = g.installed[0];
     expect([p.item.id, p.run_id]).toEqual([packItem.id, runId]);
     expect(p.consumed.map((x: any) => [x.node.part.name, x.node.item.lot, x.qty]).sort()).toEqual([
-      ['18650 cell', 'L0001', '4'],
-      ['Hardener', 'L0001', '4'],
-      ['Resin', 'L0001', '6'],
+      ['18650 cell', 'LT1', '4'],
+      ['Hardener', 'LT1', '4'],
+      ['Resin', 'LT1', '6'],
     ]);
-    expect(p.batches.map((b: any) => [b.number, b.part_name, b.mixed])).toEqual([['B0001', 'Potting mix', '10']]);
+    expect(p.batches.map((b: any) => [b.number, b.part_name, b.mixed])).toEqual([['B1', 'Potting mix', '10']]);
 
     // TRC-03: the cell lot went into the run, which made the pack, which is in the frame.
     const lotItem = (await c.get(inv(ws, `parts/${cell.id}/stock`))).body.items[0].item;
     const t = (await c.get(inv(ws, `stock/${lotItem.id}/trace`))).body;
-    expect(t.lot).toBe('L0001');
+    expect(t.lot).toBe('LT1');
     const used = t.roots[0].used_in;
     expect(used.map((u: any) => [u.run_id, u.qty])).toEqual([[runId, '4']]);
     expect(used[0].made.map((m: any) => [m.item.id, m.installed_in?.item.id])).toEqual([[packItem.id, frameItem.id]]);
     // From the resin, through the batch.
     const r = (await c.get(inv(ws, `stock/${(await c.get(inv(ws, `parts/${resin.id}/stock`))).body.items[0].item.id}/trace`))).body;
-    expect(r.roots[0].used_in[0].batches.map((b: any) => b.number)).toEqual(['B0001']);
-    expect(r.roots[0].used_in[0].made[0].item.serial).toBe('SN001');
+    expect(r.roots[0].used_in[0].batches.map((b: any) => b.number)).toEqual(['B1']);
+    expect(r.roots[0].used_in[0].made[0].item.serial).toBe('SN1');
 
     // Nobody outside the workspace can read either.
     const stranger = await Client.login(email('umd.edu'), 'Stranger');
@@ -194,9 +194,9 @@ describe('Exchange (TRC-05..08)', () => {
     expect(detail.suppliers.map((s: any) => [s.supplier, s.sku])).toEqual([['DigiKey', '296-TPS54331-ND']]);
     const items = (await c.get(inv(ws, `parts/${buck.id}/stock`))).body.items;
     expect(items.map((v: any) => [v.item.serial, v.item.location_id, v.item.unit_price]).sort()).toEqual([
-      ['SN001', shelf.id, '3.1'],
-      ['SN002', shelf.id, '3.1'],
-      ['SN003', 'root', null],
+      ['SN1', shelf.id, '3.1'],
+      ['SN2', shelf.id, '3.1'],
+      ['SN3', 'root', null],
     ]);
     expect((await c.get(inv(ws, 'ledger/verify'))).body.ok).toBe(true);
     expect(sql(`SELECT 1 FROM audit_log WHERE action = 'inventory.imported' AND target_id = '${ws}'`)).toHaveLength(2);

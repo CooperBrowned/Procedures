@@ -90,11 +90,11 @@ test('make_07 build a battery pack from stock in the browser', async ({ browser 
   await page.getByRole('dialog').getByRole('button', { name: 'Start run' }).click();
   await expect(page).toHaveURL(/\/r\//);
   // The pack's serial number is given at the start, so a step can have it written on the part.
-  await expect(page.getByRole('status', { name: 'Numbers for what this run makes' })).toContainText(/Battery pack\s+S26EPW_\d+_A\s+·\s+Serial\s+SN001/);
+  await expect(page.getByRole('status', { name: 'Numbers for what this run makes' })).toContainText(/Battery pack\s+S26EPW_\d+_A\s+·\s+Serial\s+SN1/);
   await page.getByLabel('Stock used for Cells').selectOption({ index: 1 });
   await page.getByLabel('How much').fill('4');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
-  await expect(page.locator('.part-check')).toContainText('L0001 × 4');
+  await expect(page.locator('.part-check')).toContainText('LT1 × 4');
   const bar = page.getByRole('toolbar', { name: 'Step actions' });
   await bar.getByRole('button', { name: 'Complete', exact: true }).click();
 
@@ -102,20 +102,20 @@ test('make_07 build a battery pack from stock in the browser', async ({ browser 
   await bar.getByRole('button', { name: 'Complete run' }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByText('from the part check')).toBeVisible();
-  await expect(dialog.getByText('serial from SN001')).toBeVisible();
+  await expect(dialog.getByText('serial from SN1')).toBeVisible();
   // The dialog fades in; check contrast once it's fully shown.
   await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
   await axe(page);
   await dialog.getByRole('button', { name: 'Complete run' }).click();
   await expect(page.getByRole('status').filter({ hasText: /Completed by .* read-only/ })).toBeVisible();
   // Each made item is linked, with labels one tap away.
-  await expect(page.getByRole('status').getByRole('link', { name: /SN001/ })).toBeVisible();
+  await expect(page.getByRole('status').getByRole('link', { name: /SN1/ })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Print label' })).toBeVisible();
 
   // MAKE-10: the pack is in stock and the cells went down.
   expect((await api(page, 'GET', inv(`parts/${cells.id}/stock`))).body.available).toBe('6');
   const packs = (await api(page, 'GET', inv(`parts/${pack.id}/stock`))).body.items;
-  expect(packs.map((v: { item: { serial: string } }) => v.item.serial)).toEqual(['SN001']);
+  expect(packs.map((v: { item: { serial: string } }) => v.item.serial)).toEqual(['SN1']);
 
   // The pack's page says what builds it (link-a-procedure-to-what-it-builds.md).
   await page.goto(`/w/${ws}/parts/${pack.id}`);

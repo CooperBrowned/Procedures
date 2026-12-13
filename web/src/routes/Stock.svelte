@@ -71,7 +71,7 @@
     const s = p.toString();
     return `/w/${id}/stock/part/${g.part?.id}${s ? `?${s}` : ''}`;
   }
-  // Serials or lots: one names itself; several lead with how many ("4 lots: L0001, …").
+  // Serials or lots: one names itself; several lead with how many ("4 lots: LT1, …").
   function count(g: StockGroup) {
     const n = g.codes.length + g.more_codes;
     return n > 1 ? `${n} ${g.tracking === 'serial' ? 'serials' : 'lots'}` : '';

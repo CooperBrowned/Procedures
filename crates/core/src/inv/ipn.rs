@@ -60,6 +60,9 @@ pub struct ParamTemplate {
     pub name: String,
     #[serde(default)]
     pub unit: Option<String>,
+    /// A part can't be created here without it, nor clear it while filed here.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub required: bool,
 }
 
 /// One year's category tree (IPN-05).

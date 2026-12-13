@@ -145,10 +145,10 @@
       {#if preview}<p class="small">Will be <strong class="mono">{preview}</strong></p>{/if}
       {#if templates.length}
         <fieldset class="stack-tight">
-          <legend class="small muted">Parameters this category asks for (optional)</legend>
+          <legend class="small muted">Parameters this category asks for{templates.some((t) => t.required) ? '' : ' (optional)'}</legend>
           <div class="field-grid">
             {#each templates as t (t.name)}
-              <label>{t.name}{t.unit ? ` (${t.unit})` : ''} <input bind:value={paramValues[t.name]} maxlength="1000" /></label>
+              <label>{t.name}{t.unit ? ` (${t.unit})` : ''}{#if t.required}{` `}<span class="small muted">required</span>{/if} <input bind:value={paramValues[t.name]} maxlength="1000" required={t.required} /></label>
             {/each}
           </div>
         </fieldset>

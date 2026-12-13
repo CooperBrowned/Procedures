@@ -73,7 +73,7 @@ describe('Make (MAKE-01..11)', () => {
       ['number', [{ item_id: expect.any(String), qty: '1' }]],
       ['plan', [{ item_id: expect.any(String), qty: '2' }]],
     ]);
-    expect(plan.output_plan).toEqual([{ tracking: 'serial', next: 'SN001' }]);
+    expect(plan.output_plan).toEqual([{ tracking: 'serial', next: 'SN1' }]);
     const inputs = plan.inputs.map((i: any, k: number) => ({ key: i.key, picks: plan.picks[k].picks }));
     const completion = (over: Partial<{ inputs: any[]; outputs: any[] }> = {}) => ({
       inputs,
@@ -86,7 +86,7 @@ describe('Make (MAKE-01..11)', () => {
     const greedy = inputs.map((i: any, k: number) => (k === 0 ? { ...i, picks: [{ item_id: lot.id, qty: '20' }] } : i));
     let res = await c.post(`/api/runs/${runId}/complete`, { event: done, completion: completion({ inputs: greedy }) });
     expect(res.status).toBe(409);
-    expect(res.body.error).toMatch(/Not enough stock in 18650 cell L0001: 10 available, 20 needed/);
+    expect(res.body.error).toMatch(/Not enough stock in 18650 cell LT1: 10 available, 20 needed/);
     expect((await c.get(inv(ws, `parts/${cell.id}/stock`))).body.available).toBe('10');
     expect((await c.get(`/api/runs/${runId}`)).body.run.state.completion).toBeNull();
     // TRC-08: the refusal is audited.
@@ -107,9 +107,9 @@ describe('Make (MAKE-01..11)', () => {
     res = await c.post(`/api/runs/${runId}/complete`, { event: done, completion: completion() });
     expect(res.body.results[0].status).toBe('duplicate');
 
-    // MAKE-10: one good pack, SN001, made by this run; the scrap is a run issue.
+    // MAKE-10: one good pack, SN1, made by this run; the scrap is a run issue.
     const packs = (await c.get(inv(ws, `parts/${pack.id}/stock`))).body;
-    expect(packs.items.map((v: any) => [v.item.serial, v.item.made_by_run])).toEqual([['SN001', runId]]);
+    expect(packs.items.map((v: any) => [v.item.serial, v.item.made_by_run])).toEqual([['SN1', runId]]);
     const run = (await c.get(`/api/runs/${runId}`)).body.run;
     expect(run.state.completion.make.made).toEqual([packs.items[0].item.id]);
     expect(run.issues).toContainEqual({ kind: 'scrapped', part_id: pack.id, name: 'Battery pack', qty: '1', reason: 'Solder bridge' });
@@ -136,19 +136,19 @@ describe('Make (MAKE-01..11)', () => {
 
     const first = await start(c, d.revisionId, locked.body.hash);
     const reserved = (await c.get(`/api/runs/${first.runId}`)).body.reserved;
-    expect(reserved).toEqual([{ part_id: pack.id, name: 'Battery pack', ipn: pack.revisions.at(-1).ipn, serials: ['SN001'], lot: null }]);
+    expect(reserved).toEqual([{ part_id: pack.id, name: 'Battery pack', ipn: pack.revisions.at(-1).ipn, serials: ['SN1'], lot: null }]);
     // Without the run's copy (a failed save), reading the run asks again and gets the same number.
     sql(`UPDATE runs SET reserved = NULL WHERE id = '${first.runId}'`);
-    expect((await c.get(`/api/runs/${first.runId}`)).body.reserved[0].serials).toEqual(['SN001']);
+    expect((await c.get(`/api/runs/${first.runId}`)).body.reserved[0].serials).toEqual(['SN1']);
     // A second run gets the next one, and so does stock added by hand.
     const second = await start(c, d.revisionId, locked.body.hash);
-    expect((await c.get(`/api/runs/${second.runId}`)).body.reserved[0].serials).toEqual(['SN002']);
-    expect((await c.get(inv(ws, `parts/${pack.id}/stock`))).body.next).toBe('SN003');
+    expect((await c.get(`/api/runs/${second.runId}`)).body.reserved[0].serials).toEqual(['SN2']);
+    expect((await c.get(inv(ws, `parts/${pack.id}/stock`))).body.next).toBe('SN3');
     // The completion screen and the posting use the run's own number, whichever finishes first.
     for (const { dev, runId } of [second, first]) {
       await submit(c, dev, runId, { type: 'node.completed', payload: { node_id: d.step } });
       const plan = (await c.get(`/api/runs/${runId}/make`)).body;
-      expect(plan.output_plan).toEqual([{ tracking: 'serial', next: runId === first.runId ? 'SN001' : 'SN002' }]);
+      expect(plan.output_plan).toEqual([{ tracking: 'serial', next: runId === first.runId ? 'SN1' : 'SN2' }]);
       const inputs = plan.inputs.map((i: any, k: number) => ({ key: i.key, picks: plan.picks[k].picks }));
       const res = await c.post(`/api/runs/${runId}/complete`, {
         event: dev.make(runId, { type: 'run.completed', payload: {} }),
@@ -158,8 +158,8 @@ describe('Make (MAKE-01..11)', () => {
     }
     const items = (await c.get(inv(ws, `parts/${pack.id}/stock`))).body.items.map((v: any) => [v.item.serial, v.item.made_by_run]);
     expect(items.sort()).toEqual([
-      ['SN001', first.runId],
-      ['SN002', second.runId],
+      ['SN1', first.runId],
+      ['SN2', second.runId],
     ]);
   });
 
@@ -203,9 +203,9 @@ describe('Make (MAKE-01..11)', () => {
     expect(res.status, JSON.stringify(res.body)).toBe(200);
     const outcome = (await c.get(`/api/runs/${runId}`)).body.run.state.completion.make;
     const batch = (await c.get(inv(ws, `batches/${outcome.batch_id}`))).body;
-    expect(batch).toMatchObject({ number: 'B0001', part_id: mix.id, run_id: runId, mixed: '200', waste: '15', used: '185' });
+    expect(batch).toMatchObject({ number: 'B1', part_id: mix.id, run_id: runId, mixed: '200', waste: '15', used: '185' });
     expect(batch.ingredients).toHaveLength(2);
     const fins = (await c.get(inv(ws, `parts/${fin.id}/stock`))).body.items;
-    expect(fins.map((v: any) => [v.item.lot, v.item.qty, v.item.batch_id])).toEqual([['L0001', '4', outcome.batch_id]]);
+    expect(fins.map((v: any) => [v.item.lot, v.item.qty, v.item.batch_id])).toEqual([['LT1', '4', outcome.batch_id]]);
   });
 });

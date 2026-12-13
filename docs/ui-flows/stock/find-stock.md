@@ -23,8 +23,8 @@ Start: a team member's `/` (Home, titled **Personal**, error where the procedure
 Other ways:
 - **Workspaces** → workspace → **Stock** (3 taps): search box "Part, part number, serial, lot…",
   **Location** filter (**Everywhere** or any location) and **Status** filter. One row per part
-  revision (STK-16): name, Rev, part number, **total**, the serials or lots ("3 lots: L0001,
-  L0002, L0003"), the place or "2 places", and "runs out ~Mar 3" when there's a date. A row of
+  revision (STK-16): name, Rev, part number, **total**, the serials or lots ("3 lots: LT1,
+  LT2, LT3"), the place or "2 places", and "runs out ~Mar 3" when there's a date. A row of
   one item opens it; a row of several opens **that revision's list** (`StockPart.svelte`): what's
   available, the runout date and what it rests on, then every serial, lot or place, with the
   list's filters kept ("Only what matches … **Show all**").

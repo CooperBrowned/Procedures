@@ -286,8 +286,8 @@ A note on the phone shots: 24, 25, 26, 27 and 30 are stitched full-page captures
 ![](../../ui-audit-shots/25-part-catalogue-desktop.jpg) ![](../../ui-audit-shots/25-part-catalogue-phone.jpg)
 **Who and why:** A member checking "do we have 18650 cells, where are they, where do I buy more".
 **Instincts:**
-- "I want to know how many and where." I'd read "10 available" and the row "L0001 10 Storage › Battery cabinet" (works). A new member won't know that L0001 is a lot number, and the bare "10" next to it has no label.
-- "I want to take 4 cells." I'd look for a "Use" button on the part page (fails: none visible). Next I'd tap the L0001 row, assuming it opens the stock item (no chevron or other cue).
+- "I want to know how many and where." I'd read "10 available" and the row "LT1 10 Storage › Battery cabinet" (works). A new member won't know that LT1 is a lot number, and the bare "10" next to it has no label.
+- "I want to take 4 cells." I'd look for a "Use" button on the part page (fails: none visible). Next I'd tap the LT1 row, assuming it opens the stock item (no chevron or other cue).
 - "I want to order more." I'd look for the supplier. Suppliers is the **last** section on the page and says "None yet.", with no Add button in view mode (fails: I'd have to guess that the top Edit button is where suppliers go).
 **Verdict:** ⚠️ friction. No Use action, an unlabeled lot row, and Suppliers buried at the bottom with no way to add from here.
 
@@ -338,7 +338,7 @@ A note on the phone shots: 24, 25, 26, 27 and 30 are stitched full-page captures
 - "I want to take 4 cells." The blue primary button is **Move**, so my eye goes there first. Then I'd find the grey "Use" next to it (works, but the most common lab action isn't the primary one).
 - "I counted the box and there are actually 9." I'd tap the "10" next to Quantity (fails: it's plain text, and there's no Adjust/Count button in view). It may be in "…" but that's not visible here.
 - "I want to record the supplier and expiry." I'd type into Supplier and Expires. Expires is a free-text "YYYY-MM-DD" box rather than a date picker, and there's **no Save button**, so I don't know if it stuck. Supplier is free text here, while the part has a structured Suppliers list (25/26), so the two will drift apart.
-- "L0001", "Traceability → What went into it" (for a bought cell) and "History verified: every recorded change is intact" all read as auditor language to a new member.
+- "LT1", "Traceability → What went into it" (for a bought cell) and "History verified: every recorded change is intact" all read as auditor language to a new member.
 **Verdict:** ⚠️ friction. Move outranks Use, the count can't be corrected from here, and inline fields have no save feedback.
 
 #### Findings
@@ -350,7 +350,7 @@ A note on the phone shots: 24, 25, 26, 27 and 30 are stitched full-page captures
 - [severity: medium] 30 stock-item (both): **Move** is the primary button while **Use** (the everyday lab action) is grey. There's also no visible way to correct the quantity → make Use primary, and make Quantity tappable to open "Count / adjust".
 - [severity: medium] 30 stock-item (both): Supplier, lot, expiry, price and notes are inline fields with no Save or saved indicator. Expiry is free text, and Supplier is free text that will drift from the part's Suppliers list → add save feedback, use a date picker, and make Supplier a picker from the part's suppliers.
 - [severity: medium] 29 add-stock-which-part (both): The picker is empty until you type, has no "Create new part" escape, and the CSV hint is plain text → show recent and low-stock parts before typing, add a "Not listed? Create part" row, and make "Import from CSV" a link.
-- [severity: medium] 25 part-catalogue (both): No Use/take action on the part page. The lot row "L0001 10" is unlabeled and has no chevron. Suppliers is last and has no Add in view mode → label the row ("Lot L0001 · 10 ea"), add a chevron, and move Suppliers up next to Manufacturer with an "Add supplier" button.
+- [severity: medium] 25 part-catalogue (both): No Use/take action on the part page. The lot row "LT1 10" is unlabeled and has no chevron. Suppliers is last and has no Add in view mode → label the row ("Lot LT1 · 10 ea"), add a chevron, and move Suppliers up next to Manufacturer with an "Add supplier" button.
 - [severity: medium] 27 categories (phone): The "How to read our part numbers" diagram is clipped on the right (Revision text, part-number text and the Level 2 table are cut off) → let the SVG scale to the container width, or stack the two tables and wrap the callouts.
 - [severity: medium] 28 stock-tab (both): The quantity in each row ("· 40 ·") has no unit or label → render it as "40 ea", and put it at the right edge of the row as a number to scan by.
 - [severity: medium] 21 parts-category (both): Inside a category the page title still says "Parts / 5 categories", so the only location cue is a small grey breadcrumb → make the title the category name ("Electrical") with the breadcrumb above it.

@@ -82,7 +82,7 @@
   const allOpen = $derived(allParents.length > 0 && allParents.every((x) => openIds.has(x)));
 
   function normalise(c: Category): Category {
-    const params = (c.params ?? []).map((t) => ({ name: t.name.trim(), unit: t.unit?.trim() || null })).filter((t) => t.name);
+    const params = (c.params ?? []).map((t) => ({ name: t.name.trim(), unit: t.unit?.trim() || null, ...(t.required ? { required: true } : {}) })).filter((t) => t.name);
     const { params: _, ...rest } = c;
     return { ...rest, code: c.code.trim().toUpperCase(), name: c.name.trim(), ...(params.length ? { params } : {}) };
   }
@@ -129,9 +129,9 @@
   }
 
   // Parameter templates (PART-06) in their own dialog.
-  let paramEdit = $state<{ open: boolean; id: string; params: { name: string; unit: string | null }[]; error: string }>({ open: false, id: '', params: [], error: '' });
+  let paramEdit = $state<{ open: boolean; id: string; params: { name: string; unit: string | null; required: boolean }[]; error: string }>({ open: false, id: '', params: [], error: '' });
   function openParams(c: Category) {
-    paramEdit = { open: true, id: c.id, params: (c.params ?? []).map((t) => ({ name: t.name, unit: t.unit ?? null })), error: '' };
+    paramEdit = { open: true, id: c.id, params: (c.params ?? []).map((t) => ({ name: t.name, unit: t.unit ?? null, required: !!t.required })), error: '' };
   }
   async function submitParams(e: SubmitEvent) {
     e.preventDefault();
@@ -229,7 +229,7 @@
         <span class="cat-name">
           {c.name}
           {#if sub.length && !isOpen}<span class="small muted cat-sub"> · {sub.length} sub-categor{sub.length === 1 ? 'y' : 'ies'}</span>{/if}
-          {#if c.params?.length}<span class="small muted"> · asks for {c.params.map((p) => (p.unit ? `${p.name} (${p.unit})` : p.name)).join(', ')}</span>{/if}
+          {#if c.params?.length}<span class="small muted"> · asks for {c.params.map((p) => (p.unit ? `${p.name} (${p.unit})` : p.name) + (p.required ? ' (required)' : '')).join(', ')}</span>{/if}
         </span>
         {#if n}<a class="small cat-count" href={`/w/${id}/parts?category=${c.id}`} onclick={navigate}>{n} part{n === 1 ? '' : 's'}</a>{/if}
         {#if editable}
@@ -324,15 +324,16 @@
 
     <Dialog bind:open={paramEdit.open} title={`Parameters: ${byId.get(paramEdit.id)?.name ?? ''}`}>
       <form class="stack" onsubmit={submitParams}>
-        <p class="small muted">Parts created in {byId.get(paramEdit.id)?.name ?? 'this category'} or below are asked for these. Changing them doesn’t touch existing parts.</p>
+        <p class="small muted">Parts created in {byId.get(paramEdit.id)?.name ?? 'this category'} or below are asked for these. A <strong>required</strong> one must be filled in to create a part, and can’t be cleared later. Changing them doesn’t touch existing parts: one missing a newly required value shows it as missing.</p>
         {#each paramEdit.params as t, i (i)}
           <div class="row">
             <input class="grow" aria-label={`Parameter ${i + 1} name`} placeholder="Name, e.g. Voltage" bind:value={t.name} maxlength="100" />
             <input class="short" aria-label={`Parameter ${i + 1} unit`} placeholder="Unit" bind:value={t.unit} maxlength="20" />
+            <label class="check-inline small"><input type="checkbox" aria-label={`Parameter ${i + 1} required`} bind:checked={t.required} /> Required</label>
             <button type="button" class="button icon" aria-label={`Remove parameter ${t.name || i + 1}`} onclick={() => (paramEdit.params = paramEdit.params.filter((_, j) => j !== i))}>×</button>
           </div>
         {/each}
-        <div><button type="button" class="button small" disabled={paramEdit.params.length >= 50} onclick={() => (paramEdit.params = [...paramEdit.params, { name: '', unit: '' }])}>Add parameter</button></div>
+        <div><button type="button" class="button small" disabled={paramEdit.params.length >= 50} onclick={() => (paramEdit.params = [...paramEdit.params, { name: '', unit: '', required: false }])}>Add parameter</button></div>
         {#if paramEdit.error}<p class="field-error" role="alert">{paramEdit.error}</p>{/if}
         <div class="row dialog-actions">
           <button type="button" class="button" onclick={() => (paramEdit.open = false)}>Cancel</button>

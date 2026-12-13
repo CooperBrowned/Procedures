@@ -436,7 +436,7 @@ impl WorkspaceRoom {
         Ok(st)
     }
 
-    /// A readable name for an item in messages: "Part name SN004" / "Part name L0002".
+    /// A readable name for an item in messages: "Part name SN4" / "Part name LT2".
     fn item_label(&self, st: &StockState, item_id: &str) -> String {
         let Some(it) = st.items.get(item_id) else { return item_id.to_string() };
         let name = self.load_part(&it.part_id).ok().flatten().map(|(p, _)| p.name).unwrap_or_default();
@@ -482,7 +482,7 @@ impl WorkspaceRoom {
         };
         let t = now();
         let mut changed: Vec<StockItem> = Vec::new();
-        // In the order the operations name them (new serials come back SN001, SN002…).
+        // In the order the operations name them (new serials come back SN1, SN2…).
         let mut order: Vec<&str> = Vec::new();
         for o in &ops {
             for i in o.item_ids() {

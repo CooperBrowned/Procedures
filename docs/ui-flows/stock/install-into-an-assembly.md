@@ -5,8 +5,8 @@ the bench · **Requirements:** STK-03, STK-04, STK-05, STK-10, TRC-02, UI-02
 
 ## Starting point
 
-An assembly with a serial number is on the bench (a power board SN002), and a serial part goes into
-it (a buck converter SN001), or comes out for repair. Both usually have labels. Only serial items
+An assembly with a serial number is on the bench (a power board SN2), and a serial part goes into
+it (a buck converter SN1), or comes out for repair. Both usually have labels. Only serial items
 install; lot and untracked stock is used up instead (STK-04, STK-10). Building inside a run records
 this automatically; this flow is for work outside a run.
 
@@ -16,14 +16,14 @@ Start: a team member's `/` (Home, titled **Personal**, error where the procedure
 
 **Install** (you must start from the child, the part going in)
 
-1. magnifier → search "SN001" or the part → under **Stock**, tap the child (`StockItem.svelte`).
+1. magnifier → search "SN1" or the part → under **Stock**, tap the child (`StockItem.svelte`).
    2 taps.
 2. **⋯** → **Install into…** (serial items with status OK only). 2 taps.
 3. Dialog **Install: <item>** (`StockOpDialog.svelte`): **What it goes into** is a part picker. Type
    the assembly's part name and pick it (2 taps), then pick its serial item from the list, which shows
-   each one's location (1 tap). "Install into **Power board SN002** **Change**". Note: "Installed
+   each one's location (1 tap). "Install into **Power board SN2** **Change**". Note: "Installed
    items stay on record and can be removed later. Lot and untracked stock is used up instead."
-4. **Install**. The child shows "Installed in Power board SN002 (removable)" and the tag
+4. **Install**. The child shows "Installed in Power board SN2 (removable)" and the tag
    **Installed (removable)**; the parent's **Contents** tree lists it. 1 tap.
 
 **Take it out**
@@ -66,7 +66,7 @@ uninstall 4 (veteran: scan, **Uninstall…**, suggested location, **Uninstall**)
 ## Edge cases
 
 - **Viewer:** sees the **Contents** tree and "Installed in …" links, no buttons.
-- **Child already installed elsewhere:** shown with "Installed in SN007, uninstall it first".
+- **Child already installed elsewhere:** shown with "Installed in SN7, uninstall it first".
 - **Parent is itself installed** (a sub-assembly): allowed, as today; the tree nests.
 - **Damaged child:** can't install (as today); the dialog says why instead of hiding the option.
 - **Offline:** disabled with "Needs a connection".

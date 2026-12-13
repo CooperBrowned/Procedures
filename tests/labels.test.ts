@@ -88,7 +88,7 @@ describe('labels (LBL-01, LBL-05)', () => {
     expect(partIds(await find(c, `LM${tag}`))).toEqual([reg.id]);
     expect(partIds(await find(c, `SKU-${tag}`))).toEqual([reg.id]);
     expect(partIds(await find(c, `vout ${tag}`))).toEqual([reg.id]);
-    expect(partIds(await find(c, 'L0001'))).toEqual([]);
+    expect(partIds(await find(c, 'LT1'))).toEqual([]);
     expect(byName.length).toBe(2);
 
     // Someone else sees nothing from these workspaces.

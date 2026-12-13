@@ -28,6 +28,8 @@ export interface Settings {
 export interface ParamTemplate {
   name: string;
   unit?: string | null;
+  /** PART-06: a part can't be created here without it. */
+  required?: boolean;
 }
 
 export interface Category {
@@ -823,8 +825,8 @@ export const FORMS: { value: Form; label: string; icon: string; unit: string; he
 ];
 
 export const TRACKING: { value: Tracking; label: string; help: string }[] = [
-  { value: 'serial', label: 'Serial', help: 'Each unit gets its own serial number (SN001, SN002…). Best for things you make or track one by one.' },
-  { value: 'lot', label: 'Lot', help: 'Stock comes in lots (L0001…), each with its own quantity. Best for batches, things that expire, or flight-critical consumables.' },
+  { value: 'serial', label: 'Serial', help: 'Each unit gets its own serial number (SN1, SN2…). Best for things you make or track one by one.' },
+  { value: 'lot', label: 'Lot', help: 'Stock comes in lots (LT1, LT2…), each with its own quantity. Best for batches, things that expire, or flight-critical consumables.' },
   { value: 'none', label: 'None', help: 'Just quantities. Best for bulk hardware and consumables.' },
 ];
 
@@ -868,6 +870,13 @@ export function paramTemplates(tree: YearTree, id: string): ParamTemplate[] {
     }
   }
   return out;
+}
+
+/** PART-06: the required templates `params` has no value for (as the server's missing_required). */
+export function missingRequired(templates: ParamTemplate[], params: Parameter[]): string[] {
+  return templates
+    .filter((t) => t.required && !params.some((p) => p.name.trim().toLowerCase() === t.name.trim().toLowerCase() && p.value.trim()))
+    .map((t) => t.name.trim());
 }
 
 /** Small unit prices keep three significant figures ($0.092), others show cents. */

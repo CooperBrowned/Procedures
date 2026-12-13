@@ -87,3 +87,47 @@ test('part_06 parameter templates, filters and photos', async ({ browser }) => {
   await expect(page.getByRole('link', { name: /100 Ω 0402/ })).toHaveCount(0);
   expect(new URL(page.url()).searchParams.get('p:Resistance')).toBe('1000..10000');
 });
+
+test('part_06 required parameters: ticked in the editor, asked for by new parts, missing on older ones', async ({ page }) => {
+  await page.goto('/');
+  const email = `ptr-${test.info().project.name}-${Date.now()}@example.test`;
+  expect(await page.evaluate(async (email) => (await fetch('/auth/test-login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, name: 'Pat' }) })).status, email)).toBe(200);
+  const ws = (await api(page, 'POST', '/api/workspaces', { name: 'Metal rack' })).body.id as string;
+  const inv = (p: string) => `/api/workspaces/${ws}/inv/${p}`;
+  const categories = [
+    { id: 'm', parent_id: null, code: 'M', name: 'Material' },
+    { id: 'm-al', parent_id: 'm', code: 'AL', name: 'Aluminium', params: [{ name: 'Alloy', unit: null }] },
+  ];
+  expect((await api(page, 'PUT', inv('tree'), { level_widths: [1, 2], categories })).status).toBe(200);
+  const old = (await api(page, 'POST', inv('parts'), { kind: 'catalogue', name: 'Old bar', category_id: 'm-al', form: 'count', tracking: 'none' })).body.part;
+
+  await page.goto(`/w/${ws}/categories`);
+  await page.getByRole('button', { name: 'Show sub-categories of Material' }).click();
+  await page.getByRole('button', { name: 'Actions for Aluminium' }).click();
+  await page.getByRole('menuitem', { name: /Parameters/ }).click();
+  await page.getByLabel('Parameter 1 required').check();
+  await axe(page);
+  await page.getByRole('button', { name: 'Save parameters' }).click();
+  await expect(page.locator('.cat-tree.card')).toContainText('asks for Alloy (required)');
+
+  // The older part shows what it lacks, in the header and its Parameters.
+  await page.goto(`/w/${ws}/parts/${old.id}`);
+  await expect(page.getByRole('link', { name: 'Missing Alloy' })).toBeVisible();
+  await expect(page.getByTestId('missing-param')).toHaveText('Missing: this category requires it');
+  await axe(page);
+
+  // A new part can't be made without it.
+  await page.goto(`/w/${ws}/parts?category=m-al`);
+  await page.getByRole('button', { name: 'New part' }).first().click();
+  const dlg = page.getByRole('dialog', { name: 'New part' });
+  await dlg.getByRole('button', { name: 'Catalogue' }).click();
+  await dlg.getByLabel('Name').fill('6061 bar');
+  await expect(dlg.getByLabel(/Alloy/)).toHaveAttribute('required', '');
+  await dlg.getByRole('button', { name: 'Create' }).click();
+  await expect(dlg).toBeVisible();
+  await dlg.getByLabel(/Alloy/).fill('6061-T6');
+  await dlg.getByRole('button', { name: 'Create' }).click();
+  await expect(page.getByRole('heading', { name: '6061 bar' })).toBeVisible();
+  await expect(page.locator('dl.kv.card')).toContainText('6061-T6');
+  await expect(page.getByRole('link', { name: /^Missing/ })).toHaveCount(0);
+});

@@ -84,7 +84,7 @@ test('lbl_02 print a label, open its QR link, find it, and scan to move', async 
     await scan.getByRole('button', { name: 'Go' }).click();
   };
   await typeCode(`${new URL(page.url()).origin}/q/${codes[1].code}`);
-  await expect(scan.getByText('Buck converter SN001')).toBeVisible();
+  await expect(scan.getByText('Buck converter SN1')).toBeVisible();
   await typeCode(codes[2].code);
   await expect(scan.getByText('Storage › Shelf B')).toBeVisible();
   await scan.getByRole('button', { name: 'Move 1 item' }).click();
