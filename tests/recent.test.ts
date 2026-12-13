@@ -34,6 +34,14 @@ describe('UI-09 recent', () => {
     expect(mine.body.procedures.map((x: { id: string }) => x.id)).toEqual([other, p.procedureId]);
     expect(mine.body.runs.map((x: { id: string }) => x.id)).toEqual([runId]);
     expect(mine.body.runs[0]).toMatchObject({ procedure_title: 'Recent igniter', letter: 'A', name: 'First', state: 'open' });
+    expect(mine.body.opened).toEqual([]);
+
+    // Opening a procedure is recorded on the server, so every device lists it.
+    expect((await admin.post(`/api/procedures/${p.procedureId}/viewed`)).status).toBe(200);
+    await tick();
+    expect((await editor.post(`/api/procedures/${other}/viewed`)).status).toBe(200);
+    expect((await admin.get(`/api/workspaces/${ws}/recent`)).body.opened.map((x: { id: string; title: string }) => [x.id, x.title])).toEqual([[p.procedureId, 'Recent igniter']]);
+    expect((await editor.get(`/api/workspaces/${ws}/recent`)).body.opened.map((x: { id: string }) => x.id)).toEqual([other]);
     const stuff = (await admin.get(inv(ws, 'recent'))).body as { kind: string; ms: number; part?: { id: string }; view?: { item: { id: string } } }[];
     expect(stuff.map((x) => [x.kind, x.part?.id ?? x.view?.item.id])).toEqual([
       ['item', item.id],
@@ -42,7 +50,7 @@ describe('UI-09 recent', () => {
     expect(stuff[0]!.ms).toBeGreaterThanOrEqual(stuff[1]!.ms);
 
     // Someone else's edits aren't mine; once they edit, theirs show for them only.
-    expect((await editor.get(`/api/workspaces/${ws}/recent`)).body).toEqual({ procedures: [], runs: [] });
+    expect((await editor.get(`/api/workspaces/${ws}/recent`)).body).toMatchObject({ procedures: [], runs: [] });
     expect((await editor.get(inv(ws, 'recent'))).body).toEqual([]);
     expect((await editor.patch(`/api/procedures/${other}`, { description: 'Mine now' })).status).toBe(200);
     expect((await editor.get(`/api/workspaces/${ws}/recent`)).body.procedures.map((x: { id: string }) => x.id)).toEqual([other]);
@@ -51,5 +59,6 @@ describe('UI-09 recent', () => {
     const stranger = await Client.login(email('example.test'), 'Stranger');
     expect([403, 404]).toContain((await stranger.get(`/api/workspaces/${ws}/recent`)).status);
     expect([403, 404]).toContain((await stranger.get(inv(ws, 'recent'))).status);
+    expect([403, 404]).toContain((await stranger.post(`/api/procedures/${p.procedureId}/viewed`)).status);
   });
 });

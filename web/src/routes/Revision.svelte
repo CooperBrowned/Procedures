@@ -70,6 +70,11 @@
   const latest = $derived(proc?.revisions.at(-1));
   const hasActiveDraft = $derived(proc?.revisions.some((r) => r.state === 'draft' && !r.inactive) ?? false);
 
+  // UI-09: opening a revision opens its procedure, for Home's Recent.
+  $effect(() => {
+    library.viewed(id);
+  });
+
   async function load() {
     try {
       proc = await library.procedure(id);

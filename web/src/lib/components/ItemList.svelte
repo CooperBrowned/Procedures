@@ -15,7 +15,7 @@
     {#each [...folders, ...procedures] as item (item.kind + item.id)}
       <li>
         <a class="item" href={href(item)} onclick={navigate}>
-          <span class="item-icon" class:is-folder={item.kind === 'folder'}><Icon name={item.kind === 'folder' ? 'folder' : 'doc'} /></span>
+          <span class="item-icon" class:is-folder={item.kind === 'folder'}><Icon name={item.kind === 'folder' ? 'folder' : 'procedures'} /></span>
           <span class="item-text">
             <span class="item-title-line">
               <span class="item-name">{item.name}</span>

@@ -115,6 +115,7 @@ describe('Production upgrade (M19)', () => {
     ]);
     expect(count(db, 'image_ws_refs')).toBe(0);
     expect(count(db, 'qr_codes')).toBe(0);
+    expect(count(db, 'views')).toBe(0);
     // UI-08: who edited what, from the audit log and the runs (an export isn't an edit).
     expect(db.prepare('SELECT kind, id, user_id, ms FROM edits ORDER BY kind, id, user_id').all()).toEqual([
       { kind: 'procedure', id: 'p-ben', user_id: 'u2', ms: T + 9 },

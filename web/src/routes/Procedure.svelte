@@ -67,6 +67,9 @@
     activity = null;
     load();
   });
+  $effect(() => {
+    library.viewed(id);
+  });
 
   $effect(() => {
     const f = { ...filters };

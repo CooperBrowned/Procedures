@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
-// UI-09: Home lists what I edited or worked on last — procedures, runs, parts and stock — and
-// each row opens its page.
+// UI-09: Home lists what I edited, opened or worked on last — procedures, runs, parts and stock —
+// the same on every device, and each row opens its page.
 
 async function api(page: Page, method: string, path: string, body?: unknown) {
   return page.evaluate(
@@ -19,7 +19,8 @@ test('ui_09 home shows my recent procedures, parts and stock', async ({ page }) 
   expect(await page.evaluate(async (email) => (await fetch('/auth/test-login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, name: 'Sam' }) })).status, email)).toBe(200);
   const ws = (await api(page, 'POST', '/api/workspaces', { name: 'Recent bench' })).body.id as string;
   const inv = (p: string) => `/api/workspaces/${ws}/inv/${p}`;
-  expect((await api(page, 'POST', '/api/procedures', { title: 'Motor case prep', workspace_id: ws })).status).toBe(201);
+  const proc = await api(page, 'POST', '/api/procedures', { title: 'Motor case prep', workspace_id: ws });
+  expect(proc.status).toBe(201);
   await api(page, 'PUT', inv('tree'), {
     level_widths: [1, 2],
     categories: [
@@ -44,4 +45,9 @@ test('ui_09 home shows my recent procedures, parts and stock', async ({ page }) 
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await rows.nth(0).getByRole('link').click();
   await expect(page).toHaveURL(new RegExp(`/w/${ws}/stock/${item.id}$`));
+
+  // Opening a procedure is kept on the server, so a phone and a computer list the same.
+  await page.goto(`/p/${proc.body.id}`);
+  await expect(page.getByRole('heading', { name: 'Motor case prep' })).toBeVisible();
+  await expect.poll(async () => (await api(page, 'GET', `/api/workspaces/${ws}/recent`)).body.opened.map((x: { id: string }) => x.id)).toEqual([proc.body.id]);
 });

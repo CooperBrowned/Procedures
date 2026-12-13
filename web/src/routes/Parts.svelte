@@ -135,7 +135,6 @@
   <section class="stack">
     <PageHeader title="Parts">
       {#snippet meta()}
-        {tree!.tree.categories.length} categories · year {String(tree!.tree.year).padStart(2, '0')}
         {#if live.status !== 'online'}<span class="tag tag-warn">{live.status === 'connecting' ? 'Connecting…' : 'Offline: inventory needs a connection'}</span>{/if}
       {/snippet}
       {#snippet actions()}

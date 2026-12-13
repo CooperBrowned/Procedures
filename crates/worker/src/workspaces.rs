@@ -192,7 +192,16 @@ pub async fn recent(req: &Request, env: &Env, id: &str) -> Result<Response, ApiE
         &[s(id), s(&user.id)],
     )
     .await?;
-    http::json(&serde_json::json!({ "procedures": procedures, "runs": runs }))
+    // Opened on any device (migration 0011).
+    let opened: Vec<Proc> = all(
+        &db,
+        "SELECT p.id, p.title, v.ms FROM views v JOIN procedures p ON p.id = v.id
+         WHERE v.kind = 'procedure' AND v.user_id = ?2 AND p.workspace_id = ?1 AND p.inactive = 0
+         ORDER BY v.ms DESC LIMIT 8",
+        &[s(id), s(&user.id)],
+    )
+    .await?;
+    http::json(&serde_json::json!({ "procedures": procedures, "runs": runs, "opened": opened }))
 }
 
 #[derive(Deserialize)]

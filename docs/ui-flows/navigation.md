@@ -64,10 +64,10 @@ What a person opening the app wants first, in this order:
    it isn't the current one. Assignments shouldn't hide behind a switch.
 3. **Needs attention**: low stock, overdue runs, runs with problems reported, and once a year "It's
    2027; part numbers still say 26". Shown only when there's something.
-4. **Recent** (UI-09): what you edited or worked on lately in this workspace, from any device:
-   procedures, runs, parts and stock items, newest first, each with its kind and "Edited 3 h ago",
-   plus procedures this device opened. Six show, **Show N more** for the rest; runs already listed
-   above aren't repeated.
+4. **Recent** (UI-09): what you edited, opened or worked on lately in this workspace, the same on
+   every device: procedures, runs, parts and stock items, newest first, each with its kind's tab
+   icon and "Edited 3 h ago" or "Opened yesterday". Six show, **Show N more** for the rest; runs
+   already listed above aren't repeated. Offline, the procedures this device opened stand in.
 
 A brand-new workspace shows a **Get started** list instead: write a procedure, set up part
 categories, bring in your parts list, invite your team. Each line disappears once it's done.

@@ -228,6 +228,8 @@ export const library = {
     api<ListItem[]>(`/api/search?q=${encodeURIComponent(q)}${showInactive ? '&show_inactive=1' : ''}`),
   folder: (id: string, showInactive = false, sort = '') => api<FolderDetail>(`/api/folders/${seg(id)}${inactiveQuery(showInactive, sort)}`),
   procedure: (id: string) => api<ProcedureDetail>(`/api/procedures/${seg(id)}`),
+  /** UI-09: I opened it, for Home's Recent on every device. Best effort: offline it's skipped. */
+  viewed: (id: string) => api<{ ok: true }>(`/api/procedures/${seg(id)}/viewed`, { method: 'POST' }).catch(() => {}),
   activity: (id: string) => api<Activity[]>(`/api/procedures/${seg(id)}/activity`),
   /** With no folder, it goes to the root of `workspace_id` (default: the personal workspace). */
   createProcedure: (title: string, folder_id: string | null, description = '', workspace_id: string | null = null) =>
@@ -269,6 +271,8 @@ export type WsRole = 'admin' | 'editor' | 'viewer';
 export interface RecentEdits {
   procedures: { id: string; title: string; ms: number }[];
   runs: { id: string; procedure_title: string; letter: string; number: number | null; name: string; state: 'open' | 'completed'; ms: number }[];
+  /** Procedures I opened, on any device. */
+  opened: { id: string; title: string; ms: number }[];
 }
 
 export interface WsInfo {

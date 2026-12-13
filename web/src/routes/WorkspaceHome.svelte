@@ -24,21 +24,26 @@
   let scanning = $state(false);
   let newProcedure = $state(false);
 
-  // 1. Continue where you left off: open runs this device worked on.
+  // 1. Continue where you left off: open runs I worked on, from the server; offline, the ones this
+  // device worked on.
   let recentRuns = $state<RunSummary[]>([]);
+  let serverRuns = $state<RunSummary[] | null>(null);
   let viewedProcs = $state<{ id: string; title: string; usedAt: number; workspace_id: string | null }[]>([]);
-  // UI-09: what I edited or worked on last here, from any device (procedures, runs, parts, stock),
-  // with the procedures this device opened.
+  // UI-09: what I edited, opened or worked on last here, from any device (procedures, runs, parts,
+  // stock), so it reads the same on a phone and a computer. Offline, the procedures this device
+  // opened stand in.
   type Recent = { key: string; kind: 'procedure' | 'run' | 'part' | 'item'; href: string; name: string; code?: string; meta: string; verb: string; ms: number };
   let edited = $state<RecentEdits | null>(null);
   let invRecent = $state<Awaited<ReturnType<ReturnType<typeof inventory>['recent']>>>([]);
   let moreRecent = $state(false);
   const KIND = { procedure: 'Procedure', run: 'Run', part: 'Part', item: 'Stock' } as const;
+  // The tab bar's icons, so a part looks like Parts and a stock item like Stock.
+  const ICON = { procedure: 'procedures', run: 'run', part: 'parts', item: 'stock' } as const;
   const recent = $derived.by(() => {
     const rows: Recent[] = [];
     for (const p of edited?.procedures ?? []) rows.push({ key: `procedure:${p.id}`, kind: 'procedure', href: `/p/${p.id}`, name: p.title, meta: '', verb: 'Edited', ms: p.ms });
-    for (const p of viewedProcs.filter((v) => v.workspace_id === id))
-      rows.push({ key: `procedure:${p.id}`, kind: 'procedure', href: `/p/${p.id}`, name: p.title, meta: '', verb: 'Opened', ms: p.usedAt });
+    const opened = edited?.opened ? edited.opened.map((p) => ({ id: p.id, title: p.title, ms: p.ms })) : viewedProcs.filter((v) => v.workspace_id === id).map((p) => ({ id: p.id, title: p.title, ms: p.usedAt }));
+    for (const p of opened) rows.push({ key: `procedure:${p.id}`, kind: 'procedure', href: `/p/${p.id}`, name: p.title, meta: '', verb: 'Opened', ms: p.ms });
     for (const r of edited?.runs ?? [])
       rows.push({ key: `run:${r.id}`, kind: 'run', href: `/r/${r.id}`, name: runTitle(r, r.name), meta: r.state === 'completed' ? 'Completed' : '', verb: 'Worked on', ms: r.ms });
     for (const x of invRecent) {
@@ -66,7 +71,7 @@
 
   const canEdit = $derived(!!ws && !ws.archived && (ws.role === 'editor' || ws.role === 'admin'));
   const isAdmin = $derived(ws?.role === 'admin');
-  const continueRuns = $derived(recentRuns.filter((r) => !assigned.some((a) => a.id === r.id)));
+  const continueRuns = $derived((serverRuns ?? recentRuns).filter((r) => !assigned.some((a) => a.id === r.id)));
   // The workspace's overdue runs and runs with issues (check-on-the-teams-runs.md §1).
   let overdueCount = $state(0);
   let issueCount = $state(0);
@@ -106,9 +111,14 @@
       .inWorkspace(id, { issues: true })
       .then((r) => (issueCount = r.runs.length))
       .catch(() => {});
-    workspaces
-      .recent(id)
-      .then((r) => (edited = r))
+    // Continue and Recent come from the server, so a phone and a computer agree (navigation.md §4):
+    // the open runs I worked on, in the order I last did.
+    Promise.all([workspaces.recent(id), runsApi.inWorkspace(id, { state: 'open', sort: 'mine' })])
+      .then(([r, open]) => {
+        edited = r;
+        const mine = new Set(r.runs.map((x) => x.id));
+        serverRuns = open.runs.filter((x) => mine.has(x.id) && !x.inactive).slice(0, 5);
+      })
       .catch(() => {});
     const inv = inventory(id);
     inv
@@ -246,7 +256,7 @@
         {#each moreRecent ? recent : recent.slice(0, RECENT_SHOWN) as r (r.key)}
           <li>
             <a class="item" href={r.href} onclick={navigate}>
-              <span class="item-icon recent-{r.kind}" aria-hidden="true"><Icon name={r.kind === 'procedure' ? 'doc' : r.kind} size={18} /></span>
+              <span class="item-icon recent-{r.kind}" aria-hidden="true"><Icon name={ICON[r.kind]} size={18} /></span>
               <span class="item-text">
                 <span class="item-name">{r.name}</span>
                 <span class="item-meta">{KIND[r.kind]}{#if r.code}{' · '}<span class="mono">{r.code}</span>{/if}{#if r.meta}{' · '}{r.meta}{/if} · {r.verb} {ago(r.ms)}</span>

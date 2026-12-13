@@ -656,6 +656,23 @@ struct ProcedureDetail {
 }
 
 /// GET /api/procedures/{id} — anyone with view access (SHR-04: otherwise `no_access`).
+/// POST /api/procedures/{id}/viewed — UI-09: I opened it (anyone who can see it), for Home's
+/// Recent on every device (migration 0011).
+pub async fn viewed(req: &Request, env: &Env, id: &str) -> Result<Response, ApiError> {
+    let user = require_user(req, env).await?;
+    let db = d1(env)?;
+    require(&db, &user, Kind::Procedure, id, Role::Viewer).await?;
+    stmt(
+        &db,
+        "INSERT INTO views (kind, id, user_id, ms) VALUES ('procedure', ?1, ?2, ?3)
+         ON CONFLICT (kind, id, user_id) DO UPDATE SET ms = MAX(ms, excluded.ms)",
+        &[s(id), s(&user.id), n(now_ms())],
+    )?
+    .run()
+    .await?;
+    http::json(&serde_json::json!({ "ok": true }))
+}
+
 pub async fn procedure(req: &Request, env: &Env, id: &str) -> Result<Response, ApiError> {
     let user = require_user(req, env).await?;
     let db = d1(env)?;

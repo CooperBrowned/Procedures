@@ -628,10 +628,12 @@ code {
   font-weight: 500;
 }
 
+/* The same icons as the phone's tab bar, smaller, so the two read as one set. */
 .ws-tabs svg {
-  display: none;
-  width: 22px;
-  height: 22px;
+  display: block;
+  flex: none;
+  width: 18px;
+  height: 18px;
 }
 
 .ws-tabs a:hover,
@@ -698,7 +700,8 @@ code {
   }
 
   .ws-tabs svg {
-    display: block;
+    width: 22px;
+    height: 22px;
   }
 
   .ws-tabs a[aria-current='page'],

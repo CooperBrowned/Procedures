@@ -116,6 +116,7 @@ async fn route(req: Request, env: &Env) -> std::result::Result<Response, ApiErro
         (Method::Post, ["api", "procedures"]) => library::create_procedure(req, env).await,
         (Method::Get, ["api", "procedures", id]) => library::procedure(&req, env, id).await,
         (Method::Get, ["api", "procedures", id, "activity"]) => library::activity(&req, env, id).await,
+        (Method::Post, ["api", "procedures", id, "viewed"]) => library::viewed(&req, env, id).await,
         (Method::Patch, ["api", plural @ ("procedures" | "folders"), id]) => {
             library::update_item(req, env, library::kind_from_plural(plural)?, id).await
         }
