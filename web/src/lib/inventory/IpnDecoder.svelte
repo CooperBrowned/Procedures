@@ -27,7 +27,7 @@
   type Seg = { text: string; label: string; detail: string; color: string };
   const segments = $derived.by((): Seg[] => {
     const segs: Seg[] = [
-      { text: scheme.designed_letter, label: 'Kind', detail: `${scheme.designed_letter} = designed (has revisions), ${scheme.catalogue_letter} = catalogue (bought as-is)`, color: color(0) },
+      { text: scheme.designed_letter, label: 'Kind', detail: `${scheme.designed_letter} = designed (has revisions), ${scheme.catalogue_letter} = catalogue (bought as-is), ${scheme.raw_letter ?? 'R'} = raw material`, color: color(0) },
       { text: yy, label: 'Year', detail: `the year stamp when it was filed (${yy} = 20${yy})`, color: color(1) },
     ];
     tree.level_widths.forEach((w, i) => {
@@ -37,7 +37,7 @@
     segs.push({ text: '_', label: '', detail: '', color: '#888888' });
     segs.push({ text: '1'.padStart(scheme.number_width, '0'), label: 'Part number', detail: 'unique in the workspace, never reused, kept across years and revisions', color: color(5) });
     segs.push({ text: '_', label: '', detail: '', color: '#888888' });
-    segs.push({ text: 'A', label: 'Revision', detail: 'designed parts only: A, B, … Z, AA …; catalogue parts end at the number', color: color(6) });
+    segs.push({ text: 'A', label: 'Revision', detail: 'designed parts only: A, B, … Z, AA …; catalogue and raw parts end at the number', color: color(6) });
     return segs;
   });
 

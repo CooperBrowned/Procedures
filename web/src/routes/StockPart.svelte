@@ -8,6 +8,7 @@
   import InvNav from '../lib/inventory/InvNav.svelte';
   import { InventoryLive } from '../lib/inventory/live.svelte';
   import { navigate, router } from '../lib/router.svelte';
+  import { pieceCode, sizeText } from '../lib/inventory/raw';
   import { setParam } from '../lib/urlstate';
 
   // STK-16: one row of the stock list opened: a part revision's serials, lots or places, with
@@ -90,7 +91,7 @@
         <strong data-testid="available">{u(stock.available)}</strong> available
         {#if stock.value && stock.value !== '0'}<span class="muted">{' · '}worth {money(stock.value)}</span>{/if}
       </p>
-      <p class="small" data-testid="runout">{runoutText(stock.runout)}</p>
+      {#if !part.part.shape}<p class="small" data-testid="runout">{runoutText(stock.runout)}</p>{/if}
     </div>
 
     <div class="row wrap">
@@ -108,9 +109,10 @@
         {#each stock.items as v (v.item.id)}
           <li>
             <a class="row wrap" href={`/w/${id}/stock/${v.item.id}`} onclick={navigate}>
-              <span class="mono">{v.item.serial ?? v.item.lot ?? 'Untracked'}</span>
+              <span class="mono">{pieceCode(v.item) ?? 'Untracked'}</span>
               {#if v.letter && !revision}<span class="tag">Rev {v.letter}</span>{/if}
-              <span>{u(v.item.qty)}</span>
+              <span>{v.item.size ? `${v.item.qty} piece${v.item.qty === '1' ? '' : 's'}` : u(v.item.qty)}</span>
+              {#if v.item.size}<span class="piece-size">{v.item.qty === '1' ? '' : 'each '}{sizeText(v.item.size)}</span>{/if}
               <span class="small muted grow">{v.location?.join(' › ') ?? (v.item.status === 'installed' ? 'Installed' : '')}</span>
               {#if v.item.status !== 'ok'}<span class="tag" class:tag-warn={v.item.status === 'damaged'}>{STATUS_LABEL[v.item.status]}</span>{/if}
               {#if v.item.expiry}<span class="small" class:low-note={v.item.expiry < today}>exp. {v.item.expiry}</span>{/if}

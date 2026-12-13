@@ -107,6 +107,9 @@ pub struct PartSummary {
     pub price: Option<procedures_core::inv::qty::Qty>,
     pub price_source: Option<procedures_core::inv::part::PriceSource>,
     pub updated_ms: u64,
+    /// §30: raw material's shape.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shape: Option<procedures_core::inv::raw::Shape>,
 }
 
 /// The IPN and letter a BOM line points at: the pinned revision's, or the part's current one.
@@ -119,7 +122,7 @@ fn ipn_and_letter(p: &Part, rev: Option<&str>) -> (String, String) {
 
 fn summary(p: &Part, updated_ms: u64) -> PartSummary {
     let (category_id, year) = match p.kind {
-        Kind::Catalogue => p.filings.last().map_or((String::new(), 0), |f| (f.category_id.clone(), f.year)),
+        Kind::Catalogue | Kind::Raw => p.filings.last().map_or((String::new(), 0), |f| (f.category_id.clone(), f.year)),
         Kind::Designed => p.latest_locked().or(p.revisions.last()).map_or((String::new(), 0), |r| (r.category_id.clone(), r.year)),
     };
     let price = p.unit_price();
@@ -141,6 +144,7 @@ fn summary(p: &Part, updated_ms: u64) -> PartSummary {
         price: price.map(|(q, _)| q),
         price_source: price.map(|(_, s)| s),
         updated_ms,
+        shape: p.shape,
     }
 }
 
@@ -154,7 +158,7 @@ fn search_text(p: &Part) -> String {
     // PART-06: parameters are searchable ("voltage 12", "M3").
     let params = match p.kind {
         Kind::Designed => p.latest_locked().or(p.revisions.last()).map(|r| r.parameters.clone()).unwrap_or_default(),
-        Kind::Catalogue => p.parameters.clone(),
+        Kind::Catalogue | Kind::Raw => p.parameters.clone(),
     };
     parts
         .extend(params.iter().map(|x| format!("{} {}{}", x.name, x.value, x.unit.as_deref().map(|u| format!(" {u}")).unwrap_or_default())));
@@ -430,7 +434,7 @@ impl WorkspaceRoom {
             sql.exec("INSERT OR IGNORE INTO ipns (ipn, part_id) VALUES (?, ?)", vec![ipn.into(), p.id.as_str().into()])?;
         }
         let filings: Vec<(u8, &str)> = match p.kind {
-            Kind::Catalogue => p.filings.iter().map(|f| (f.year, f.category_id.as_str())).collect(),
+            Kind::Catalogue | Kind::Raw => p.filings.iter().map(|f| (f.year, f.category_id.as_str())).collect(),
             Kind::Designed => p.revisions.iter().map(|r| (r.year, r.category_id.as_str())).collect(),
         };
         for (year, cat) in filings {
@@ -692,6 +696,8 @@ impl WorkspaceRoom {
 struct SchemeChange {
     designed_letter: Option<char>,
     catalogue_letter: Option<char>,
+    #[serde(default)]
+    raw_letter: Option<char>,
     number_width: Option<u8>,
 }
 
@@ -856,6 +862,7 @@ impl WorkspaceRoom {
                         "next_number": settings.next_number,
                         "max_number": settings.scheme.max_number(),
                         "parts": settings.next_number - 1,
+                        "raw_parts": self.sql().exec("SELECT 1 AS n FROM parts WHERE kind = 'raw' LIMIT 1", None)?.to_array::<Value>()?.len(),
                         "years": years.iter().map(|y| json!({ "year": y.year, "archived": y.archived != 0 })).collect::<Vec<_>>(),
                     }),
                     200,
@@ -866,10 +873,24 @@ impl WorkspaceRoom {
                     return fail(403, "workspace admin access required");
                 }
                 let body: SchemeChange = req.json().await?;
-                if settings.next_number > 1 {
+                let mut next = settings.clone();
+                // RAW-01: the raw letter came later than the others, so it stays open until the
+                // first raw part exists (a workspace that already used R can pick another).
+                let changes_raw = body.raw_letter.is_some_and(|c| c.to_ascii_uppercase() != settings.scheme.raw_letter);
+                let others = body.designed_letter.is_some_and(|c| c.to_ascii_uppercase() != settings.scheme.designed_letter)
+                    || body.catalogue_letter.is_some_and(|c| c.to_ascii_uppercase() != settings.scheme.catalogue_letter)
+                    || body.number_width.is_some_and(|w| w != settings.scheme.number_width);
+                if settings.next_number > 1 && others {
                     return fail(409, "the kind letters and number width are fixed once the first part exists");
                 }
-                let mut next = settings.clone();
+                if changes_raw
+                    && !self.sql().exec("SELECT 1 AS n FROM parts WHERE kind = 'raw' LIMIT 1", None)?.to_array::<Value>()?.is_empty()
+                {
+                    return fail(409, "the raw material letter is fixed once the first raw part exists");
+                }
+                if let Some(c) = body.raw_letter {
+                    next.scheme.raw_letter = c.to_ascii_uppercase();
+                }
                 if let Some(c) = body.designed_letter {
                     next.scheme.designed_letter = c.to_ascii_uppercase();
                 }
@@ -915,7 +936,7 @@ impl WorkspaceRoom {
                         let next = |k: Kind| {
                             procedures_core::inv::ipn::format_ipn(&settings.scheme, k, &tree, &c.id, settings.next_number, (k == Kind::Designed).then_some("A")).ok()
                         };
-                        (c.id.as_str(), json!({ "prefix": prefix, "leaf": leaf, "next_designed": if leaf { next(Kind::Designed) } else { None }, "next_catalogue": if leaf { next(Kind::Catalogue) } else { None } }))
+                        (c.id.as_str(), json!({ "prefix": prefix, "leaf": leaf, "next_designed": if leaf { next(Kind::Designed) } else { None }, "next_catalogue": if leaf { next(Kind::Catalogue) } else { None }, "next_raw": if leaf { next(Kind::Raw) } else { None } }))
                     })
                     .collect();
                 reply(
@@ -1111,7 +1132,7 @@ impl WorkspaceRoom {
                     // A designed part is filtered on its newest revision's parameters.
                     let params = match p.kind {
                         Kind::Designed => p.revisions.last().map_or(&[][..], |r| &r.parameters[..]),
-                        Kind::Catalogue => &p.parameters[..],
+                        Kind::Catalogue | Kind::Raw => &p.parameters[..],
                     };
                     if filters.iter().all(|(n, w)| param_matches(params, n, w)) {
                         if as_csv {
@@ -1459,7 +1480,7 @@ impl WorkspaceRoom {
                                     Some(r) => Some(r),
                                     None => child.latest_locked().or(child.revisions.last()).map(|r| r.id.clone()),
                                 },
-                                Kind::Catalogue => None,
+                                Kind::Catalogue | Kind::Raw => None,
                             };
                             let line_id = match l.id {
                                 Some(x) if !x.is_empty() => x,
@@ -1578,6 +1599,7 @@ impl WorkspaceRoom {
                                             mpn: l.mpn.chars().take(200).collect(),
                                             copied_from: None,
                                             parameters: vec![],
+                                            shape: None,
                                         };
                                         let (p, n) = match create(&settings.scheme, &tree, next.next_number, new, id()?, id()?) {
                                             Ok(x) => x,
@@ -1661,19 +1683,19 @@ impl WorkspaceRoom {
                         let src = &part;
                         let base = src.latest_locked().or(src.revisions.last());
                         let category_id = match src.kind {
-                            Kind::Catalogue => src.filings.last().map(|f| f.category_id.clone()),
+                            Kind::Catalogue | Kind::Raw => src.filings.last().map(|f| f.category_id.clone()),
                             Kind::Designed => base.map(|r| r.category_id.clone()),
                         }
                         .filter(|c| tree.get(c).is_some())
                         .or_else(|| {
                             // Filed under an older year: the same code path in this year's tree, if any.
                             let year = match src.kind {
-                                Kind::Catalogue => src.filings.last().map(|f| f.year),
+                                Kind::Catalogue | Kind::Raw => src.filings.last().map(|f| f.year),
                                 Kind::Designed => base.map(|r| r.year),
                             }?;
                             let (old_tree, _) = self.tree(year).ok().flatten()?;
                             let cat = match src.kind {
-                                Kind::Catalogue => src.filings.last()?.category_id.clone(),
+                                Kind::Catalogue | Kind::Raw => src.filings.last()?.category_id.clone(),
                                 Kind::Designed => base?.category_id.clone(),
                             };
                             let codes: Vec<String> = old_tree.path(&cat)?.iter().map(|c| c.code.clone()).collect();
@@ -1708,6 +1730,7 @@ impl WorkspaceRoom {
                             mpn: src.mpn.clone(),
                             copied_from: Some(src.id.clone()),
                             parameters: vec![],
+                            shape: src.shape,
                         };
                         let (mut copy, next_number) = match create(&settings.scheme, &tree, settings.next_number, new, id()?, id()?) {
                             Ok(x) => x,
@@ -1717,6 +1740,7 @@ impl WorkspaceRoom {
                         copy.notes = src.notes.clone();
                         copy.est_price = src.est_price;
                         copy.min_qty = src.min_qty;
+                        copy.kerf = src.kerf;
                         copy.lead_days = src.lead_days;
                         copy.build_hours = src.build_hours;
                         match (copy.revisions.first_mut(), base) {

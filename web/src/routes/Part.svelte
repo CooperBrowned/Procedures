@@ -20,6 +20,7 @@
   import CategoryPicker from '../lib/inventory/CategoryPicker.svelte';
   import LiveField from '../lib/inventory/LiveField.svelte';
   import SuppliersDialog from '../lib/inventory/SuppliersDialog.svelte';
+  import { DEFAULT_KERF_MM, fmtLen, lenIn, lenUnit, parseLen, shapeInfo } from '../lib/inventory/raw';
   import { navigate, router } from '../lib/router.svelte';
   import { formatTime } from '../lib/time';
   import { confirmAction, feedback } from '../lib/ui/feedback.svelte';
@@ -301,7 +302,25 @@
     area: { key: 'areal_density', label: 'Areal density (g/m²)', help: 'Lets areas be entered by mass.' },
     liquid: { key: 'density', label: 'Density (g/mL)', help: 'Lets it be entered by volume.' },
   } as const;
-  const factor = $derived(body ? FACTORS[body.form] : null);
+  // §30: raw material is priced per kg, by each piece's mass from the density.
+  const raw = $derived(part?.kind === 'raw' && !!part.shape);
+  const factor = $derived(
+    raw
+      ? part!.shape === 'sheet'
+        ? ({ key: 'areal_density', label: 'Areal density (g/m²)', help: 'Gives each piece’s mass, and its price from the price per kg.' } as const)
+        : ({ key: 'density', label: 'Density (g/cm³)', help: 'Gives each piece’s mass, and its price from the price per kg (6061: 2.70).' } as const)
+      : body
+        ? FACTORS[body.form]
+        : null,
+  );
+  // RAW-04: the kerf, shown and typed in this device's length unit.
+  const kerfUnit = lenUnit();
+  async function saveKerf(v: string) {
+    if (!v.trim()) return save('kerf')(null);
+    const mm = parseLen(v, kerfUnit);
+    if (!mm) throw new Error('Type a length, like 1/8 or 3 mm.');
+    await save('kerf')(mm);
+  }
   const factorEditable = $derived((designed ? revEditable : partEditable) && !!factor);
   const unitPrice = (p: string) => {
     const n = Number(p);
@@ -397,7 +416,7 @@
         {#if part!.void}<span class="tag tag-warn">Void</span>{:else if part!.obsolete}<span class="tag tag-muted">Obsolete</span>{/if}
         {#if part!.is_mix}<span class="tag">Recipe</span>{/if}
         {#if missingParams.length}<a class="tag tag-warn" href="#sec-params" title="This category requires them">Missing {missingParams.join(', ')}</a>{/if}
-        <span class="tag">{part!.kind === 'designed' ? 'Designed' : 'Catalogue'}</span>
+        <span class="tag">{part!.kind === 'designed' ? 'Designed' : part!.kind === 'raw' ? 'Raw material' : 'Catalogue'}</span>
       {/snippet}
       {#snippet meta()}
         <span class="mono" data-testid="ipn">{rev ? rev.ipn : detail!.summary.ipn}</span>
@@ -493,6 +512,12 @@
       {/if}
 
       <dl class="kv">
+        {#if raw}
+          <!-- RAW-01/02: a shape instead of a unit form; always lot-tracked. -->
+          <dt>Shape</dt>
+          <dd data-testid="shape">{shapeInfo(part.shape!).icon} {shapeInfo(part.shape!).label} <span class="small muted">(counted in pieces, each with its size)</span></dd>
+          <dt>Tracking</dt><dd>Lot <span class="small muted">(an offcut is its lot and a piece number: LT3-1)</span></dd>
+        {:else}
         <dt>Unit form</dt>
         <dd>
           {#if (designed ? revEditable : partEditable) && !detail.has_stock}
@@ -513,6 +538,7 @@
             {TRACKING.find((t) => t.value === part!.tracking)?.label}
           {/if}
         </dd>
+        {/if}
         <dt>Source</dt>
         <dd>
           {#if partEditable}
@@ -529,14 +555,19 @@
 
       {#if partEditable}
         <div class="field-grid">
-          {#if !designed}
+          {#if part.kind === 'catalogue'}
             <LiveField {live} {partId} field="manufacturer" label="Manufacturer" value={part.manufacturer} editable onsave={save('manufacturer')} />
             <LiveField {live} {partId} field="mpn" label="Manufacturer part number" value={part.mpn} editable onsave={save('mpn')} />
           {/if}
+          {#if raw}
+            <LiveField {live} {partId} field="est_price" label="Price per kg (USD)" value={part.est_price ?? ''} editable inputmode="decimal" placeholder="0.00" help="With the density, prices what each cut uses." onsave={(v) => save('est_price')(optional(v))} />
+            <LiveField {live} {partId} field="kerf" label={`Kerf (${kerfUnit})`} value={part.kerf ? lenIn(part.kerf, kerfUnit) : ''} editable inputmode="decimal" placeholder={lenIn(DEFAULT_KERF_MM, kerfUnit)} help="What each cut takes. Blank: ⅛ in (3.175 mm). Type mm or in after the number to use the other unit." onsave={saveKerf} />
+          {:else}
           <LiveField {live} {partId} field="est_price" label={`Estimated price (USD per ${formInfo?.unit ?? 'ea'})`} value={part.est_price ?? ''} editable inputmode="decimal" placeholder={detail.summary.price_source === 'supplier' && detail.summary.price ? detail.summary.price : '0.00'} help="Blank uses the preferred supplier’s price." onsave={(v) => save('est_price')(optional(v))} />
-          <LiveField {live} {partId} field="min_qty" label="Minimum stock" value={part.min_qty ?? ''} editable inputmode="decimal" onsave={(v) => save('min_qty')(optional(v))} />
+          {/if}
+          <LiveField {live} {partId} field="min_qty" label={raw ? 'Minimum stock (pieces)' : 'Minimum stock'} value={part.min_qty ?? ''} editable inputmode="decimal" onsave={(v) => save('min_qty')(optional(v))} />
           <LiveField {live} {partId} field="lead_days" label="Lead time (days)" value={part.lead_days ?? ''} editable inputmode="decimal" onsave={(v) => save('lead_days')(optional(v))} />
-          {#if part.source !== 'buy'}
+          {#if part.source !== 'buy' && part.kind !== 'raw'}
             <LiveField {live} {partId} field="build_hours" label="Build time (hours)" value={part.build_hours ?? ''} editable inputmode="decimal" onsave={(v) => save('build_hours')(optional(v))} />
           {/if}
           {#if factor && factorEditable}
@@ -546,7 +577,7 @@
             <LiveField {live} {partId} field={`design_mass:${rev?.id}`} label="Design mass (g)" value={rev?.design_mass ?? ''} editable inputmode="decimal" onsave={(v) => save('design_mass', true)(optional(v))} />
           {/if}
         </div>
-        {#if !designed}
+        {#if part.kind === 'catalogue'}
           <div class="stack-tight">
             <span class="small">Alternates (other manufacturers’ equivalents)</span>
             {#each alternates as a, i (i)}
@@ -561,18 +592,23 @@
         {/if}
       {:else}
         <dl class="kv">
-          {#if !designed}
+          {#if part.kind === 'catalogue'}
             <dt>Manufacturer</dt><dd>{show(part.manufacturer)}{part.mpn ? ` · ${part.mpn}` : ''}</dd>
             {#if part.alternates.length}<dt>Alternates</dt><dd>{part.alternates.map((a) => `${a.manufacturer} ${a.mpn}`.trim()).join(' · ')}</dd>{/if}
           {/if}
+          {#if raw}
+            <dt>Price per kg</dt><dd>{part.est_price ? `${unitPrice(part.est_price)}/kg` : '—'}</dd>
+            <dt>Kerf</dt><dd data-testid="kerf">{fmtLen(part.kerf ?? DEFAULT_KERF_MM)}{part.kerf ? '' : ' (default)'}</dd>
+          {:else}
           <dt>Estimated price</dt>
           <dd>
             {#if detail.summary.price}{unitPrice(detail.summary.price)} per {formInfo?.unit}{#if detail.summary.price_source === 'supplier'}{' '}<span class="small muted">(preferred supplier)</span>{/if}{:else}—{/if}
           </dd>
+          {/if}
           {#if factor}<dt>{factor.label}</dt><dd>{body?.factors?.[factor.key] ?? '—'}</dd>{/if}
           <dt>Minimum stock</dt><dd>{show(part.min_qty)}</dd>
           <dt>Lead time</dt><dd>{part.lead_days ? `${part.lead_days} days` : '—'}</dd>
-          {#if part.source !== 'buy'}<dt>Build time</dt><dd>{part.build_hours ? `${part.build_hours} h` : '—'}</dd>{/if}
+          {#if part.source !== 'buy' && part.kind !== 'raw'}<dt>Build time</dt><dd>{part.build_hours ? `${part.build_hours} h` : '—'}</dd>{/if}
           {#if designed}<dt>Design mass</dt><dd>{rev?.design_mass ? `${rev.design_mass} g` : '—'}</dd>{/if}
         </dl>
       {/if}

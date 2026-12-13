@@ -5,6 +5,7 @@
 //! changes nothing (STK-06, MAKE-08).
 
 use super::qty::Qty;
+use super::raw::{share_of, Blank, CutAt, Size};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use thiserror::Error;
@@ -66,11 +67,27 @@ pub struct StockItem {
     /// When it was added (server ms), for "oldest first" picking (MAKE-07).
     #[serde(default)]
     pub created_ms: u64,
+    /// RAW-02: raw material: the size of each of its (identical) pieces.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<Size>,
+    /// RAW-06: an offcut's number within its lot (`LT3-1` is lot `LT3`, piece 1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub piece: Option<u32>,
 }
 
 pub const MAX_ITEM_NOTES: usize = 10_000;
 
 impl StockItem {
+    /// What it's called on labels and lists: its serial, or its lot and piece (`LT3-1`).
+    pub fn code(&self) -> Option<String> {
+        self.serial.clone().or_else(|| {
+            self.lot.as_ref().map(|l| match self.piece {
+                Some(n) => format!("{l}-{n}"),
+                None => l.clone(),
+            })
+        })
+    }
+
     /// STK-02: edit an item's descriptive fields (not its quantity, place or status, which only
     /// change through operations). Returns the old value for the ledger.
     pub fn apply_field(&mut self, field: &str, value: serde_json::Value) -> Result<serde_json::Value, StockError> {
@@ -213,6 +230,25 @@ pub enum StockOp {
         item_id: String,
         to_location_id: String,
     },
+    /// RAW-05/06: cut a blank from one piece of a raw-material item, `at` a place `Size::cuts`
+    /// offers (the first, when not given), with the part's `kerf`. What's left stays the item when
+    /// it was the only piece; otherwise it becomes `offcut_id`, piece `piece` of the lot. With
+    /// `scrap_rest` what's left is thrown away. Reasons and `used_for` as `UseUp`.
+    Cut {
+        item_id: String,
+        blank: Blank,
+        #[serde(default)]
+        at: Option<CutAt>,
+        kerf: Qty,
+        #[serde(default)]
+        offcut_id: Option<String>,
+        #[serde(default)]
+        piece: Option<u32>,
+        #[serde(default)]
+        scrap_rest: bool,
+        reason: Option<String>,
+        used_for: Option<UsedFor>,
+    },
 }
 
 impl StockOp {
@@ -228,6 +264,7 @@ impl StockOp {
             StockOp::UseUp { .. } => "use_up",
             StockOp::Install { .. } => "install",
             StockOp::Uninstall { .. } => "uninstall",
+            StockOp::Cut { .. } => "cut",
         }
     }
 
@@ -244,6 +281,7 @@ impl StockOp {
             StockOp::Transfer { from_item_id, to_item_id, .. } => vec![from_item_id, to_item_id],
             StockOp::Split { item_id, new_item_id, .. } => vec![item_id, new_item_id],
             StockOp::Install { item_id, parent_id } => vec![item_id, parent_id],
+            StockOp::Cut { item_id, offcut_id, .. } => std::iter::once(item_id.as_str()).chain(offcut_id.as_deref()).collect(),
         }
     }
 }
@@ -282,6 +320,10 @@ pub enum StockError {
     MissingNewId,
     #[error("can't set {0} to that")]
     BadField(String),
+    #[error("{0}")]
+    Raw(String),
+    #[error("only raw material is cut")]
+    NotRaw,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -358,6 +400,9 @@ impl StockState {
         if !item.qty.is_positive() {
             return Err(StockError::NotPositive);
         }
+        if item.size.is_some() && !item.qty.is_whole() {
+            return Err(StockError::NotWhole);
+        }
         match item.tracking {
             Tracking::Serial if item.qty != Qty::whole(1) => return Err(StockError::SerialQty),
             Tracking::Serial if item.serial.is_none() => return Err(StockError::MissingIdentity),
@@ -370,8 +415,23 @@ impl StockState {
         Ok(())
     }
 
+    /// RAW-02: raw pieces are counted whole.
+    fn whole_pieces(&self, item_id: &str, qty: Option<&Qty>) -> Result<(), StockError> {
+        match qty {
+            Some(q) if self.get(item_id)?.size.is_some() && !q.is_whole() => Err(StockError::NotWhole),
+            _ => Ok(()),
+        }
+    }
+
     /// Apply one operation. On error `self` may be partly changed: use [`apply_batch`].
     fn apply(&mut self, op: &StockOp) -> Result<(), StockError> {
+        match op {
+            StockOp::Move { item_id, qty, .. } => self.whole_pieces(item_id, qty.as_ref())?,
+            StockOp::Adjust { item_id, qty, .. } | StockOp::Split { item_id, qty, .. } | StockOp::UseUp { item_id, qty, .. } => {
+                self.whole_pieces(item_id, Some(qty))?
+            }
+            _ => {}
+        }
         match op {
             StockOp::Add { item } => {
                 self.check_new(item)?;
@@ -554,6 +614,55 @@ impl StockState {
                 it.installed_in = None;
                 it.location_id = Some(to_location_id.clone());
             }
+            StockOp::Cut { item_id, blank, at, kerf, offcut_id, piece, scrap_rest, reason, used_for } => {
+                if used_for.is_none() && !reason_ok(reason.as_deref()) {
+                    return Err(StockError::NeedReason);
+                }
+                let it = self.get(item_id)?;
+                let Some(size) = it.size.clone() else { return Err(StockError::NotRaw) };
+                if !Self::is_available(it) {
+                    return Err(StockError::WrongStatus(it.status));
+                }
+                let raw = |e: super::raw::RawError| StockError::Raw(e.to_string());
+                let cut = match at {
+                    Some(a) => size.cut(blank, a, *kerf).map_err(raw)?,
+                    None => {
+                        size.cuts(blank, *kerf).into_iter().next().ok_or(StockError::Raw(super::raw::RawError::DoesNotFit.to_string()))?
+                    }
+                };
+                let rest = cut.rest.clone().filter(|_| !scrap_rest);
+                let price = it.unit_price.map(|p| share_of(p, cut.rest_share));
+                let alone = it.qty == Qty::whole(1);
+                match (alone, rest) {
+                    (true, Some(r)) => {
+                        let it = self.get_mut(item_id)?;
+                        it.size = Some(r);
+                        it.unit_price = price;
+                    }
+                    (true, None) => {
+                        let it = self.get_mut(item_id)?;
+                        it.qty = Qty::ZERO;
+                        it.status = Status::Consumed;
+                        it.location_id = None;
+                    }
+                    (false, rest) => {
+                        self.take(item_id, Qty::whole(1))?;
+                        if let Some(r) = rest {
+                            let new_id = offcut_id.as_ref().ok_or(StockError::MissingNewId)?;
+                            if self.items.contains_key(new_id) {
+                                return Err(StockError::DuplicateItem(new_id.clone()));
+                            }
+                            let mut off = self.get(item_id)?.clone();
+                            off.id = new_id.clone();
+                            off.qty = Qty::whole(1);
+                            off.size = Some(r);
+                            off.piece = *piece;
+                            off.unit_price = price;
+                            self.items.insert(new_id.clone(), off);
+                        }
+                    }
+                }
+            }
         }
         Ok(())
     }
@@ -599,6 +708,8 @@ pub(crate) mod tests {
             notes: String::new(),
             photos: vec![],
             created_ms: 0,
+            size: None,
+            piece: None,
         }
     }
 
@@ -777,5 +888,57 @@ pub(crate) mod tests {
         assert_eq!(before[&("p".to_string(), None)], q("15"));
         assert_eq!(after[&("p".to_string(), None)], q("12"));
         assert!(!after.contains_key(&("r".to_string(), None)), "damaged stock isn't available");
+    }
+
+    #[test]
+    fn raw_06_cut_splits_an_offcut_or_resizes_the_only_piece() {
+        let rod = |l: &str| Size::Round { l: q(l), d: q("25.4") };
+        let mut bars = item("bars", "p-rod", Tracking::Lot, "3");
+        bars.size = Some(rod("914.4"));
+        bars.unit_price = Some(q("36"));
+        let s = state(vec![bars]);
+        let blank = Blank::Round { l: q("101.6"), d: q("25") };
+        let cut = |item: &str, offcut: Option<&str>| StockOp::Cut {
+            item_id: item.into(),
+            blank: blank.clone(),
+            at: None,
+            kerf: q("3.175"),
+            offcut_id: offcut.map(Into::into),
+            piece: Some(1),
+            scrap_rest: false,
+            reason: None,
+            used_for: Some(UsedFor::Run("r".into())),
+        };
+        // One of three: the other two stay, the rest is LT…-1 with its share of the price.
+        let s = apply_batch(&s, &[cut("bars", Some("off"))]).unwrap();
+        assert_eq!(s.get("bars").unwrap().qty, q("2"));
+        let off = s.get("off").unwrap();
+        assert_eq!((off.qty, off.size.clone(), off.piece, off.unit_price), (q("1"), Some(rod("809.625")), Some(1), Some(q("31.875"))));
+        assert_eq!(off.code().as_deref(), Some("L-bars-1"));
+        assert_eq!(apply_batch(&s, &[cut("bars", None)]).unwrap_err().1, StockError::MissingNewId);
+        // The only piece: it's the same item, shorter.
+        let s = apply_batch(&s, &[cut("off", None)]).unwrap();
+        assert_eq!(s.get("off").unwrap().size, Some(rod("704.85")));
+        // Its rest scrapped: used up.
+        let mut scrap = cut("off", None);
+        if let StockOp::Cut { scrap_rest, .. } = &mut scrap {
+            *scrap_rest = true;
+        }
+        let s = apply_batch(&s, &[scrap]).unwrap();
+        assert_eq!(s.get("off").unwrap().status, Status::Consumed);
+        // Pieces are whole; untracked parts aren't cut; outside a run a reason is needed.
+        assert_eq!(apply_batch(&s, &[use_up("bars", "0.5")]).unwrap_err().1, StockError::NotWhole);
+        let plain = state(vec![item("m3", "p-m3", Tracking::None, "100")]);
+        assert_eq!(apply_batch(&plain, &[cut("m3", None)]).unwrap_err().1, StockError::NotRaw);
+        let mut no_reason = cut("bars", Some("x"));
+        if let StockOp::Cut { used_for, .. } = &mut no_reason {
+            *used_for = None;
+        }
+        assert_eq!(apply_batch(&s, &[no_reason]).unwrap_err().1, StockError::NeedReason);
+        let mut too_big = cut("bars", Some("y"));
+        if let StockOp::Cut { blank, .. } = &mut too_big {
+            *blank = Blank::Round { l: q("10"), d: q("30") };
+        }
+        assert!(matches!(apply_batch(&s, &[too_big]).unwrap_err().1, StockError::Raw(_)));
     }
 }

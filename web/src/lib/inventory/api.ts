@@ -4,8 +4,10 @@ import type { MakeSpec } from '../editor/content';
 // reads through the offline cache.
 
 import { ApiError } from '../api';
+import { pieceCode, type Blank, type CutAt, type Shape, type Size } from './raw';
 
-export type Kind = 'designed' | 'catalogue';
+/** PART-02: designed (revisions), catalogue (bought as-is) or raw material (§30). */
+export type Kind = 'designed' | 'catalogue' | 'raw';
 export type Form = 'count' | 'length' | 'area' | 'liquid';
 export type Tracking = 'serial' | 'lot' | 'none';
 export type Source = 'make' | 'buy';
@@ -13,6 +15,7 @@ export type Source = 'make' | 'buy';
 export interface Scheme {
   designed_letter: string;
   catalogue_letter: string;
+  raw_letter: string;
   number_width: number;
 }
 
@@ -22,6 +25,8 @@ export interface Settings {
   next_number: number;
   max_number: number;
   parts: number;
+  /** RAW-01: 1 once a raw part exists (its letter is fixed from then). */
+  raw_parts?: number;
   years: { year: number; archived: boolean }[];
 }
 
@@ -52,6 +57,7 @@ export interface CategoryInfo {
   leaf: boolean;
   next_designed: string | null;
   next_catalogue: string | null;
+  next_raw?: string | null;
 }
 
 export interface TreeResponse {
@@ -151,6 +157,9 @@ export interface Part {
   factors: Factors;
   parameters: Parameter[];
   photos: string[];
+  /** §30 raw material: every piece's shape, and the kerf a cut takes (mm; ⅛ in when unset). */
+  shape?: Shape | null;
+  kerf?: string | null;
 }
 
 /** MAKE-02: one part line in the derived view. */
@@ -208,6 +217,7 @@ export interface PartSummary {
   price: string | null;
   price_source: 'manual' | 'supplier' | null;
   updated_ms: number;
+  shape?: Shape | null;
 }
 
 export interface PartDetail {
@@ -241,6 +251,7 @@ export interface NewPart {
   manufacturer?: string;
   mpn?: string;
   parameters?: Parameter[];
+  shape?: Shape | null;
 }
 
 export interface BomLine {
@@ -351,6 +362,9 @@ export interface StockItem {
   notes: string;
   photos: string[];
   created_ms: number;
+  /** RAW-02/06: raw material's piece size, and an offcut's number in its lot. */
+  size?: Size | null;
+  piece?: number | null;
 }
 
 /** An item with what lists show next to it. */
@@ -363,6 +377,13 @@ export interface ItemView {
   location: string[] | null;
   available: boolean;
   contents?: ItemView[];
+  /** Serial, or lot and piece (`LT3-1`). */
+  code?: string | null;
+  /** RAW-04: one piece's mass (g), when the part has a density. */
+  piece_mass?: string | null;
+  /** RAW-08: with `fits`, how many blanks the piece gives (exact unless plate or sheet). */
+  yield?: number;
+  yield_exact?: boolean;
 }
 
 export interface HistView {
@@ -380,6 +401,9 @@ export interface HistView {
     ms: number;
     run_id: string | null;
     note: string | null;
+    /** RAW-05: a raw piece's size before and after a cut (JSON). */
+    size_b?: string | null;
+    size_a?: string | null;
   };
   part: string;
   serial: string | null;
@@ -470,9 +494,10 @@ export interface AddStock {
   location_id: string;
   notes?: string;
   photos?: string[];
+  size?: Size;
 }
 
-export type StockOpName = 'move' | 'adjust' | 'split' | 'status' | 'use-up' | 'install' | 'uninstall';
+export type StockOpName = 'move' | 'adjust' | 'split' | 'status' | 'use-up' | 'install' | 'uninstall' | 'cut';
 
 export interface StockOpBody {
   qty?: string;
@@ -481,6 +506,9 @@ export interface StockOpBody {
   parent_id?: string;
   status?: Status;
   reason?: string;
+  blank?: Blank;
+  at?: CutAt | null;
+  scrap_rest?: boolean;
 }
 
 /** STK-04: the two "used" states worded so they can't be confused. */
@@ -503,6 +531,7 @@ export const OP_LABEL: Record<string, string> = {
   use_up: 'Used up',
   install: 'Installed',
   uninstall: 'Removed',
+  cut: 'Cut',
 };
 
 /** Location tree helpers. */
@@ -536,7 +565,7 @@ export function locationOptions(all: Location[], includeInactive = false): { id:
 }
 
 export function itemName(v: ItemView): string {
-  const id = v.item.serial ?? v.item.lot;
+  const id = pieceCode(v.item);
   return `${v.part?.name ?? 'Part'}${id ? ` ${id}` : ''}`;
 }
 
@@ -801,7 +830,7 @@ export function inventory(ws: string) {
       call<{ item: StockItem }>(`${base}/stock/${enc(id)}`, { method: 'PATCH', body: JSON.stringify({ field, value }) }),
     stockOp: (id: string, op: StockOpName, body: StockOpBody) => call<{ items: StockItem[] }>(`${base}/stock/${enc(id)}/${op}`, post(body)),
     moveMany: (item_ids: string[], to_location_id: string) => call<{ items: StockItem[] }>(`${base}/stock/move`, post({ item_ids, to_location_id })),
-    partStock: (id: string, q: { rev?: string; location?: string; status?: string; q?: string; sort?: string } = {}) => {
+    partStock: (id: string, q: { rev?: string; location?: string; status?: string; q?: string; sort?: string; fits?: string } = {}) => {
       const s = new URLSearchParams(Object.entries(q).filter(([, v]) => v) as [string, string][]).toString();
       return call<PartStock>(`${part(id)}/stock${s ? `?${s}` : ''}`);
     },

@@ -23,6 +23,18 @@ pub const MAX_PARAM_TEMPLATES: usize = 50;
 pub enum Kind {
     Designed,
     Catalogue,
+    /// §30: material bought in sizes and cut to fit. No revisions, like a catalogue part.
+    Raw,
+}
+
+impl Kind {
+    pub fn name(self) -> &'static str {
+        match self {
+            Kind::Designed => "designed",
+            Kind::Catalogue => "catalogue",
+            Kind::Raw => "raw material",
+        }
+    }
 }
 
 /// Workspace-level IPN settings (IPN-01, IPN-02). Kind letters may change while unused; the
@@ -32,12 +44,19 @@ pub enum Kind {
 pub struct Scheme {
     pub designed_letter: char,
     pub catalogue_letter: char,
+    /// Workspaces made before raw material get the default.
+    #[serde(default = "raw_letter")]
+    pub raw_letter: char,
     pub number_width: u8,
+}
+
+fn raw_letter() -> char {
+    'R'
 }
 
 impl Default for Scheme {
     fn default() -> Self {
-        Self { designed_letter: 'S', catalogue_letter: 'C', number_width: DEFAULT_NUMBER_WIDTH }
+        Self { designed_letter: 'S', catalogue_letter: 'C', raw_letter: 'R', number_width: DEFAULT_NUMBER_WIDTH }
     }
 }
 
@@ -86,7 +105,7 @@ pub struct Decoded {
 
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
 pub enum IpnError {
-    #[error("kind letters must be two different capital letters")]
+    #[error("kind letters must be three different capital letters")]
     BadKindLetters,
     #[error("the part number width must be {MIN_NUMBER_WIDTH}–{MAX_NUMBER_WIDTH} digits")]
     BadNumberWidth,
@@ -137,7 +156,8 @@ fn is_code_char(c: char) -> bool {
 impl Scheme {
     pub fn validate(&self) -> Result<(), IpnError> {
         let ok = |c: char| c.is_ascii_uppercase();
-        if !ok(self.designed_letter) || !ok(self.catalogue_letter) || self.designed_letter == self.catalogue_letter {
+        let (d, c, r) = (self.designed_letter, self.catalogue_letter, self.raw_letter);
+        if !ok(d) || !ok(c) || !ok(r) || d == c || d == r || c == r {
             return Err(IpnError::BadKindLetters);
         }
         if !(MIN_NUMBER_WIDTH..=MAX_NUMBER_WIDTH).contains(&self.number_width) {
@@ -150,6 +170,7 @@ impl Scheme {
         match kind {
             Kind::Designed => self.designed_letter,
             Kind::Catalogue => self.catalogue_letter,
+            Kind::Raw => self.raw_letter,
         }
     }
 
@@ -369,7 +390,7 @@ pub fn format_ipn(
             s.push('_');
             s.push_str(r);
         }
-        (Kind::Catalogue, None) => {}
+        (Kind::Catalogue | Kind::Raw, None) => {}
         _ => return Err(IpnError::RevisionMismatch),
     }
     Ok(s)
@@ -389,6 +410,8 @@ pub fn decode(scheme: &Scheme, trees: &[YearTree], ipn: &str) -> Result<Decoded,
         Kind::Designed
     } else if letter == scheme.catalogue_letter {
         Kind::Catalogue
+    } else if letter == scheme.raw_letter {
+        Kind::Raw
     } else {
         return Err(bad());
     };
@@ -428,7 +451,7 @@ pub fn decode(scheme: &Scheme, trees: &[YearTree], ipn: &str) -> Result<Decoded,
         return Err(bad());
     }
     match (&kind, &revision) {
-        (Kind::Catalogue, Some(_)) => return Err(bad()),
+        (Kind::Catalogue | Kind::Raw, Some(_)) => return Err(bad()),
         (Kind::Designed, Some(r)) if revletter::index_for_letter(r).is_none() => return Err(bad()),
         _ => {}
     }
@@ -483,7 +506,11 @@ mod tests {
         assert_eq!(s.check_number(9999), Ok(9999));
         assert_eq!(s.check_number(10_000), Err(IpnError::CounterExhausted(4)));
         assert!(Scheme { number_width: 7, ..Scheme::default() }.validate().is_err());
-        assert!(Scheme { designed_letter: 'S', catalogue_letter: 'S', number_width: 5 }.validate().is_err());
+        assert!(Scheme { designed_letter: 'S', catalogue_letter: 'S', raw_letter: 'R', number_width: 5 }.validate().is_err());
+        assert!(Scheme { designed_letter: 'S', catalogue_letter: 'C', raw_letter: 'C', number_width: 5 }.validate().is_err());
+        // Settings saved before raw material load with R.
+        let old: Scheme = serde_json::from_str(r#"{"designed_letter":"S","catalogue_letter":"C","number_width":5}"#).unwrap();
+        assert_eq!(old, Scheme::default());
     }
 
     #[test]
@@ -643,13 +670,13 @@ mod tests {
         proptest! {
             /// IPN-13: generate → decode round-trips for every leaf.
             #[test]
-            fn ipn_13_round_trip(seed in any::<u64>(), number in 1u32..99_999, rev_index in 0u32..800, designed in any::<bool>()) {
+            fn ipn_13_round_trip(seed in any::<u64>(), number in 1u32..99_999, rev_index in 0u32..800, kind_n in 0u8..3) {
                 let tree = random_tree(seed);
                 prop_assert!(tree.validate().is_ok());
                 let scheme = Scheme::default();
                 let rev = revletter::letter_for_index(rev_index);
                 for leaf in tree.categories.iter().filter(|c| tree.is_leaf(&c.id)) {
-                    let (kind, r) = if designed { (Kind::Designed, Some(rev.as_str())) } else { (Kind::Catalogue, None) };
+                    let (kind, r) = match kind_n { 0 => (Kind::Designed, Some(rev.as_str())), 1 => (Kind::Catalogue, None), _ => (Kind::Raw, None) };
                     let ipn = format_ipn(&scheme, kind, &tree, &leaf.id, number, r).unwrap();
                     let d = decode(&scheme, std::slice::from_ref(&tree), &ipn).unwrap();
                     prop_assert_eq!(d.kind, kind);

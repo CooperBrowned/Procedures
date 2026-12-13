@@ -34,7 +34,7 @@
   const it = $derived(view.item);
   const serial = $derived(it.tracking === 'serial');
   const u = $derived(view.unit ?? 'ea');
-  const TITLES = { move: 'Move', adjust: 'Count', split: 'Split', 'use-up': 'Use', install: 'Install', uninstall: 'Remove (uninstall)', status: 'Change status', scrap: 'Scrap', damaged: 'Mark damaged', ok: 'Mark OK' } as const;
+  const TITLES = { cut: 'Cut', move: 'Move', adjust: 'Count', split: 'Split', 'use-up': 'Use', install: 'Install', uninstall: 'Remove (uninstall)', status: 'Change status', scrap: 'Scrap', damaged: 'Mark damaged', ok: 'Mark OK' } as const;
 
   $effect(() => {
     const o = op;
@@ -120,7 +120,7 @@
           </label>
           <!-- Counted parts can be entered by weight (g) when the part has a unit mass; the server converts. -->
           <!-- Filled in, so it doesn't read as a box to fill: counted parts can switch to grams. -->
-          {#if u === 'ea' && view.part?.form === 'count'}
+          {#if u === 'ea' && view.part?.form === 'count' && !it.size}
             <label>Unit <select bind:value={unit}><option value="ea">ea</option><option value="g">g (by weight)</option></select></label>
           {:else if u !== 'ea'}
             <label>Unit <input class="short" bind:value={unit} title={`${u}, or another unit of the same kind`} /></label>

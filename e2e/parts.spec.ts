@@ -73,7 +73,7 @@ test('part_22 categories, a designed part, live editing and locking', async ({ b
   await expect(dlg.getByRole('button', { name: 'Designed' })).toHaveAttribute('aria-pressed', 'false');
   await expect(dlg.getByRole('button', { name: 'Catalogue' })).toHaveAttribute('aria-pressed', 'false');
   await dlg.getByRole('button', { name: 'Create' }).click();
-  await expect(dlg.getByText('Choose Designed or Catalogue.')).toBeVisible();
+  await expect(dlg.getByText('Choose Designed, Catalogue or Raw material.')).toBeVisible();
   await dlg.getByRole('button', { name: 'Designed' }).click();
   await expect(admin.getByText(/Will be S\d\dLAV_00001_A/)).toBeVisible();
   await admin.getByRole('button', { name: 'Create' }).click();

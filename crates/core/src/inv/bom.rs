@@ -125,7 +125,7 @@ fn check_line(cat: &dyn Catalog, l: &BomLine) -> Result<(), BomError> {
     let p = cat.part(&l.child_part_id).ok_or_else(|| BomError::UnknownPart(l.child_part_id.clone()))?;
     match (p.kind, &l.child_revision_id) {
         (Kind::Designed, None) => Err(BomError::NeedsRevision(l.child_part_id.clone())),
-        (Kind::Catalogue, Some(_)) => Err(BomError::NoRevisionAllowed(l.child_part_id.clone())),
+        (Kind::Catalogue | Kind::Raw, Some(_)) => Err(BomError::NoRevisionAllowed(l.child_part_id.clone())),
         _ => Ok(()),
     }
 }
@@ -259,6 +259,7 @@ pub fn rollup(cat: &dyn Catalog, key: &Key) -> Rollup {
         let own_mass = match p.kind {
             Kind::Designed => p.design_mass,
             Kind::Catalogue => mass_of(p.form, &p.factors, Qty::whole(1)),
+            Kind::Raw => None,
         };
         match own_mass {
             Some(m) => r.mass = m,

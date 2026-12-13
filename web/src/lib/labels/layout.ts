@@ -12,6 +12,8 @@ export interface LabelData {
   name: string;
   /** Serial or lot number, or a location's path. */
   extra?: string | null;
+  /** A last small line where there's room: a raw piece's supplier and date received (RAW-07). */
+  detail?: string | null;
 }
 
 /** What a page knows about a record; the short link is added when the label is made. */
@@ -114,9 +116,11 @@ export function labelShapes(l: LabelData, size: Size, x = 0, y = 0, qr = true): 
   else line(l.name, big, true, false);
   if (l.revision) line(`Rev ${l.revision}`, small, false, false);
   if (l.extra) line(l.extra, small, true, true);
-  // The name gets whatever lines are left, up to two.
+  // The name gets whatever lines are left, up to two (one when there's a detail line after it).
   const room = Math.floor((y + size.h - pad - cy) / (small * 1.3)) + 1;
-  if (l.ipn) for (const w of wrap(l.name, small, tw, Math.max(1, Math.min(2, room)))) line(w, small, false, false);
+  const detail = l.detail && room >= 2 ? l.detail : null;
+  if (l.ipn) for (const w of wrap(l.name, small, tw, Math.max(1, Math.min(detail ? 1 : 2, room - (detail ? 1 : 0))))) line(w, small, false, false);
+  if (detail) line(detail, small * 0.9, false, false);
   return shapes;
 }
 
@@ -180,5 +184,5 @@ export function toSvg(ps: Page[]): string {
 
 /** LBL-02 .txt: IPN, revision and name, tab-separated, one label per line. */
 export function toText(labels: LabelData[]): string {
-  return labels.map((l) => [l.ipn, l.revision ?? '', l.name, l.extra ?? ''].map((x) => x.replace(/[\t\r\n]+/g, ' ')).join('\t')).join('\n') + '\n';
+  return labels.map((l) => [l.ipn, l.revision ?? '', l.name, l.extra ?? '', ...(l.detail ? [l.detail] : [])].map((x) => x.replace(/[\t\r\n]+/g, ' ')).join('\t')).join('\n') + '\n';
 }

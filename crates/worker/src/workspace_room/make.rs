@@ -241,11 +241,16 @@ impl WorkspaceRoom {
                             }
                         }
                     },
-                    (Kind::Catalogue, Some(_)) => problems.push(format!("{} is a catalogue part and has no revisions.", p.name)),
-                    (Kind::Catalogue, None) => {}
+                    (Kind::Catalogue | Kind::Raw, Some(_)) => {
+                        problems.push(format!("{} is a {} part and has no revisions.", p.name, p.kind.name()))
+                    }
+                    (Kind::Catalogue | Kind::Raw, None) => {}
                 }
                 if matches!(verb, "installs" | "removes") && p.tracking != Tracking::Serial {
                     problems.push(format!("Only serial parts are installed or removed; {} is used up instead.", p.name));
+                }
+                if verb == "makes" && p.kind == Kind::Raw {
+                    problems.push(format!("{} is raw material: it's bought and cut, not made by a run.", p.name));
                 }
                 if verb == "makes" && p.is_mix {
                     problems.push(format!("{} is a recipe: it's made and used inside the run, never as an output.", p.name));
@@ -670,6 +675,8 @@ impl WorkspaceRoom {
                 notes: String::new(),
                 photos: vec![],
                 created_ms: t,
+                size: None,
+                piece: None,
             };
             match p.tracking {
                 Tracking::Serial => {

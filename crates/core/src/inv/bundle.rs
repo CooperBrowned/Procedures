@@ -79,6 +79,11 @@ pub struct BundlePart {
     pub category: Vec<String>,
     #[serde(default)]
     pub bom: Vec<BundleLine>,
+    /// §30: raw material's shape and kerf.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shape: Option<super::raw::Shape>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kerf: Option<Qty>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -112,8 +117,11 @@ pub fn order(b: &Bundle) -> Result<Vec<usize>, String> {
         if index.insert(p.id.as_str(), i).is_some() {
             return Err(format!("{} appears twice", p.name));
         }
-        if p.kind == Kind::Catalogue && !p.bom.is_empty() {
-            return Err(format!("{} is a catalogue part but has a BOM", p.name));
+        if p.kind != Kind::Designed && !p.bom.is_empty() {
+            return Err(format!("{} is a {} part but has a BOM", p.name, p.kind.name()));
+        }
+        if (p.kind == Kind::Raw) != p.shape.is_some() {
+            return Err(format!("{}: only raw material has a shape, and it always does", p.name));
         }
     }
     if !index.contains_key(b.root.as_str()) {
@@ -189,6 +197,8 @@ mod tests {
                     substitutes: vec![],
                 })
                 .collect(),
+            shape: None,
+            kerf: None,
         }
     }
 

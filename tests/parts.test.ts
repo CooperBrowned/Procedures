@@ -35,10 +35,10 @@ const designed = (name: string, category_id = 'cat-av') => ({ kind: 'designed', 
 const catalogue = (name: string, category_id = 'cat-tl') => ({ kind: 'catalogue', name, category_id, form: 'count', tracking: 'none', manufacturer: 'Acme', mpn: 'AC-1' });
 
 describe('IPN settings and categories (IPN-01..07, IPN-11)', () => {
-  it('a new workspace starts with S/C letters, width 5, this year and counter 1', async () => {
+  it('a new workspace starts with S/C/R letters, width 5, this year and counter 1', async () => {
     const { admin, ws } = await team();
     const s = (await admin.get(inv(ws, 'settings'))).body;
-    expect(s.scheme).toEqual({ designed_letter: 'S', catalogue_letter: 'C', number_width: 5 });
+    expect(s.scheme).toEqual({ designed_letter: 'S', catalogue_letter: 'C', raw_letter: 'R', number_width: 5 });
     expect(s.year).toBe(new Date().getUTCFullYear() % 100);
     expect(s.next_number).toBe(1);
   });

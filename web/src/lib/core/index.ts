@@ -4,7 +4,8 @@
 import type { RevisionContent } from '../editor/content';
 import type { Issue, Remaining, RunPayload, RunState } from '../run/api';
 import type { EventDraft, StoredEvent } from '../run/events';
-import init, { render_markdown, run_state } from './pkg/procedures_core';
+import type { Blank, Cut, Size } from '../inventory/raw';
+import init, { raw_cuts, render_markdown, run_state } from './pkg/procedures_core';
 
 let ready: Promise<unknown> | null = null;
 
@@ -49,4 +50,11 @@ export async function renderMarkdown(
 ): Promise<string> {
   await loadCore();
   return render_markdown(JSON.stringify(meta), JSON.stringify(content), JSON.stringify(links), JSON.stringify(extras));
+}
+
+/** RAW-05/09: the ways a blank can be cut from a piece (best first) and how many it gives; the
+ * server cuts with the same code. */
+export async function rawCuts(size: Size, blank: Blank, kerfMm: string): Promise<{ cuts: Cut[]; yield: number; exact: boolean }> {
+  await loadCore();
+  return JSON.parse(raw_cuts(JSON.stringify(size), JSON.stringify(blank), kerfMm));
 }

@@ -178,3 +178,18 @@ mod tests {
         assert_eq!(out["pending"][0]["status"], "rejected");
     }
 }
+
+/// RAW-05/09: the ways `blank_json` can be cut from a piece of `size_json` with `kerf_mm`, best
+/// first, and how many blanks the piece gives: `{ cuts: [Cut], yield: n, exact: bool }`. The
+/// server cuts with the same code.
+#[wasm_bindgen]
+pub fn raw_cuts(size_json: &str, blank_json: &str, kerf_mm: &str) -> Result<String, JsError> {
+    use procedures_core::inv::qty::Qty;
+    use procedures_core::inv::raw::{Blank, Size};
+    let size: Size = serde_json::from_str(size_json).map_err(err)?;
+    let blank: Blank = serde_json::from_str(blank_json).map_err(err)?;
+    let kerf = Qty::parse(kerf_mm).ok_or_else(|| JsError::new("the kerf is a number of mm"))?;
+    let (n, exact) = size.yield_of(&blank, kerf);
+    let cuts = size.cuts(&blank, kerf);
+    serde_json::to_string(&serde_json::json!({ "cuts": cuts, "yield": n, "exact": exact })).map_err(err)
+}

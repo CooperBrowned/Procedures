@@ -1,0 +1,108 @@
+import { expect, test, type Page } from '@playwright/test';
+
+// §30 Raw material: create a raw part with a shape, add pieces typed in inches (fractions too),
+// cut one with the drawing, label the offcut, and find the pieces a size fits (RAW-01..08).
+
+async function api(page: Page, method: string, path: string, body?: unknown) {
+  return page.evaluate(
+    async ([method, path, body]) => {
+      const r = await fetch(path as string, { method: method as string, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+      return { status: r.status, body: await r.json().catch(() => null) };
+    },
+    [method, path, body] as const,
+  );
+}
+
+const noSideScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
+
+test('raw_01 raw material: shape, sizes in inches, a cut with its drawing, the offcut labelled, fits', async ({ page }) => {
+  await page.goto('/');
+  const email = `raw-${test.info().project.name}-${Date.now()}@example.test`;
+  expect(await page.evaluate(async (email) => (await fetch('/auth/test-login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, name: 'Sam' }) })).status, email)).toBe(200);
+  const ws = (await api(page, 'POST', '/api/workspaces', { name: 'Raw bench' })).body.id as string;
+  const inv = (p: string) => `/api/workspaces/${ws}/inv/${p}`;
+  await api(page, 'PUT', inv('tree'), {
+    level_widths: [1, 2],
+    categories: [
+      { id: 'm', parent_id: null, code: 'M', name: 'Material' },
+      { id: 'm-al', parent_id: 'm', code: 'AL', name: 'Aluminium' },
+    ],
+  });
+
+  // New part: Raw material, Round, with a density.
+  await page.goto(`/w/${ws}/parts`);
+  await page.getByRole('button', { name: 'New part' }).first().click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByRole('button', { name: 'Raw material' }).click();
+  await dlg.getByLabel('Name').fill('6061-T6 round');
+  await dlg.getByLabel('Category', { exact: true }).selectOption('m');
+  await dlg.getByLabel('Category, level 2').selectOption('m-al');
+  await expect(dlg).toContainText(/Will be R\d\dMAL_0+1/);
+  await dlg.getByRole('button', { name: /Round/ }).click();
+  await dlg.getByLabel('Density (g/cm³)').fill('2.7');
+  await dlg.getByRole('button', { name: 'Create' }).click();
+  await expect(page.getByTestId('shape')).toContainText('Round');
+  await expect(page.locator('.tag', { hasText: 'Raw material' })).toBeVisible();
+  await expect(page.getByTestId('kerf')).toHaveText('0.125 in (3.18 mm) (default)');
+
+  // Add 3 pieces of 1 in × 36 in, typed as a fraction and in mm.
+  await page.getByRole('button', { name: 'Add stock' }).click();
+  const add = page.getByRole('dialog');
+  const size = add.getByRole('group', { name: 'Size of each piece', exact: true });
+  await size.getByLabel('Length').fill('36');
+  await size.getByLabel('Diameter').fill('25.4 mm');
+  await expect(size).toContainText('1.000 in');
+  await add.getByLabel('Pieces').fill('3');
+  await add.getByLabel('Total paid (USD)').fill('108');
+  await add.getByRole('button', { name: 'Add stock' }).click();
+  await expect(add).toContainText('Added 3 pieces of 6061-T6 round, each Ø 1.000 × 36.000 in (Ø 25.40 × 914.40 mm)');
+  await add.getByRole('button', { name: 'Open item' }).click();
+  await expect(page.getByTestId('item-size')).toHaveText('Each Ø 1.000 × 36.000 in (Ø 25.40 × 914.40 mm)');
+  await expect(page.getByTestId('item-qty')).toHaveText('3 pieces');
+
+  // Cut 4 in off one: the drawing shows used, left and the cut, with sizes.
+  await page.getByRole('button', { name: 'Cut', exact: true }).click();
+  const cut = page.getByRole('dialog');
+  const blank = cut.getByRole('group', { name: 'Size to cut', exact: true });
+  await blank.getByLabel('Length').fill('4');
+  await blank.getByLabel('Diameter').fill('1');
+  const drawing = cut.getByRole('img', { name: 'Cut drawing' });
+  await expect(drawing.locator('[data-kind="used"]')).toHaveCount(1);
+  await expect(drawing.locator('[data-kind="rest"]')).toHaveCount(1);
+  await expect(drawing.locator('[data-kind="plane"]')).toHaveCount(1);
+  await expect(drawing.locator('[data-dim="used"]')).toHaveText('4.000 in');
+  await expect(drawing.locator('[data-dim="rest"]')).toHaveText('31.875 in');
+  await expect(cut.getByTestId('cut-rest')).toHaveText('Ø 1.000 × 31.875 in (Ø 25.40 × 809.63 mm), a new piece with its own label');
+  expect(await noSideScroll(page)).toBe(true);
+  // Too big: says so, and Cut stays off.
+  await blank.getByLabel('Diameter').fill('1.1');
+  await expect(cut.getByRole('alert')).toContainText('doesn’t fit');
+  await expect(cut.getByRole('button', { name: 'Cut', exact: true })).toBeDisabled();
+  await blank.getByLabel('Diameter').fill('1');
+  await cut.getByLabel('What it’s for').fill('Nozzle holder');
+  await cut.getByRole('button', { name: 'Cut', exact: true }).click();
+  await expect(cut.getByTestId('cut-done')).toContainText('The offcut is a new piece, LT1-1: Ø 1.000 × 31.875 in');
+  await cut.getByRole('button', { name: 'Print label' }).click();
+  await expect(page.getByRole('dialog').filter({ hasText: 'Label size' })).toContainText('Label: 6061-T6 round LT1-1');
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('item-qty')).toHaveText('2 pieces');
+
+  // The part's stock lists both, with sizes; Find a size shows only pieces that fit.
+  const part = (await api(page, 'GET', inv('parts?kind=raw'))).body;
+  const partId = (part.parts ?? part)[0].id;
+  await page.goto(`/w/${ws}/parts/${partId}`);
+  await expect(page.getByTestId('piece-size')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Find a size' }).click();
+  const find = page.getByRole('group', { name: 'What you need to cut', exact: true });
+  // The unit switch is remembered: mm now, and it stays mm on the next form.
+  await find.getByRole('button', { name: 'mm' }).click();
+  await find.getByLabel('Length').fill('850');
+  await find.getByLabel('Diameter').fill('20');
+  await page.getByRole('button', { name: 'Find pieces' }).click();
+  await expect(page.getByTestId('fits')).toContainText('Pieces that fit');
+  await expect(page.locator('.stock-items li')).toHaveCount(1);
+  await expect(page.locator('.stock-items li')).toContainText('LT1');
+  await expect(page.locator('.stock-items li')).toContainText('1 per piece');
+  expect(await page.evaluate(() => localStorage.getItem('procedures.lenUnit'))).toBe('mm');
+  expect(await noSideScroll(page)).toBe(true);
+});

@@ -4,6 +4,7 @@
   import { router } from '../router.svelte';
   import { toast } from '../ui/feedback.svelte';
   import { FORMS, inventory, paramTemplates, suggestTracking, TRACKING, type Form, type Kind, type Source, type Tracking, type TreeResponse } from './api';
+  import { SHAPES, shapeInfo, type Shape } from './raw';
 
   // PART-02..05, UNIT-01: a part needs a kind, a name, a leaf category, a unit form and tracking.
   // The IPN it will get is shown before it's created (IPN-11).
@@ -29,12 +30,18 @@
   let price = $state('');
   let error = $state('');
   let busy = $state(false);
+  // §30: raw material's shape, density (g/cm³, or g/m² for sheet) and price per kg.
+  let shape = $state<Shape | null>(null);
+  let density = $state('');
+  let perKg = $state('');
   // PART-06: values for the chosen category's parameter templates, by name.
   let paramValues = $state<Record<string, string>>({});
   const templates = $derived(categoryId ? paramTemplates(tree.tree, categoryId) : []);
 
   const leaves = $derived(tree.tree.categories.filter((c) => tree.info[c.id]?.leaf));
-  const preview = $derived(categoryId && kind ? (kind === 'designed' ? tree.info[categoryId]?.next_designed : tree.info[categoryId]?.next_catalogue) : null);
+  const preview = $derived(
+    categoryId && kind ? (kind === 'designed' ? tree.info[categoryId]?.next_designed : kind === 'raw' ? tree.info[categoryId]?.next_raw : tree.info[categoryId]?.next_catalogue) : null,
+  );
   const suggested = $derived(suggestTracking(kind ?? 'catalogue', isMix, expectedQty.trim() ? Number(expectedQty) : null, expires));
 
   // Remembered on this device per workspace (create-a-catalogue-part.md): a run of similar parts
@@ -54,6 +61,8 @@
       name = manufacturer = mpn = expectedQty = error = supplier = supplierUrl = price = '';
       packAmount = '1';
       kind = null;
+      shape = null;
+      density = perKg = '';
       if (last.form) form = last.form;
       const remembered = last.categoryId && tree.info[last.categoryId]?.leaf ? last.categoryId : '';
       categoryId = category && tree.info[category]?.leaf ? category : remembered;
@@ -68,18 +77,21 @@
 
   async function submit(e: SubmitEvent) {
     e.preventDefault();
-    if (!kind) return void (error = 'Choose Designed or Catalogue.');
+    if (!kind) return void (error = 'Choose Designed, Catalogue or Raw material.');
+    if (kind === 'raw' && !shape) return void (error = 'Choose the material’s shape.');
     if (!name.trim()) return void (error = 'Give the part a name.');
     if (!categoryId) return void (error = 'Pick a category. Parts go in the most specific ones (the leaves).');
     busy = true;
     error = '';
     try {
+      const raw = kind === 'raw';
       const { part } = await inventory(workspaceId).create({
         kind,
         name: name.trim(),
         category_id: categoryId,
-        form,
-        tracking,
+        form: raw ? 'count' : form,
+        tracking: raw ? 'lot' : tracking,
+        ...(raw ? { shape, factors: density.trim() ? (shape === 'sheet' ? { areal_density: density.trim() } : { density: density.trim() }) : {} } : {}),
         is_mix: kind === 'designed' && isMix,
         source: source || null,
         manufacturer: kind === 'catalogue' ? manufacturer.trim() : '',
@@ -87,6 +99,13 @@
         parameters: templates.map((t) => ({ name: t.name, value: (paramValues[t.name] ?? '').trim(), unit: t.unit || null })).filter((p) => p.value),
       });
       localStorage.setItem(KEY, JSON.stringify({ categoryId, form }));
+      if (raw && perKg.trim()) {
+        try {
+          await inventory(workspaceId).setField(part.id, 'est_price', perKg.trim());
+        } catch (err) {
+          toast(`Part created, but the price wasn’t saved: ${err instanceof Error ? err.message : String(err)}`, 'error');
+        }
+      }
       if (kind === 'catalogue' && supplier.trim()) {
         const unit = FORMS.find((f) => f.value === form)?.unit ?? 'ea';
         try {
@@ -132,12 +151,14 @@
         <div class="seg" role="group" aria-labelledby="kind-label">
           <button type="button" class="seg-btn" aria-pressed={kind === 'designed'} title="Something you design: has revisions (A, B…) that are locked when released." onclick={() => (kind = 'designed')}>Designed</button>
           <button type="button" class="seg-btn" aria-pressed={kind === 'catalogue'} title="Something you buy as-is: no revisions; a manufacturer and part number." onclick={() => (kind = 'catalogue')}>Catalogue</button>
+          <button type="button" class="seg-btn" aria-pressed={kind === 'raw'} title="Stock you cut parts from: one part per material, each piece with its own size." onclick={() => (kind = 'raw')}>Raw material</button>
         </div>
         <!-- Titles don't show on a phone; this says what the choice means. -->
         <span class="small muted">
           {#if kind === 'designed'}Something the team designs and makes. It gets revisions (A, B…).
           {:else if kind === 'catalogue'}Something bought as-is, with a manufacturer and part number. No revisions.
-          {:else}Choose one; it can’t be changed later. <strong>Designed</strong>: the team designs and makes it, with revisions (A, B…). <strong>Catalogue</strong>: bought as-is, no revisions.{/if}
+          {:else if kind === 'raw'}Stock you cut parts from, like 6061 plate or 4130 tube. One part covers every size: each piece records its own, and cuts leave offcuts.
+          {:else}Choose one; it can’t be changed later. <strong>Designed</strong>: the team designs and makes it, with revisions (A, B…). <strong>Catalogue</strong>: bought as-is, no revisions. <strong>Raw material</strong>: stock you cut parts from, every size in one part.{/if}
         </span>
       </div>
       <label>Name <input bind:value={name} maxlength="200" required /></label>
@@ -154,6 +175,24 @@
         </fieldset>
       {/if}
 
+      {#if kind === 'raw'}
+        <div class="stack-tight">
+          <span class="small muted" id="shape-label">Shape</span>
+          <div class="seg wrap" role="group" aria-labelledby="shape-label">
+            {#each SHAPES as sh (sh.value)}
+              <button type="button" class="seg-btn" aria-pressed={shape === sh.value} title={sh.help} onclick={() => (shape = sh.value)}><span aria-hidden="true">{sh.icon}</span> {sh.label}</button>
+            {/each}
+          </div>
+          <span class="small muted">{shape ? shapeInfo(shape).help : 'It can’t be changed later. Counted in pieces; every delivery is a lot (LT1, LT2…).'}</span>
+        </div>
+        {#if shape}
+          <div class="row wrap">
+            <label class="grow">{shape === 'sheet' ? 'Areal density (g/m²)' : 'Density (g/cm³)'} <input class="short" bind:value={density} inputmode="decimal" placeholder={shape === 'sheet' ? 'e.g. 300' : 'e.g. 2.70'} /></label>
+            <label class="grow">Price per kg (USD) <input class="short" bind:value={perKg} inputmode="decimal" placeholder="Optional" /></label>
+          </div>
+          <span class="small muted">Both optional: the density gives each piece’s mass, and with the price per kg, what a cut costs.</span>
+        {/if}
+      {:else}
       <div class="stack-tight">
         <span class="small muted" id="form-label">Unit form</span>
         <div class="seg wrap" role="group" aria-labelledby="form-label">
@@ -163,6 +202,7 @@
         </div>
         <span class="small muted">{FORMS.find((f) => f.value === form)?.help}</span>
       </div>
+      {/if}
 
       {#if kind === 'catalogue'}
         <div class="row wrap">
@@ -189,6 +229,7 @@
         <label class="row"><input type="checkbox" bind:checked={isMix} /> Recipe (usually by mass: made inside whatever uses it, never stocked)</label>
       {/if}
 
+      {#if kind !== 'raw'}
       <details>
         <summary>Tracking: {TRACKING.find((t) => t.value === tracking)?.label}{tracking === suggested ? ' (suggested)' : ''}</summary>
         <div class="stack-tight">
@@ -213,6 +254,7 @@
           </label>
         </div>
       </details>
+      {/if}
 
       {#if error}<p class="error" role="alert">{error}</p>{/if}
       <div class="row dialog-actions">

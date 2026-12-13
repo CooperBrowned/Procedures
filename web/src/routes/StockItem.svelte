@@ -12,6 +12,8 @@
   import StockHistory from '../lib/inventory/StockHistory.svelte';
   import Traceability from '../lib/exchange/Traceability.svelte';
   import StockOpDialog from '../lib/inventory/StockOpDialog.svelte';
+  import { labelDetail, labelExtra, sizeText } from '../lib/inventory/raw';
+  import CutDialog from '../lib/inventory/CutDialog.svelte';
   import { navigate, router } from '../lib/router.svelte';
   import { feedback } from '../lib/ui/feedback.svelte';
 
@@ -69,6 +71,19 @@
     load();
   };
   let labelOpen = $state(false);
+  // RAW-05: raw pieces are cut; the kerf is the part's.
+  const raw = $derived(!!it?.size);
+  let cutOpen = $state(false);
+  let kerf = $state<string | null>(null);
+  async function startCut() {
+    try {
+      kerf = (await api.part(it!.part_id)).part.kerf ?? null;
+    } catch {
+      kerf = null;
+    }
+    cutOpen = true;
+  }
+  const pieces = (q: string) => `${q} piece${q === '1' ? '' : 's'}`;
 </script>
 
 {#snippet tree(list: ItemView[])}
@@ -105,8 +120,9 @@
         {#if canEdit && live_}
           <!-- Use and Move are the item's two main actions; on a phone they sit above the tabs (navigation.md §6). -->
           <div class="phone-bar">
-            {#if it!.status !== 'damaged'}<button class="button" onclick={() => (op = 'use-up')}>Use</button>{/if}
-            <button class="button primary" onclick={() => (op = 'move')}>Move</button>
+            {#if raw && it!.status !== 'damaged'}<button class="button primary" onclick={startCut}>Cut</button>{/if}
+            {#if it!.status !== 'damaged'}<button class="button" onclick={() => (op = 'use-up')}>Use{raw ? ' whole' : ''}</button>{/if}
+            <button class="button" class:primary={!raw} onclick={() => (op = 'move')}>Move</button>
             <Menu
             items={[
               { label: 'Count…', onselect: () => (op = 'adjust'), hidden: it!.tracking === 'serial' },
@@ -127,11 +143,15 @@
       bind:open={labelOpen}
       workspaceId={id}
       title={`Label: ${itemName(detail)}`}
-      records={[{ kind: 'item', id: it.id, ipn: detail.ipn, revision: detail.part?.kind === 'designed' ? (detail.part.revision ?? null) : null, name: detail.part?.name ?? 'Part', extra: it.serial ?? it.lot ?? null }]}
+      records={[{ kind: 'item', id: it.id, ipn: detail.ipn, revision: detail.part?.kind === 'designed' ? (detail.part.revision ?? null) : null, name: detail.part?.name ?? 'Part', extra: labelExtra(it), detail: labelDetail(it) }]}
     />
 
     <dl class="kv card">
-      <dt>Quantity</dt><dd data-testid="item-qty">{it.qty}{u}</dd>
+      <dt>Quantity</dt><dd data-testid="item-qty">{raw ? pieces(it.qty) : `${it.qty}${u}`}</dd>
+      {#if it.size}
+        <dt>Size</dt><dd data-testid="item-size">{it.qty === '1' ? '' : 'Each '}{sizeText(it.size)}</dd>
+        {#if detail.piece_mass}<dt>Mass</dt><dd>{Number(detail.piece_mass).toFixed(0)} g{it.qty === '1' ? '' : ' each'}</dd>{/if}
+      {/if}
       <dt>Where</dt>
       <dd>
         {#if it.location_id}{detail.location?.join(' › ')}
@@ -140,14 +160,14 @@
         {:else}—{/if}
       </dd>
       {#if detail.letter}<dt>Revision</dt><dd>Rev {detail.letter}</dd>{/if}
-      {#if it.status !== 'consumed' && it.status !== 'scrapped'}
+      {#if it.status !== 'consumed' && it.status !== 'scrapped' && !raw}
         <!-- STK-16: when this part revision (all of it, not just this item) runs out. -->
         <dt>Runs out</dt>
         <dd data-testid="runout">
           {runoutText(detail.runout)}{#if detail.part}{' · '}<a class="inline-link" href={`/w/${id}/stock/part/${detail.part.id}${it.revision_id ? `?rev=${it.revision_id}` : ''}`} onclick={navigate}>all {detail.letter ? `rev ${detail.letter} ` : ''}stock</a>{/if}
         </dd>
       {/if}
-      {#if it.unit_price}<dt>Unit price</dt><dd>{unitMoney(it.unit_price)} per {detail.unit ?? 'ea'} · {money(String(Number(it.unit_price) * Number(it.qty)))} in all</dd>{/if}
+      {#if it.unit_price}<dt>Unit price</dt><dd>{unitMoney(it.unit_price)} per {raw ? 'piece' : (detail.unit ?? 'ea')} · {money(String(Number(it.unit_price) * Number(it.qty)))} in all</dd>{/if}
       {#if it.made_by_run}<dt>Made by</dt><dd><a href={`/r/${it.made_by_run}`} onclick={navigate}>Run</a></dd>{/if}
     </dl>
 
@@ -175,4 +195,5 @@
   </section>
 
   <StockOpDialog bind:op workspaceId={id} view={detail} {locations} ondone={done} />
+  {#if raw}<CutDialog bind:open={cutOpen} workspaceId={id} view={detail} {kerf} ondone={() => load()} />{/if}
 {/if}

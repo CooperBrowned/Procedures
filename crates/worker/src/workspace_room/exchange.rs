@@ -288,7 +288,7 @@ impl WorkspaceRoom {
             .collect();
         let params_of = |p: &Part| match p.kind {
             Kind::Designed => p.latest_locked().or(p.revisions.last()).map(|r| r.parameters.clone()).unwrap_or_default(),
-            Kind::Catalogue => p.parameters.clone(),
+            Kind::Catalogue | Kind::Raw => p.parameters.clone(),
         };
         let mut names: Vec<String> = Vec::new();
         for (p, _) in &list {
@@ -331,6 +331,7 @@ impl WorkspaceRoom {
                 match p.kind {
                     Kind::Designed => "designed".into(),
                     Kind::Catalogue => "catalogue".into(),
+                    Kind::Raw => "raw".into(),
                 },
                 rev.map(|r| r.letter.clone()).unwrap_or_default(),
                 self.category_names(&mut trees, s.year, &s.category_id)?.join(" › "),
@@ -676,6 +677,7 @@ impl WorkspaceRoom {
                 mpn: raw.mpn.trim().to_string(),
                 copied_from: None,
                 parameters: vec![],
+                shape: None,
             };
             let (mut part, n) = match create(&next.scheme, &tree, next.next_number, new, id()?, id()?) {
                 Ok(x) => x,
@@ -806,6 +808,8 @@ impl WorkspaceRoom {
                 design_mass: rev.and_then(|r| r.design_mass),
                 category: self.category_names(&mut trees, s.year, &s.category_id)?,
                 bom,
+                shape: p.shape,
+                kerf: p.kerf,
             });
         }
         // Without the tree, the root's BOM lines point at parts that aren't in the bundle.
@@ -917,6 +921,7 @@ impl WorkspaceRoom {
                 mpn: src.mpn.clone(),
                 copied_from: None,
                 parameters: vec![],
+                shape: src.shape,
             };
             let (mut part, n) = match create(&next.scheme, &tree, next.next_number, new, id()?, id()?) {
                 Ok(x) => x,

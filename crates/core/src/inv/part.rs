@@ -5,6 +5,7 @@
 use super::bom::{check_structure, lock_blockers, BomLine, Catalog, LockBlocker, PartInfo, RevInfo};
 use super::ipn::{format_ipn, IpnError, Kind, Scheme, YearTree};
 use super::qty::Qty;
+use super::raw::{check_kerf, Shape};
 use super::stock::Tracking;
 use super::units::{Factors, Form};
 use crate::revletter::{index_for_letter, letter_for_index};
@@ -187,6 +188,12 @@ pub struct Part {
     pub factors: Factors,
     pub parameters: Vec<Parameter>,
     pub photos: Vec<String>,
+    /// §30, raw material only: the shape every piece has (RAW-01) and the width a cut takes
+    /// (RAW-04, [`super::raw::DEFAULT_KERF_MM`] when unset).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shape: Option<Shape>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kerf: Option<Qty>,
 }
 
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
@@ -259,6 +266,7 @@ pub fn suggest_tracking(kind: Kind, is_mix: bool, expected_qty: Option<u32>, exp
         },
         Kind::Catalogue if expires_or_critical => Tracking::Lot,
         Kind::Catalogue => Tracking::None,
+        Kind::Raw => Tracking::Lot,
     }
 }
 
@@ -302,6 +310,9 @@ pub struct NewPart {
     /// PART-06: values for the category's parameter templates; blank ones are dropped.
     #[serde(default)]
     pub parameters: Vec<Parameter>,
+    /// RAW-01: raw material only.
+    #[serde(default)]
+    pub shape: Option<Shape>,
 }
 
 /// IPN-01/02/10, PART-02..05, PART-13: make a part with the next number. A designed part
@@ -323,11 +334,18 @@ pub fn create(
     if new.is_mix && new.tracking != Tracking::None {
         return Err(PartError::MixTracking);
     }
+    // RAW-01/02: raw material has a shape, is counted in pieces and always lot-tracked.
+    let (form, tracking) = match (new.kind, new.shape) {
+        (Kind::Raw, None) => return Err(PartError::BadValue("choose the material's shape".into())),
+        (Kind::Raw, Some(_)) => (super::units::Form::Count, Tracking::Lot),
+        (_, Some(_)) => return Err(PartError::NotForKind("a shape", new.kind.name())),
+        (_, None) => (new.form, new.tracking),
+    };
     let parameters: Vec<Parameter> = new.parameters.into_iter().filter(|p| !p.value.trim().is_empty()).collect();
     check_parameters(&parameters)?;
     let (filings, revisions) = match new.kind {
-        Kind::Catalogue => {
-            let ipn = format_ipn(scheme, Kind::Catalogue, tree, &new.category_id, number, None)?;
+        Kind::Catalogue | Kind::Raw => {
+            let ipn = format_ipn(scheme, new.kind, tree, &new.category_id, number, None)?;
             (vec![Filing { year: tree.year, category_id: new.category_id.clone(), ipn }], vec![])
         }
         Kind::Designed => {
@@ -342,7 +360,7 @@ pub fn create(
                 inactive: false,
                 superseded_by: None,
                 description: new.description.clone(),
-                form: new.form,
+                form,
                 factors: new.factors.clone(),
                 design_mass: None,
                 parameters: parameters.clone(),
@@ -358,7 +376,7 @@ pub fn create(
         kind: new.kind,
         name,
         is_mix: new.is_mix,
-        tracking: new.tracking,
+        tracking,
         source: if new.kind == Kind::Designed { new.source.or(Some(Source::Make)) } else { Some(Source::Buy) },
         notes: String::new(),
         est_price: None,
@@ -376,27 +394,36 @@ pub fn create(
         former_ipns: vec![],
         filings,
         revisions,
-        description: if new.kind == Kind::Catalogue { new.description } else { String::new() },
-        form: new.form,
+        description: if new.kind != Kind::Designed { new.description } else { String::new() },
+        form,
         factors: new.factors,
-        parameters: if new.kind == Kind::Catalogue { parameters } else { vec![] },
+        parameters: if new.kind != Kind::Designed { parameters } else { vec![] },
         photos: vec![],
+        shape: new.shape,
+        kerf: None,
     };
     Ok((part, number + 1))
 }
 
 impl Part {
+    /// The kind as stored and filtered on (`parts.kind`), as its JSON.
     pub fn kind_name(&self) -> &'static str {
         match self.kind {
             Kind::Designed => "designed",
             Kind::Catalogue => "catalogue",
+            Kind::Raw => "raw",
         }
+    }
+
+    /// RAW-04: the width a cut takes, in mm.
+    pub fn kerf_mm(&self) -> Qty {
+        self.kerf.unwrap_or_else(|| Qty::parse(super::raw::DEFAULT_KERF_MM).expect("a decimal"))
     }
 
     /// IPN-03: every IPN this part has had, oldest first (for search and the part page).
     pub fn all_ipns(&self) -> Vec<&str> {
         match self.kind {
-            Kind::Catalogue => self.filings.iter().map(|f| f.ipn.as_str()).collect(),
+            Kind::Catalogue | Kind::Raw => self.filings.iter().map(|f| f.ipn.as_str()).collect(),
             Kind::Designed => self.revisions.iter().map(|r| r.ipn.as_str()).collect(),
         }
     }
@@ -404,7 +431,7 @@ impl Part {
     /// The IPN shown by default: the current filing, or the latest locked revision (else the draft).
     pub fn current_ipn(&self) -> &str {
         match self.kind {
-            Kind::Catalogue => self.filings.last().map_or("", |f| f.ipn.as_str()),
+            Kind::Catalogue | Kind::Raw => self.filings.last().map_or("", |f| f.ipn.as_str()),
             Kind::Designed => self.latest_locked().or_else(|| self.revisions.last()).map_or("", |r| r.ipn.as_str()),
         }
     }
@@ -435,7 +462,7 @@ impl Part {
     /// The form used for stock and BOMs: the latest locked revision's, else the draft's.
     pub fn effective_form(&self) -> (Form, &Factors) {
         match self.kind {
-            Kind::Catalogue => (self.form, &self.factors),
+            Kind::Catalogue | Kind::Raw => (self.form, &self.factors),
             Kind::Designed => {
                 self.latest_locked().or_else(|| self.revisions.last()).map_or((self.form, &self.factors), |r| (r.form, &r.factors))
             }
@@ -625,13 +652,13 @@ impl Part {
     /// IPN-09: file a catalogue part into the current year's tree; the old IPN stays an alias.
     pub fn refile(&mut self, scheme: &Scheme, tree: &YearTree, category_id: &str) -> Result<&Filing, PartError> {
         self.not_void()?;
-        if self.kind != Kind::Catalogue {
+        if self.kind == Kind::Designed {
             return Err(PartError::NotForKind("re-filing", "designed"));
         }
         if self.filings.last().is_some_and(|f| f.year == tree.year) {
             return Err(PartError::AlreadyCurrent);
         }
-        let ipn = format_ipn(scheme, Kind::Catalogue, tree, category_id, self.number, None)?;
+        let ipn = format_ipn(scheme, self.kind, tree, category_id, self.number, None)?;
         self.filings.push(Filing { year: tree.year, category_id: category_id.to_string(), ipn });
         Ok(self.filings.last().expect("just pushed"))
     }
@@ -645,11 +672,17 @@ impl Part {
                 if field == "tracking" && has_stock {
                     return Err(PartError::TrackingHasStock);
                 }
+                if field == "tracking" && self.kind == Kind::Raw {
+                    return Err(PartError::BadValue("raw material is always lot-tracked".into()));
+                }
+                if field == "kerf" && self.kind != Kind::Raw {
+                    return Err(PartError::NotForKind("a kerf", self.kind.name()));
+                }
                 if matches!(field, "manufacturer" | "mpn") && self.kind == Kind::Designed {
                     return Err(PartError::NotForKind("a manufacturer part number", "designed"));
                 }
-                if matches!(field, "build_hours") && self.kind == Kind::Catalogue {
-                    return Err(PartError::NotForKind("build time", "catalogue"));
+                if matches!(field, "build_hours") && self.kind != Kind::Designed {
+                    return Err(PartError::NotForKind("build time", self.kind.name()));
                 }
             }
             FieldScope::Revision => {
@@ -660,7 +693,9 @@ impl Part {
                         return Err(PartError::Locked(rev.letter.clone()));
                     }
                 } else if matches!(field, "bom" | "design_mass") {
-                    return Err(PartError::NotForKind(if field == "bom" { "a BOM" } else { "design mass" }, "catalogue"));
+                    return Err(PartError::NotForKind(if field == "bom" { "a BOM" } else { "design mass" }, self.kind.name()));
+                } else if field == "form" && self.kind == Kind::Raw {
+                    return Err(PartError::BadValue("raw material is counted in pieces; its shape is fixed".into()));
                 }
             }
         }
@@ -740,6 +775,13 @@ impl Part {
             "min_qty" => ser(to_value(std::mem::replace(&mut self.min_qty, parse_opt_qty(&value, "the minimum quantity")?)))?,
             "build_hours" => ser(to_value(std::mem::replace(&mut self.build_hours, parse_opt_qty(&value, "build time")?)))?,
             "lead_days" => ser(to_value(std::mem::replace(&mut self.lead_days, parse_opt_qty(&value, "lead time")?)))?,
+            "kerf" => {
+                let k = parse_opt_qty(&value, "the kerf")?;
+                if let Some(k) = k {
+                    check_kerf(k).map_err(|e| bad(&e.to_string()))?;
+                }
+                ser(to_value(std::mem::replace(&mut self.kerf, k)))?
+            }
             "source" => ser(to_value(std::mem::replace(
                 &mut self.source,
                 serde_json::from_value(value).map_err(|_| bad("source is make or buy"))?,
@@ -876,6 +918,11 @@ impl Part {
         if let Some(p) = self.est_price {
             return Some((p, PriceSource::Manual));
         }
+        // RAW-04: raw material's estimated price is per kilogram, set by hand; listings are per
+        // piece, and pieces differ.
+        if self.kind == Kind::Raw {
+            return None;
+        }
         let l = self.suppliers.iter().find(|l| l.preferred).or(self.suppliers.first())?;
         let pack_price = self.listing_price()?;
         let (form, factors) = self.effective_form();
@@ -905,13 +952,12 @@ pub enum FieldScope {
 pub fn field_scope(field: &str) -> Option<FieldScope> {
     Some(match field {
         "name" | "notes" | "est_price" | "min_qty" | "source" | "build_hours" | "lead_days" | "manufacturer" | "mpn" | "tracking"
-        | "suppliers" | "alternates" | "former_ipns" => FieldScope::Part,
+        | "suppliers" | "alternates" | "former_ipns" | "kerf" => FieldScope::Part,
         "description" | "form" | "factors" | "design_mass" | "parameters" | "bom" | "photos" => FieldScope::Revision,
         _ => return None,
     })
 }
 
-/// PART-06: parameter list limits.
 /// PART-06: the required templates in `templates` that `params` has no value for.
 pub fn missing_required(templates: &[super::ipn::ParamTemplate], params: &[Parameter]) -> Vec<String> {
     templates
@@ -934,6 +980,7 @@ pub fn check_required(templates: &[super::ipn::ParamTemplate], before: &[Paramet
     }
 }
 
+/// PART-06: parameter list limits.
 pub fn check_parameters(params: &[Parameter]) -> Result<(), PartError> {
     if params.len() > MAX_PARAMETERS {
         return Err(PartError::TooManyParameters);
@@ -990,7 +1037,7 @@ mod tests {
     use crate::inv::ipn::Category;
 
     fn scheme() -> Scheme {
-        Scheme { designed_letter: 'S', catalogue_letter: 'C', number_width: 5 }
+        Scheme { designed_letter: 'S', catalogue_letter: 'C', raw_letter: 'R', number_width: 5 }
     }
 
     fn tree(year: u8) -> YearTree {
@@ -1018,6 +1065,7 @@ mod tests {
             mpn: String::new(),
             copied_from: None,
             parameters: vec![],
+            shape: None,
         }
     }
 

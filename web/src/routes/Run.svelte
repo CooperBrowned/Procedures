@@ -30,6 +30,7 @@
   import { formatTime } from '../lib/time';
   import { confirmAction, feedback, toast } from '../lib/ui/feedback.svelte';
   import { fitToViewport } from '../lib/ui/fit';
+  import { labelDetail, labelExtra } from '../lib/inventory/raw';
 
   let {
     id,
@@ -100,7 +101,8 @@
         ipn: v.ipn,
         revision: v.part?.kind === 'designed' ? (v.part.revision ?? null) : null,
         name: v.part?.name ?? 'Part',
-        extra: v.item.serial ?? v.item.lot ?? null,
+        extra: labelExtra(v.item),
+        detail: labelDetail(v.item),
       }));
       labelsOpen = true;
     } catch (e) {

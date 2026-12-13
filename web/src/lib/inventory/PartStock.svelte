@@ -8,6 +8,8 @@
   import { inventory, money, projectionText, runoutText, STATUS_LABEL, type HistView, type Location, type Part, type PartStock } from './api';
   import type { InventoryLive } from './live.svelte';
   import StockHistory from './StockHistory.svelte';
+  import { blankFrom, blankText, pieceCode, sizeText, type Blank } from './raw';
+  import SizeFields from './SizeFields.svelte';
 
   // §24 on a part's page: what's on hand where, its value, the low-stock projection (STK-14),
   // Add stock (STK-08) and the part's stock history (STK-12).
@@ -22,9 +24,25 @@
   let history = $state<HistView[] | null>(null);
   let error = $state('');
 
+  // RAW-08: raw material's pieces, optionally only those a blank fits.
+  const shape = $derived(part.kind === 'raw' ? (part.shape ?? null) : null);
+  let fitsOpen = $state(false);
+  let fitsMm = $state<Record<string, string | null>>({});
+  let fits = $state<Blank | null>(null);
+  function findFits(e: SubmitEvent) {
+    e.preventDefault();
+    fits = shape ? blankFrom(shape, fitsMm) : null;
+    load();
+  }
+  function clearFits() {
+    fits = null;
+    fitsOpen = false;
+    load();
+  }
+
   async function load() {
     try {
-      stock = await api.partStock(part.id);
+      stock = await api.partStock(part.id, fits ? { fits: JSON.stringify(fits) } : {});
       error = '';
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
@@ -63,7 +81,7 @@
     showHistory = true;
     history = await api.partStockHistory(part.id).catch(() => []);
   }
-  const u = (q: string) => (unit === 'ea' ? q : `${q} ${unit}`);
+  const u = (q: string) => (shape ? `${q} piece${q === '1' ? '' : 's'}` : unit === 'ea' ? q : `${q} ${unit}`);
   const stockable = $derived(!part.is_mix && !part.void);
 </script>
 
@@ -71,12 +89,23 @@
   <section class="stack-tight" aria-labelledby="stock-heading">
     <div class="row wrap">
       <h2 class="grow" id="stock-heading">Stock</h2>
+      {#if shape && stock && (stock.items.length || fits)}<button class="button small" aria-expanded={fitsOpen} onclick={() => (fitsOpen = !fitsOpen)}>Find a size</button>{/if}
       {#if stock && (stock.items.length || history)}<button class="button small" onclick={openHistory}>Stock history</button>{/if}
       {#if canEdit}<button class="button small primary" onclick={startAdd}>Add stock</button>{/if}
     </div>
     {#if !stock}
       {#if error}<p class="error" role="alert">{error}</p>{:else}<p class="muted small">Loading…</p>{/if}
     {:else}
+      {#if shape && fitsOpen}
+        <form class="card stack-tight" onsubmit={findFits} aria-label="Find pieces that fit">
+          <SizeFields {shape} bind:values={fitsMm} legend="What you need to cut" />
+          <div class="row wrap">
+            <button class="button primary small">Find pieces</button>
+            {#if fits}<button type="button" class="button small" onclick={clearFits}>Show all</button>{/if}
+          </div>
+        </form>
+      {/if}
+      {#if fits}<p class="small" role="status" data-testid="fits">Pieces that fit {blankText(fits)}: {stock.items.length || 'none'}.</p>{/if}
       <p class="stock-summary">
         <strong data-testid="available">{u(stock.available)}</strong> available
         {#if stock.value && stock.value !== '0'}<span class="muted">{' · '}worth {money(stock.value)}</span>{/if}
@@ -85,15 +114,17 @@
       {#if stock.projection}
         <p class="small" class:low-note={stock.projection.kind === 'below'}>{projectionText(stock.projection)}</p>
       {/if}
-      {#if stock.items.length}<p class="small" data-testid="runout">{runoutText(stock.runout)}</p>{/if}
+      {#if stock.items.length && !shape}<p class="small" data-testid="runout">{runoutText(stock.runout)}</p>{/if}
       {#if stock.items.length}
         <ul class="list card stock-items">
           {#each stock.items as v (v.item.id)}
             <li>
               <a class="row wrap" href={`/w/${workspaceId}/stock/${v.item.id}`} onclick={navigate}>
-                <span class="mono">{v.item.serial ?? v.item.lot ?? 'Untracked'}</span>
+                <span class="mono">{pieceCode(v.item) ?? 'Untracked'}</span>
                 {#if v.letter}<span class="tag">Rev {v.letter}</span>{/if}
                 <span>{u(v.item.qty)}</span>
+                {#if v.item.size}<span class="piece-size" data-testid="piece-size">{v.item.qty === '1' ? '' : 'each '}{sizeText(v.item.size)}</span>{/if}
+                {#if v.yield}<span class="tag" title="Blanks one piece gives, with the kerf">{v.yield_exact ? '' : 'about '}{v.yield} per piece</span>{/if}
                 <span class="small muted grow">{v.location?.join(' › ') ?? (v.item.status === 'installed' ? 'Installed' : '')}</span>
                 {#if v.item.status !== 'ok'}<span class="tag" class:tag-warn={v.item.status === 'damaged'}>{STATUS_LABEL[v.item.status]}</span>{/if}
                 {#if v.item.expiry}<span class="small" class:low-note={v.item.expiry < new Date().toISOString().slice(0, 10)}>exp. {v.item.expiry}</span>{/if}

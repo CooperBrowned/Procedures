@@ -14,6 +14,7 @@ use procedures_core::inv::location::{self, Location, LocationError, ROOT_ID};
 use procedures_core::inv::order::{natural_cmp, stock_cmp, StockKey, StockSort};
 use procedures_core::inv::part::{Part, PartError};
 use procedures_core::inv::qty::Qty;
+use procedures_core::inv::raw::{Blank, CutAt, Size};
 use procedures_core::inv::serials::{project, Projection, Series};
 use procedures_core::inv::stock::{apply_batch, Status, StockError, StockItem, StockOp, StockState, Tracking};
 use procedures_core::inv::units::to_canonical;
@@ -97,6 +98,9 @@ pub(super) struct AddBody {
     notes: String,
     #[serde(default)]
     photos: Vec<String>,
+    /// RAW-02: raw material: the size of each piece (then `qty` counts pieces).
+    #[serde(default)]
+    size: Option<Size>,
 }
 
 impl AddBody {
@@ -126,6 +130,7 @@ impl AddBody {
             location_id,
             notes: String::new(),
             photos: vec![],
+            size: None,
         }
     }
 }
@@ -145,6 +150,13 @@ struct OpBody {
     status: Option<Status>,
     #[serde(default)]
     reason: Option<String>,
+    /// RAW-05: what to cut, where, and whether what's left is scrap.
+    #[serde(default)]
+    blank: Option<Blank>,
+    #[serde(default)]
+    at: Option<CutAt>,
+    #[serde(default)]
+    scrap_rest: bool,
 }
 
 #[derive(Deserialize)]
@@ -190,6 +202,10 @@ pub(super) struct HistRow {
     ms: i64,
     run_id: Option<String>,
     note: Option<String>,
+    #[serde(default)]
+    size_b: Option<String>,
+    #[serde(default)]
+    size_a: Option<String>,
 }
 
 /// The outcome of a posting.
@@ -245,7 +261,9 @@ fn stock_clause(url: &Url, part: Option<&str>) -> (String, Vec<SqlStorageValue>)
     }
     if let Some(q) = query("q") {
         let like = format!("%{}%", q.trim().to_lowercase().replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
-        clause += " AND (lower(coalesce(serial, '')) LIKE ? ESCAPE '\\' OR lower(coalesce(lot, '')) LIKE ? ESCAPE '\\'
+        // RAW-06: an offcut is found by its lot and piece, `lt3-1`.
+        clause += " AND (lower(coalesce(serial, '')) LIKE ? ESCAPE '\\'
+                     OR lower(coalesce(lot, '') || coalesce('-' || json_extract(json, '$.piece'), '')) LIKE ? ESCAPE '\\'
                      OR part_id IN (SELECT id FROM parts WHERE search LIKE ? ESCAPE '\\'))";
         args.extend([like.clone().into(), like.clone().into(), like.into()]);
     }
@@ -281,6 +299,11 @@ impl WorkspaceRoom {
         sql.exec("CREATE INDEX IF NOT EXISTS stock_hist_run ON stock_hist(run_id)", None)?;
         sql.exec("CREATE INDEX IF NOT EXISTS stock_hist_loc_a ON stock_hist(loc_after, seq)", None)?;
         sql.exec("CREATE INDEX IF NOT EXISTS stock_hist_loc_b ON stock_hist(loc_before, seq)", None)?;
+        // RAW-05: a raw piece's size before and after (JSON), when it changed.
+        if sql.exec("SELECT size_b, size_a FROM stock_hist LIMIT 0", None).is_err() {
+            sql.exec("ALTER TABLE stock_hist ADD COLUMN size_b TEXT", None)?;
+            sql.exec("ALTER TABLE stock_hist ADD COLUMN size_a TEXT", None)?;
+        }
         // STK-14: amounts used per part (positive), for the projection.
         sql.exec("CREATE TABLE IF NOT EXISTS usage (part_id TEXT NOT NULL, ms INTEGER NOT NULL, qty INTEGER NOT NULL)", None)?;
         sql.exec("CREATE INDEX IF NOT EXISTS usage_part ON usage(part_id, ms)", None)?;
@@ -440,10 +463,9 @@ impl WorkspaceRoom {
     fn item_label(&self, st: &StockState, item_id: &str) -> String {
         let Some(it) = st.items.get(item_id) else { return item_id.to_string() };
         let name = self.load_part(&it.part_id).ok().flatten().map(|(p, _)| p.name).unwrap_or_default();
-        match (&it.serial, &it.lot) {
-            (Some(s), _) => format!("{name} {s}"),
-            (_, Some(l)) => format!("{name} {l}"),
-            _ => name,
+        match it.code() {
+            Some(c) => format!("{name} {c}"),
+            None => name,
         }
     }
 
@@ -507,9 +529,17 @@ impl WorkspaceRoom {
             let names: BTreeSet<&str> = ops.iter().filter(|o| o.item_ids().contains(&it.id.as_str())).map(|o| o.name()).collect();
             let status = serde_json::to_value(it.status)?.as_str().unwrap_or("ok").to_string();
             let opt = |v: Option<&String>| v.map_or(SqlStorageValue::Null, |s| s.as_str().into());
+            // RAW-05/06: sizes when a cut changed them, or an offcut came from one.
+            let size_b = b.and_then(|b| b.size.as_ref()).filter(|s| Some(*s) != it.size.as_ref()).map(serde_json::to_string).transpose()?;
+            let size_a = it
+                .size
+                .as_ref()
+                .filter(|_| size_b.is_some() || (b.is_none() && it.piece.is_some()))
+                .map(serde_json::to_string)
+                .transpose()?;
             self.sql().exec(
-                "INSERT OR REPLACE INTO stock_hist (seq, item_id, part_id, loc_before, loc_after, ops, before_q, after_q, status, actor, ms, run_id, note)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT OR REPLACE INTO stock_hist (seq, item_id, part_id, loc_before, loc_after, ops, before_q, after_q, status, actor, ms, run_id, note, size_b, size_a)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 vec![
                     (entry.seq as i64).into(),
                     it.id.as_str().into(),
@@ -524,6 +554,8 @@ impl WorkspaceRoom {
                     (t as i64).into(),
                     opt(run_id.as_ref()),
                     opt(note.as_ref()),
+                    opt(size_b.as_ref()),
+                    opt(size_a.as_ref()),
                 ],
             )?;
         }
@@ -587,8 +619,12 @@ impl WorkspaceRoom {
         }
         let p = parts.get(&it.part_id).and_then(|x| x.as_ref());
         let rev = p.and_then(|(p, _)| it.revision_id.as_deref().and_then(|r| p.revision(r)));
+        // RAW-04: a piece's mass from its size.
+        let mass = it.size.as_ref().and_then(|s| p.and_then(|(p, _)| s.mass(p.factors.density, p.factors.areal_density)));
         Ok(json!({
             "item": it,
+            "code": it.code(),
+            "piece_mass": mass,
             "part": p.map(|(p, u)| summary(p, *u)),
             "ipn": rev.map_or_else(|| p.map(|(p, _)| p.current_ipn().to_string()).unwrap_or_default(), |r| r.ipn.clone()),
             "letter": rev.map(|r| r.letter.clone()),
@@ -653,7 +689,7 @@ impl WorkspaceRoom {
             out.push(json!({
                 "row": r,
                 "part": names[&r.part_id],
-                "serial": item.as_ref().and_then(|i| i.serial.clone().or(i.lot.clone())),
+                "serial": item.as_ref().and_then(StockItem::code),
                 "from": r.loc_before.as_deref().map(|l| location::path(&locs, l).join(" › ")),
                 "to": r.loc_after.as_deref().map(|l| location::path(&locs, l).join(" › ")),
             }));
@@ -754,7 +790,7 @@ impl WorkspaceRoom {
             first: &'a StockItem,
             total: Qty,
             n: usize,
-            codes: Vec<&'a str>,
+            codes: Vec<String>,
             places: BTreeSet<&'a [String]>,
             installed: usize,
             damaged: usize,
@@ -784,7 +820,7 @@ impl WorkspaceRoom {
             };
             g.total = g.total.checked_add(it.qty).unwrap_or(g.total);
             g.n += 1;
-            if let Some(c) = it.serial.as_deref().or(it.lot.as_deref()) {
+            if let Some(c) = it.code() {
                 g.codes.push(c);
             }
             if it.location_id.is_some() {
@@ -830,7 +866,8 @@ impl WorkspaceRoom {
                 "installed": g.installed,
                 "damaged": g.damaged,
                 "expiry": g.expiry,
-                "runout": self.runout(&it.part_id, Some(it.revision_id.as_deref()))?,
+                // RAW-11: raw material's pieces change size, not number.
+                "runout": if p.is_some_and(|(p, _)| p.kind == Kind::Raw) { Value::Null } else { self.runout(&it.part_id, Some(it.revision_id.as_deref()))? },
             }));
         }
         Ok(out)
@@ -1119,6 +1156,28 @@ impl WorkspaceRoom {
                         let Some(to) = b.to_location_id.clone() else { return Ok(Some(fail(400, "choose where it goes")?)) };
                         vec![StockOp::Uninstall { item_id: it.id.clone(), to_location_id: to }]
                     }
+                    // RAW-05/06: cut a blank from one piece.
+                    "cut" => {
+                        let Some((p, _)) = self.load_part(&it.part_id)? else { return Ok(Some(fail(404, "no such part")?)) };
+                        let (Some(shape), Some(blank)) = (p.shape, b.blank.clone()) else {
+                            return Ok(Some(fail(400, "only raw material is cut; give the blank's size")?));
+                        };
+                        if let Err(e) = blank.validate(shape) {
+                            return Ok(Some(fail(400, e.to_string())?));
+                        }
+                        let several = it.qty > Qty::whole(1);
+                        vec![StockOp::Cut {
+                            item_id: it.id.clone(),
+                            blank,
+                            at: b.at.clone(),
+                            kerf: p.kerf_mm(),
+                            offcut_id: if several { Some(id()?) } else { None },
+                            piece: if several { Some(self.next_piece(&it.part_id, it.lot.as_deref())?) } else { None },
+                            scrap_rest: b.scrap_rest,
+                            reason: reason.clone(),
+                            used_for: None,
+                        }]
+                    }
                     _ => return Ok(Some(fail(404, "not found")?)),
                 };
                 match self.post(settings, &caller.user_id, ops, None, reason)? {
@@ -1143,7 +1202,20 @@ impl WorkspaceRoom {
                 let sort = query("sort").and_then(|s| StockSort::parse(&s)).unwrap_or(StockSort::Location);
                 let locs = self.locations()?;
                 let (clause, args) = stock_clause(url, Some(pid));
-                let views = self.stock_list(&clause, args, sort, &caller.user_id, &locs)?;
+                let mut views = self.stock_list(&clause, args, sort, &caller.user_id, &locs)?;
+                // RAW-08: only the pieces a blank fits (`fits`, a blank as JSON), each with how many
+                // it gives.
+                if let Some(f) = query("fits") {
+                    let Ok(blank) = serde_json::from_str::<Blank>(&f) else { return Ok(Some(fail(400, "fits is a blank's size")?)) };
+                    let kerf = p.kerf_mm();
+                    views.retain_mut(|v| {
+                        let size: Option<Size> = serde_json::from_value(v["item"]["size"].clone()).ok();
+                        let Some((n, exact)) = size.map(|s| s.yield_of(&blank, kerf)).filter(|(n, _)| *n > 0) else { return false };
+                        v["yield"] = json!(n);
+                        v["yield_exact"] = json!(exact);
+                        true
+                    });
+                }
                 let available = self.available(pid, rev.as_deref())?;
                 let runout = self.runout(pid, rev.as_deref().map(Some))?;
                 let value = items.iter().filter(|i| StockState::is_available(i)).try_fold(Qty::ZERO, |a, i| match i.unit_price {
@@ -1245,6 +1317,22 @@ impl WorkspaceRoom {
     }
 
     /// STK-09: the next serial or lot number for a part (across all its revisions).
+    /// RAW-06: the next piece number in a lot.
+    pub(super) fn next_piece(&self, part_id: &str, lot: Option<&str>) -> Result<u32> {
+        #[derive(Deserialize)]
+        struct N {
+            n: Option<i64>,
+        }
+        let rows: Vec<N> = self
+            .sql()
+            .exec(
+                "SELECT MAX(json_extract(json, '$.piece')) AS n FROM items WHERE part_id = ? AND lot IS ?",
+                vec![part_id.into(), lot.map_or(SqlStorageValue::Null, |l| l.into())],
+            )?
+            .to_array()?;
+        Ok(rows.first().and_then(|r| r.n).unwrap_or(0) as u32 + 1)
+    }
+
     pub(super) fn next_number(&self, part_id: &str, series: Series) -> Result<String> {
         #[derive(Deserialize)]
         struct N {
@@ -1276,8 +1364,18 @@ impl WorkspaceRoom {
         if p.is_mix {
             return fail(400, "a recipe is made inside whatever uses it and never stocked");
         }
+        // RAW-02: raw material comes as pieces of one size.
+        let size = match (p.shape, b.size.clone()) {
+            (Some(shape), Some(s)) => match s.validate(shape) {
+                Ok(()) => Some(s),
+                Err(e) => return fail(400, e.to_string()),
+            },
+            (Some(_), None) => return fail(400, "give the size of the pieces"),
+            (None, Some(_)) => return fail(400, "only raw material has piece sizes"),
+            (None, None) => None,
+        };
         let revision_id = match p.kind {
-            Kind::Catalogue => None,
+            Kind::Catalogue | Kind::Raw => None,
             Kind::Designed => {
                 let r = match &b.revision_id {
                     Some(r) => p.revision(r),
@@ -1311,6 +1409,7 @@ impl WorkspaceRoom {
             _ => return fail(400, "enter a quantity, or a number of packs of one supplier listing"),
         };
         let qty = match qty {
+            Ok(q) if size.is_some() && !q.is_whole() => return fail(400, "raw material is counted in whole pieces"),
             Ok(q) if q.is_positive() => q,
             Ok(_) => return fail(400, StockError::NotPositive.to_string()),
             Err(e) => return fail(400, e.to_string()),
@@ -1353,6 +1452,8 @@ impl WorkspaceRoom {
             notes: b.notes.chars().take(10_000).collect(),
             photos: b.photos,
             created_ms: t,
+            size,
+            piece: None,
         };
         let mut ops = Vec::new();
         match p.tracking {

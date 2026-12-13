@@ -7,6 +7,8 @@
   import { inventory, locationOptions, type Location, type Part, type StockItem } from './api';
   import LocationSelect from './LocationSelect.svelte';
   import { recentLocations, useLocation, useStockPart } from './remember';
+  import { labelDetail, labelExtra, sizeFrom, sizeText } from './raw';
+  import SizeFields from './SizeFields.svelte';
 
   // STK-08: add stock — an amount in any unit the part takes, or packs of a supplier listing;
   // the total paid gives the unit price. Serial and lot numbers are assigned by the server
@@ -52,6 +54,10 @@
   let notes = $state('');
   let error = $state('');
   let busy = $state(false);
+  // RAW-02: raw material comes as a number of pieces of one size.
+  const shape = $derived(part.kind === 'raw' ? (part.shape ?? null) : null);
+  let sizeMm = $state<Record<string, string | null>>({});
+  let resets = $state(0);
 
   // Reset when the dialog opens (and only then: untrack keeps the fields from resetting each other).
   $effect(() => {
@@ -65,6 +71,7 @@
       qtyUnit = '';
       listing = part.suppliers.find((s) => s.preferred)?.id ?? part.suppliers[0]?.id ?? '';
       added = null;
+      resets++;
       // The last location used on this device in this workspace, if it's still there.
       recent = recentLocations(workspaceId);
       const live = locationOptions(locations).map((o) => o.id);
@@ -74,10 +81,13 @@
 
   async function submit(e: SubmitEvent) {
     e.preventDefault();
+    const size = shape ? sizeFrom(shape, sizeMm) : null;
+    if (shape && !size) return void (error = 'Give every dimension of the pieces.');
     busy = true;
     error = '';
     try {
       const r = await inventory(workspaceId).addStock({
+        ...(size ? { size } : {}),
         part_id: part.id,
         revision_id: part.kind === 'designed' ? revision : null,
         ...(mode === 'amount' ? { qty: qty.trim(), unit: qtyUnit.trim() } : { listing_id: listing, packs: packs.trim() }),
@@ -107,8 +117,8 @@
     {@const first = added.items[0]}
     <div class="stack">
       <p role="status">
-        Added {added.items.length > 1 ? `${added.items.length} items (${total}${unit === 'ea' ? '' : ` ${unit}`})` : `${first?.qty ?? ''}${unit === 'ea' ? '' : ` ${unit}`}`} of
-        <strong>{part.name}</strong>{added.where ? ` to ${added.where}` : ''}{first?.lot ? ` · lot ${first.lot}` : ''}{first?.serial ? ` · serial ${first.serial}${added.items.length > 1 ? ` to ${added.items.at(-1)?.serial}` : ''}` : ''}.
+        Added {shape ? `${total} piece${total === 1 ? '' : 's'}` : added.items.length > 1 ? `${added.items.length} items (${total}${unit === 'ea' ? '' : ` ${unit}`})` : `${first?.qty ?? ''}${unit === 'ea' ? '' : ` ${unit}`}`} of
+        <strong>{part.name}</strong>{first?.size ? `, ${first.qty === '1' ? '' : 'each '}${sizeText(first.size)},` : ''}{added.where ? ` to ${added.where}` : ''}{first?.lot ? ` · lot ${first.lot}` : ''}{first?.serial ? ` · serial ${first.serial}${added.items.length > 1 ? ` to ${added.items.at(-1)?.serial}` : ''}` : ''}.
       </p>
       <div class="row wrap dialog-actions">
         <button class="button" onclick={() => (labelsOpen = true)}>Print label{added.items.length > 1 ? 's' : ''}</button>
@@ -135,13 +145,18 @@
           </select>
         </label>
       {/if}
-      {#if part.suppliers.length}
+      {#if shape}
+        {#key resets}<SizeFields {shape} bind:values={sizeMm} legend="Size of each piece" />{/key}
+      {/if}
+      {#if part.suppliers.length && !shape}
         <div class="seg" role="group" aria-label="How much">
           <button type="button" class="seg-btn" aria-pressed={mode === 'amount'} onclick={() => (mode = 'amount')}>Amount</button>
           <button type="button" class="seg-btn" aria-pressed={mode === 'packs'} onclick={() => (mode = 'packs')}>Packs</button>
         </div>
       {/if}
-      {#if mode === 'amount'}
+      {#if shape}
+        <label>Pieces <input class="short" bind:value={qty} inputmode="numeric" required placeholder="1" /></label>
+      {:else if mode === 'amount'}
         <div class="row">
           <label class="grow">Quantity <input bind:value={qty} inputmode="decimal" required placeholder={part.tracking === 'serial' ? 'Number of units' : ''} /></label>
           <!-- Counted parts with a unit mass can be entered by weight in g (count-stock.md). -->
@@ -163,7 +178,7 @@
           {#if part.tracking === 'serial'}Serial numbers start at <strong class="mono">{next}</strong>. They continue across revisions and never restart.{:else}This becomes lot <strong class="mono">{next}</strong>.{/if}
         </p>
       {/if}
-      <label>Total paid (USD) <input bind:value={total} inputmode="decimal" placeholder="Optional: gives the unit price" /></label>
+      <label>Total paid (USD) <input bind:value={total} inputmode="decimal" placeholder={shape ? 'Optional: gives the price per piece' : 'Optional: gives the unit price'} /></label>
       <LocationSelect {locations} bind:value={location} {recent} {workspaceId} />
       <details>
         <summary>Supplier, lot and expiry</summary>
@@ -195,7 +210,8 @@
       ipn: rev?.ipn ?? part.filings.at(-1)?.ipn ?? '',
       revision: rev?.letter ?? null,
       name: part.name,
-      extra: it.serial ?? it.lot ?? null,
+      extra: labelExtra(it),
+      detail: labelDetail(it),
     }))}
   />
 {/if}

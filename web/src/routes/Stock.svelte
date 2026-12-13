@@ -141,7 +141,7 @@
                   {#if g.installed}<span class="tag">{g.items > 1 ? `${g.installed} installed` : 'Installed'}</span>{/if}
                 </span>
                 <span class="item-meta">
-                  <span class="mono">{g.ipn}</span>{' · '}<strong>{g.total}{g.unit && g.unit !== 'ea' ? ` ${g.unit}` : ''}</strong>
+                  <span class="mono">{g.ipn}</span>{' · '}<strong>{g.total}{g.part?.shape ? ` piece${g.total === '1' ? '' : 's'}` : g.unit && g.unit !== 'ea' ? ` ${g.unit}` : ''}</strong>
                   {#if g.codes.length}{' · '}{#if count(g)}{`${count(g)}: `}{/if}<span class="mono">{g.codes.join(', ')}{g.more_codes ? '…' : ''}</span>{/if}
                   {#if g.location}{' · '}{g.location.join(' › ')}{:else if g.places > 1}{' · '}{g.places} places{/if}
                   {#if runoutShort(g.runout)}{' · '}<span class="runout">{runoutShort(g.runout)}</span>{/if}

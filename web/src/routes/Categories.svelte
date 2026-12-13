@@ -168,7 +168,7 @@
     feedback.toast(err || 'Code lengths saved', err ? 'error' : undefined);
   }
 
-  let scheme = $state({ designed_letter: '', catalogue_letter: '', number_width: 5 });
+  let scheme = $state({ designed_letter: '', catalogue_letter: '', raw_letter: 'R', number_width: 5 });
   $effect(() => {
     if (settings) scheme = { ...settings.scheme };
   });
@@ -351,9 +351,11 @@
         <div class="row wrap">
           <label>Designed letter <input class="mono short" bind:value={scheme.designed_letter} maxlength="1" disabled={settings.parts > 0} /></label>
           <label>Catalogue letter <input class="mono short" bind:value={scheme.catalogue_letter} maxlength="1" disabled={settings.parts > 0} /></label>
+          <label>Raw material letter <input class="mono short" bind:value={scheme.raw_letter} maxlength="1" disabled={!!settings.raw_parts} /></label>
           <label>Number digits <input class="short" type="number" min="4" max="6" bind:value={scheme.number_width} disabled={settings.parts > 0} /></label>
         </div>
-        {#if settings.parts > 0}<p class="small muted">Fixed once the first part exists.</p>{:else}<div class="row"><button class="button">Save format</button></div>{/if}
+        {#if settings.parts > 0}<p class="small muted">Fixed once the first part exists{settings.raw_parts ? '' : ', except the raw material letter, until the first raw part'}.</p>{/if}
+        {#if !settings.parts || !settings.raw_parts}<div class="row"><button class="button">Save format</button></div>{/if}
       </form>
 
       <h2>Year stamp</h2>

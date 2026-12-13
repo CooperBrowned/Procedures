@@ -3,6 +3,7 @@
   import { navigate } from '../router.svelte';
   import { formatTime } from '../time';
   import { inventory, OP_LABEL, STATUS_LABEL, type HistView } from './api';
+  import { sizeShort } from './raw';
 
   // STK-12: stock history for an item, a part or a location, filterable by operation and
   // person, and exportable as CSV (TRC-04).
@@ -88,6 +89,10 @@
             {#if r.row.status !== 'ok'}{' · '}{STATUS_LABEL[r.row.status]}{/if}
             {#if r.row.note}{' · '}<em>{r.row.note}</em>{/if}
           </span>
+          {#if r.row.size_b || r.row.size_a}
+            <!-- RAW-05: what the cut did to the piece. -->
+            <span class="small piece-size" data-testid="hist-size">{r.row.size_b ? sizeShort(JSON.parse(r.row.size_b)) : ''}{r.row.size_b && r.row.size_a ? ' → ' : ''}{r.row.size_a ? sizeShort(JSON.parse(r.row.size_a)) : r.row.size_b ? 'used up' : ''}</span>
+          {/if}
         </li>
       {/each}
     </ol>
