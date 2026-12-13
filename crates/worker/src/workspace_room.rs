@@ -29,7 +29,7 @@ use procedures_core::inv::ledger::{verify_chain, LedgerBody, LedgerEntry, GENESI
 use procedures_core::inv::order::{natural_cmp, PartSort};
 use procedures_core::inv::part::{create, param_matches, NewPart, Part, PartError, Source};
 use procedures_core::inv::qty::Qty;
-use procedures_core::inv::stock::Tracking;
+use procedures_core::inv::stock::{Status, Tracking};
 use procedures_core::inv::units::{to_canonical, Factors, Form};
 use procedures_core::workspace::WsRole;
 use serde::{Deserialize, Serialize};
@@ -43,6 +43,8 @@ const LEASE_MS: u64 = 30_000;
 const ROLE_RECHECK_MS: u64 = 60_000;
 /// Parts per list page.
 const LIST_LIMIT: i64 = 200;
+/// UI-09: how many recent parts and items Home shows.
+const RECENT_LIMIT: usize = 8;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Settings {
@@ -285,6 +287,7 @@ impl WorkspaceRoom {
             None,
         )?;
         sql.exec("CREATE INDEX IF NOT EXISTS edits_by_id ON edits(kind, id, ms)", None)?;
+        sql.exec("CREATE INDEX IF NOT EXISTS edits_by_user ON edits(user_id, ms)", None)?;
         #[derive(Deserialize)]
         struct Done {
             #[allow(dead_code)]
@@ -989,6 +992,50 @@ impl WorkspaceRoom {
                 )
                 .await;
                 reply(&json!({ "year": next.year }), 200)
+            }
+
+            // UI-09: the parts and stock items I edited last, newest first, for Home. Voided parts
+            // and items no longer in stock (used up, scrapped) are left out.
+            (Method::Get, ["recent"]) => {
+                #[derive(Deserialize)]
+                struct Edit {
+                    kind: String,
+                    id: String,
+                    ms: i64,
+                }
+                let edits: Vec<Edit> = self
+                    .sql()
+                    .exec(
+                        "SELECT kind, id, ms FROM edits WHERE user_id = ? ORDER BY ms DESC LIMIT 40",
+                        vec![caller.user_id.as_str().into()],
+                    )?
+                    .to_array()?;
+                let locs = self.locations()?;
+                let mut parts = BTreeMap::new();
+                let mut out = Vec::new();
+                for e in edits {
+                    if out.len() >= RECENT_LIMIT {
+                        break;
+                    }
+                    match e.kind.as_str() {
+                        "part" => {
+                            if let Some((p, u)) = self.load_part(&e.id)? {
+                                if p.void.is_none() {
+                                    out.push(json!({ "kind": "part", "ms": e.ms, "part": summary(&p, u) }));
+                                }
+                            }
+                        }
+                        "item" => {
+                            if let Some(it) = self.load_item(&e.id)? {
+                                if !matches!(it.status, Status::Scrapped | Status::Consumed) {
+                                    out.push(json!({ "kind": "item", "ms": e.ms, "view": self.item_view(&it, &locs, &mut parts)? }));
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                reply(&out, 200)
             }
 
             // ---- Parts (§21) ----------------------------------------------------------------

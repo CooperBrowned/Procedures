@@ -250,7 +250,7 @@ export function startBackgroundCache() {
 
 export interface RecentItems<R> {
   runs: R[];
-  procedures: { id: string; title: string; usedAt: number }[];
+  procedures: { id: string; title: string; usedAt: number; workspace_id: string | null }[];
 }
 
 /** Runs and procedures this device opened or changed, most recent first. */
@@ -264,8 +264,8 @@ export async function recentItems<R = unknown>(limit = 5): Promise<RecentItems<R
       const summary = (r.data as { summary?: R } | null)?.summary;
       if (summary && runs.length < limit) runs.push(summary);
     } else if (/^\/api\/procedures\/[^/]+$/.test(r.path)) {
-      const d = r.data as { id?: string; title?: string } | null;
-      if (d?.id && d.title && procedures.length < limit) procedures.push({ id: d.id, title: d.title, usedAt: r.usedAt });
+      const d = r.data as { id?: string; title?: string; workspace?: { id?: string } | null } | null;
+      if (d?.id && d.title && procedures.length < limit) procedures.push({ id: d.id, title: d.title, usedAt: r.usedAt, workspace_id: d.workspace?.id ?? null });
     }
   }
   return { runs, procedures };

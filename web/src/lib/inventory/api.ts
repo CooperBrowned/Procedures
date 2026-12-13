@@ -730,6 +730,8 @@ export function inventory(ws: string) {
     moveMany: (item_ids: string[], to_location_id: string) => call<{ items: StockItem[] }>(`${base}/stock/move`, post({ item_ids, to_location_id })),
     partStock: (id: string) => call<PartStock>(`${part(id)}/stock`),
     partStockHistory: (id: string, op?: string) => call<HistView[]>(`${part(id)}/stock-history${op ? `?op=${enc(op)}` : ''}`),
+    /** UI-09: the parts and stock items I edited last, newest first. */
+    recent: () => call<({ kind: 'part'; ms: number; part: PartSummary } | { kind: 'item'; ms: number; view: ItemView })[]>(`${base}/recent`),
     lowStock: () => call<{ low: LowStockRow[]; watch: LowStockRow[] }>(`${base}/low-stock`),
     buildCheck: (id: string, rev: string, qty: string) => call<BuildCheckView>(`${part(id)}/revisions/${enc(rev)}/build-check?qty=${enc(qty)}`),
     verify: () => call<{ ok: boolean; entries?: number; broken_at?: number }>(`${base}/ledger/verify`),

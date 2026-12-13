@@ -78,7 +78,8 @@ test('lbl_06 a label prints on the P21 in one click once the printer is picked',
   await page.getByRole('button', { name: 'More actions' }).click();
   await page.getByRole('menuitem', { name: 'Label…' }).click();
   const dialog = page.getByRole('dialog');
-  await dialog.getByLabel('Label size').selectOption({ label: 'Nelko P21 (14 × 40 mm)' });
+  // The P21 is the default size.
+  await expect(dialog.getByLabel('Label size')).toHaveValue('p21');
   await expect(dialog.getByRole('img', { name: /Preview/ })).toHaveAttribute('src', /^data:image\/png/);
   await expect(dialog.getByRole('button', { name: 'PDF' })).not.toHaveClass(/primary/);
   await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));

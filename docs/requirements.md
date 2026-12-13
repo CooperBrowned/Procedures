@@ -306,6 +306,7 @@ Late events are compared to the run's completion event using HLC.
 - **UI-06** Destructive or irreversible actions (lock revision, skip, complete run, mark inactive) SHALL always require explicit confirmation, as specified per feature.
 - **UI-07** Lists SHALL support search by title across procedures the user can access, with inactive items excluded unless "Show inactive" is on.
 - **UI-08** The procedure lists (a workspace's Procedures, a folder, Shared with me) and the run lists (the Runs page, a procedure's runs) SHALL offer a **sort order**. Procedures: recently edited by me (the default; what I edited most recently first, then the rest by their last edit by anyone), recently edited by anyone, newest, oldest, name A–Z, name Z–A; folders stay first, by name. Runs: recently worked on by me (the default; anything I recorded in a run counts), recently changed by anyone, deadline soonest (open runs first), newest, oldest, and by serial (procedure, revision, run number). Creating, renaming, describing, moving, locking or (de)activating a procedure or revision and editing its draft count as editing it. Names compare naturally (`Test 9` before `Test 10`). A procedure list's order is kept in the URL; the Runs page remembers its order on the device with its filters.
+- **UI-09** A workspace's Home SHALL list what I **edited or worked on lately** there, from any device: procedures, runs, parts and stock items (not voided parts or used-up and scrapped items), newest first, each marked with its kind and when, opening its page. Procedures this device opened are included. Only my own edits count, and only members see the list.
 
 ---
 
@@ -511,6 +512,7 @@ Method: **A** = automated test (unit/integration/E2E in CI), **M** = manual test
 | UI-06 | Each irreversible action requires confirmation | A |
 | UI-07 | Search finds by title, honors inactive filter and permissions | A |
 | UI-08 | Procedure and run lists sort by each order, by default what I edited or worked on last; draft editing and comments count | A |
+| UI-09 | Recent lists my own procedures, runs, parts and items, newest first, this workspace only, members only (integration); Home shows and opens them (E2E) | A |
 | PLAT-01..02 | Deployed on Workers Free, custom domain, HTTPS + HSTS | I |
 | PLAT-03 | Server CPU per request p99 under the free limit in load test | A |
 | PLAT-04 | CI fails if wasm bundle exceeds the limit | A |
@@ -835,7 +837,7 @@ Part II adds workspaces, a parts catalogue, part numbers, BOMs, stock, and proce
 - **LBL-03** Each part and stock item SHALL export a **3D text label** (IPN, revision, name; no QR) as **STL** and **3MF**, generated in the browser, 0.1 or 0.2 mm thick, at the smallest legible size for a 0.4 mm nozzle **[ASSUMED: 4 mm cap height]**; the user scales it in the slicer.
 - **LBL-04** The app SHALL have an in-app camera **scanner** using a bundled decoder (works in iOS Safari), reachable from the search box, and a **scan-to-move** mode: scan an item, then scan a location. On a touch screen the scanner SHALL open on the camera without focusing the typed-code field (no keyboard over the camera); with a mouse that field SHALL have focus, so a USB scanner can type into it.
 - **LBL-05** One **search box** SHALL search procedures, parts and stock across the user's workspaces: name, any IPN, bare number, MPN, SKU and parameter values.
-- **LBL-06** The label dialog SHALL print straight to a **Nelko P21** (14 × 40 mm labels) over Bluetooth, where the browser offers Web Serial (Chrome or Edge on a computer or Android): pick the printer once, then **Print on P21** prints without leaving the app. The label is drawn on the printer's own 96 × 320 dot grid with the QR at a whole number of dots per module; the darkness is adjustable and remembered on the device; a closed lid, an empty roll or a busy printer is reported in words; several labels print one after another. Elsewhere (iPhone, Safari, Firefox) the dialog says so and offers the other formats.
+- **LBL-06** The label dialog SHALL print straight to a **Nelko P21** (14 × 40 mm labels) over Bluetooth, where the browser offers Web Serial (Chrome or Edge on a computer or Android): pick the printer once, then **Print on P21** prints without leaving the app. The label is drawn on the printer's own 96 × 320 dot grid with the QR at a whole number of dots per module; the darkness is adjustable and remembered on the device; a closed lid, an empty roll or a busy printer is reported in words; several labels print one after another. The P21 is the default label size; a size picked is remembered on the device. Elsewhere (iPhone, Safari, Firefox) the dialog says so and offers the other formats.
 
 ## 28. Traceability, import and export (`TRC`)
 

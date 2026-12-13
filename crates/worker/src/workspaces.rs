@@ -152,6 +152,49 @@ pub async fn drafts(req: &Request, env: &Env, id: &str) -> Result<Response, ApiE
     http::json(&rows)
 }
 
+/// GET /api/workspaces/{id}/recent — UI-09: the procedures and runs I edited or worked on last in
+/// this workspace, newest first, at most 8 of each, for Home (parts and stock come from the
+/// workspace's inventory, `inv/recent`).
+pub async fn recent(req: &Request, env: &Env, id: &str) -> Result<Response, ApiError> {
+    let user = require_user(req, env).await?;
+    let db = d1(env)?;
+    require_ws(&db, &user, id, WsRole::Viewer).await?;
+    #[derive(Serialize, Deserialize)]
+    struct Proc {
+        id: String,
+        title: String,
+        ms: f64,
+    }
+    #[derive(Serialize, Deserialize)]
+    struct Run {
+        id: String,
+        procedure_title: String,
+        letter: String,
+        number: Option<f64>,
+        name: String,
+        state: String,
+        ms: f64,
+    }
+    let procedures: Vec<Proc> = all(
+        &db,
+        "SELECT p.id, p.title, e.ms FROM edits e JOIN procedures p ON p.id = e.id
+         WHERE e.kind = 'procedure' AND e.user_id = ?2 AND p.workspace_id = ?1 AND p.inactive = 0
+         ORDER BY e.ms DESC LIMIT 8",
+        &[s(id), s(&user.id)],
+    )
+    .await?;
+    let runs: Vec<Run> = all(
+        &db,
+        "SELECT r.id, p.title AS procedure_title, v.letter, r.number, r.name, r.state, e.ms
+         FROM edits e JOIN runs r ON r.id = e.id JOIN revisions v ON v.id = r.revision_id JOIN procedures p ON p.id = r.procedure_id
+         WHERE e.kind = 'run' AND e.user_id = ?2 AND p.workspace_id = ?1 AND r.inactive = 0 AND p.inactive = 0
+         ORDER BY e.ms DESC LIMIT 8",
+        &[s(id), s(&user.id)],
+    )
+    .await?;
+    http::json(&serde_json::json!({ "procedures": procedures, "runs": runs }))
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct UpdateWs {

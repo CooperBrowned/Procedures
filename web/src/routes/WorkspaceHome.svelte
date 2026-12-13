@@ -1,16 +1,18 @@
 <script lang="ts">
   import NewProcedureDialog from '../lib/components/NewProcedureDialog.svelte';
-  import { isNoAccess, workspaces, type WorkspaceDetail } from '../lib/api';
+  import { isNoAccess, workspaces, type RecentEdits, type WorkspaceDetail } from '../lib/api';
+  import Icon from '../lib/components/Icon.svelte';
   import LoadState from '../lib/components/LoadState.svelte';
   import PageHeader from '../lib/components/PageHeader.svelte';
   import RunList from '../lib/components/RunList.svelte';
-  import { inventory, type LowStockRow } from '../lib/inventory/api';
+  import { inventory, itemName, type LowStockRow } from '../lib/inventory/api';
   import { recentItems } from '../lib/offline/cache';
   import { navigate, router } from '../lib/router.svelte';
   import { runsApi, type RunSummary } from '../lib/run/api';
   import ScanDialog from '../lib/scan/ScanDialog.svelte';
   import { current } from '../lib/workspace/current.svelte';
-  import { formatTime } from '../lib/time';
+  import { ago, formatTime } from '../lib/time';
+  import { runTitle } from '../lib/run/title';
   import { session } from '../lib/session.svelte';
 
   // docs/ui-flows/navigation.md §4: what someone opening the app wants first.
@@ -24,7 +26,34 @@
 
   // 1. Continue where you left off: open runs this device worked on.
   let recentRuns = $state<RunSummary[]>([]);
-  let recentProcs = $state<{ id: string; title: string }[]>([]);
+  let viewedProcs = $state<{ id: string; title: string; usedAt: number; workspace_id: string | null }[]>([]);
+  // UI-09: what I edited or worked on last here, from any device (procedures, runs, parts, stock),
+  // with the procedures this device opened.
+  type Recent = { key: string; kind: 'procedure' | 'run' | 'part' | 'item'; href: string; name: string; code?: string; meta: string; verb: string; ms: number };
+  let edited = $state<RecentEdits | null>(null);
+  let invRecent = $state<Awaited<ReturnType<ReturnType<typeof inventory>['recent']>>>([]);
+  let moreRecent = $state(false);
+  const KIND = { procedure: 'Procedure', run: 'Run', part: 'Part', item: 'Stock' } as const;
+  const recent = $derived.by(() => {
+    const rows: Recent[] = [];
+    for (const p of edited?.procedures ?? []) rows.push({ key: `procedure:${p.id}`, kind: 'procedure', href: `/p/${p.id}`, name: p.title, meta: '', verb: 'Edited', ms: p.ms });
+    for (const p of viewedProcs.filter((v) => v.workspace_id === id))
+      rows.push({ key: `procedure:${p.id}`, kind: 'procedure', href: `/p/${p.id}`, name: p.title, meta: '', verb: 'Opened', ms: p.usedAt });
+    for (const r of edited?.runs ?? [])
+      rows.push({ key: `run:${r.id}`, kind: 'run', href: `/r/${r.id}`, name: runTitle(r, r.name), meta: r.state === 'completed' ? 'Completed' : '', verb: 'Worked on', ms: r.ms });
+    for (const x of invRecent) {
+      if (x.kind === 'part') rows.push({ key: `part:${x.part.id}`, kind: 'part', href: `/w/${id}/parts/${x.part.id}`, name: x.part.name, code: x.part.ipn, meta: '', verb: 'Edited', ms: x.ms });
+      else {
+        const where = x.view.location?.at(-1);
+        rows.push({ key: `item:${x.view.item.id}`, kind: 'item', href: `/w/${id}/stock/${x.view.item.id}`, name: itemName(x.view), code: x.view.ipn, meta: where ?? '', verb: 'Edited', ms: x.ms });
+      }
+    }
+    rows.sort((a, b) => b.ms - a.ms);
+    // Runs already listed above aren't repeated.
+    const seen = new Set<string>([...continueRuns, ...assigned].map((r) => `run:${r.id}`));
+    return rows.filter((r) => !seen.has(r.key) && !!seen.add(r.key));
+  });
+  const RECENT_SHOWN = 6;
   // Drafts being written in this workspace (editors), so getting back to one is one tap.
   let drafts = $state<Awaited<ReturnType<typeof workspaces.drafts>>>([]);
   // 2. Assigned to me: from every workspace, so assignments don't hide behind the switcher.
@@ -77,7 +106,15 @@
       .inWorkspace(id, { issues: true })
       .then((r) => (issueCount = r.runs.length))
       .catch(() => {});
+    workspaces
+      .recent(id)
+      .then((r) => (edited = r))
+      .catch(() => {});
     const inv = inventory(id);
+    inv
+      .recent()
+      .then((r) => (invRecent = r))
+      .catch(() => {});
     inv
       .lowStock()
       .then((r) => (low = r.low))
@@ -95,7 +132,7 @@
   recentItems<RunSummary>(8)
     .then((r) => {
       recentRuns = r.runs.filter((x) => x.state === 'open' && !x.inactive).slice(0, 5);
-      recentProcs = r.procedures.slice(0, 5);
+      viewedProcs = r.procedures;
     })
     .catch(() => {});
   runsApi
@@ -203,16 +240,27 @@
       </ul>
     {/if}
 
-    {#if recentProcs.length}
-      <h2>Recent procedures</h2>
-      <ul class="card plain-list">
-        {#each recentProcs as p (p.id)}
-          <li><a href={`/p/${p.id}`} onclick={navigate}>{p.title}</a></li>
+    {#if recent.length}
+      <h2>Recent</h2>
+      <ul class="items card recent">
+        {#each moreRecent ? recent : recent.slice(0, RECENT_SHOWN) as r (r.key)}
+          <li>
+            <a class="item" href={r.href} onclick={navigate}>
+              <span class="item-icon recent-{r.kind}" aria-hidden="true"><Icon name={r.kind === 'procedure' ? 'doc' : r.kind} size={18} /></span>
+              <span class="item-text">
+                <span class="item-name">{r.name}</span>
+                <span class="item-meta">{KIND[r.kind]}{#if r.code}{' · '}<span class="mono">{r.code}</span>{/if}{#if r.meta}{' · '}{r.meta}{/if} · {r.verb} {ago(r.ms)}</span>
+              </span>
+            </a>
+          </li>
         {/each}
       </ul>
+      {#if recent.length > RECENT_SHOWN}
+        <button class="link-button recent-more" onclick={() => (moreRecent = !moreRecent)}>{moreRecent ? 'Show fewer' : `Show ${recent.length - RECENT_SHOWN} more`}</button>
+      {/if}
     {/if}
 
-    {#if !continueRuns.length && !assigned.length && !recentProcs.length && !drafts.length && !(steps.length && !hidden)}
+    {#if !continueRuns.length && !assigned.length && !recent.length && !drafts.length && !(steps.length && !hidden)}
       <p class="muted">
         Nothing waiting for you here. Your procedures are under <a href={`/w/${id}/procedures`} onclick={navigate}>Procedures</a>, parts under
         <a href={`/w/${id}/parts`} onclick={navigate}>Parts</a> and stock under <a href={`/w/${id}/stock`} onclick={navigate}>Stock</a>.

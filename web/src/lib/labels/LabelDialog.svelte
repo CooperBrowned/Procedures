@@ -15,11 +15,12 @@
 
   let labels = $state<LabelData[]>([]);
   let error = $state('');
-  // Remembered on this device (docs/ui-flows/stock/print-a-label.md).
-  const SIZE_KEY = 'procedures.labelSize';
+  // The P21 unless this device picked another size (docs/ui-flows/stock/print-a-label.md). Only a
+  // pick is saved; the old key saved the default too, so it isn't read.
+  const SIZE_KEY = 'procedures.labelSize.picked';
   const saved = localStorage.getItem(SIZE_KEY);
-  let size = $state<SizeId>(SIZES.some((s) => s.id === saved) ? (saved as SizeId) : 'dk62');
-  $effect(() => localStorage.setItem(SIZE_KEY, size));
+  let size = $state<SizeId>(SIZES.some((s) => s.id === saved) ? (saved as SizeId) : 'p21');
+  const pickSize = () => localStorage.setItem(SIZE_KEY, size);
   let thickness = $state('0.2');
 
   // LBL-06: straight to a Nelko P21 over Bluetooth, where the browser can (Web Serial).
@@ -110,7 +111,7 @@
     {:else if labels.length}
       <label>
         Label size
-        <select bind:value={size}>{#each SIZES as s (s.id)}<option value={s.id}>{s.title}</option>{/each}</select>
+        <select bind:value={size} onchange={pickSize}>{#each SIZES as s (s.id)}<option value={s.id}>{s.title}</option>{/each}</select>
       </label>
       <img class="label-preview" src={preview} alt={`Preview: ${labels[0]!.ipn} ${labels[0]!.name}`} />
       {#if sheetNote && !p21}<p class="small muted">{sheetNote}</p>{/if}

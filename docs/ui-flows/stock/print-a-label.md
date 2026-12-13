@@ -20,10 +20,11 @@ Start: a team member's `/` (Home, titled **Personal**, error where the procedure
      6 taps.
    - **What a run made:** run page after completion → **Labels for them** (one sheet for all).
 2. Dialog **Label: <name>** (`lib/labels/LabelDialog.svelte`): "Making the label…", then **Label size**
-   (**Brother 62 mm continuous (62 × 29 mm)**, **Brother 29 × 90 mm**, **Avery 5160 sheet (30 per
-   page)**), a preview, and buttons **PDF** (primary), **PNG**, **SVG**, **QR only (SVG)**, **Text
+   (**Nelko P21 (14 × 40 mm)**, the default, then **Brother 62 mm continuous (62 × 29 mm)**,
+   **Brother 29 × 90 mm**, **Avery 5160 sheet (30 per page)**; a size picked is remembered on the
+   device), a preview, and buttons **PDF** (primary), **PNG**, **SVG**, **QR only (SVG)**, **Text
    (.txt)**. Under **3D-printed text (no QR)**: **Thickness** 0.2 or 0.1 mm, **STL**, **3MF**.
-3. Tap **PDF**: a file downloads. 1 tap. Printing happens outside the app: open the file, print.
+3. Other sizes: tap **PDF**: a file downloads. 1 tap. Printing happens outside the app: open the file, print.
 4. **Nelko P21 (14 × 40 mm)** (LBL-06): the preview is the printer's own dots, and the main button
    is **Print on P21**, with **Darkness** (1–15, remembered) and **Choose printer…**. The first
    time, the browser lists serial ports: pick the P21 ("Standard Serial over Bluetooth link" on
@@ -39,7 +40,8 @@ Start: a team member's `/` (Home, titled **Personal**, error where the procedure
 
 - **New user:** after **PDF** the app does nothing visible; on a phone the file lands in Downloads and
   printing is up to them.
-- **Veteran:** the size resets to Brother 62 mm every time, even if you always use Avery sheets.
+- ~~**Veteran:** the size resets to Brother 62 mm every time, even if you always use Avery sheets.~~
+  The size picked is remembered; the default is the P21.
 - **Veteran:** one label at a time, except what a run made. Five serials just added, or twelve new
   bins, mean five or twelve trips.
 - No label offer at the moments you need one: after adding stock, after splitting, after adding a

@@ -9,6 +9,9 @@
     rev: 'M6 4.5h12v15H6zM9 9h6M9 12.5h6M9 16h3.5',
     // Workspace: three stacked trays.
     workspace: 'M4 6.5h16v4H4zM4 13.5h16v4H4zM8 8.5h2M8 15.5h2',
+    // Part: a box. Stock item: a tag.
+    part: 'M12 3.5l7.5 4v9l-7.5 4-7.5-4v-9zM4.5 7.5l7.5 4 7.5-4M12 11.5v9',
+    item: 'M3.5 12V4.5a1 1 0 0 1 1-1H12l8.5 8.5-8.5 8.5zM8 8h.5',
   };
   export type IconName = keyof typeof paths;
 </script>

@@ -266,6 +266,11 @@ export function signInUrl(returnPath: string): string {
 export type WsRole = 'admin' | 'editor' | 'viewer';
 
 /** A workspace as the signed-in user sees it; `role` is null when they aren't a member. */
+export interface RecentEdits {
+  procedures: { id: string; title: string; ms: number }[];
+  runs: { id: string; procedure_title: string; letter: string; number: number | null; name: string; state: 'open' | 'completed'; ms: number }[];
+}
+
 export interface WsInfo {
   id: string;
   name: string;
@@ -323,6 +328,8 @@ export const workspaces = {
   list: () => api<WorkspaceSummary[]>('/api/workspaces'),
   get: (id: string, showInactive = false, sort = '') => api<WorkspaceDetail>(`${ws(id)}${inactiveQuery(showInactive, sort)}`),
   /** Drafts being written here (editors only), mine first. */
+  /** UI-09: the procedures and runs I edited or worked on last here, newest first. */
+  recent: (id: string) => api<RecentEdits>(`${ws(id)}/recent`),
   drafts: (id: string) =>
     api<{ procedure_id: string; title: string; letter: string; created_by: string; creator_name: string; created_ms: number }[]>(`${ws(id)}/drafts`),
   create: (name: string) => api<{ id: string }>('/api/workspaces', json('POST', { name })),

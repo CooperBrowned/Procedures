@@ -1612,6 +1612,17 @@ textarea.invalid {
   color: var(--ok);
 }
 
+/* Home's Recent list (UI-09): inventory things in the folder color, so kinds read at a glance. */
+.item-icon.recent-part,
+.item-icon.recent-item {
+  background: var(--folder-bg);
+  color: var(--folder);
+}
+
+.recent-more {
+  align-self: flex-start;
+}
+
 .item-text {
   flex: 1 1 auto;
   min-width: 0;
