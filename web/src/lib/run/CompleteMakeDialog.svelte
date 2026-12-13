@@ -54,6 +54,8 @@
 
   const sum = (rows: Row[]) => rows.reduce((t, r) => t + (Number(r.qty) || 0), 0);
   const blanks = (n: string | number) => (Number(n) === 1 ? 'blank' : 'blanks');
+  // RAW-10: a piece already the blank's size is preferred; the rest say how many cuts each blank takes.
+  const cutsText = (n: number | null | undefined) => (n === 0 ? 'preferred, no cuts' : n == null ? '' : `${n} ${n === 1 ? 'cut' : 'cuts'} each`);
 
   // RAW-10: the first cut from each picked piece, drawn (red: the blank, green: what's left).
   let drawings = $state<Record<string, Cut | null>>({});
@@ -174,7 +176,9 @@
                 {i.name} <span class="small muted">{i.qty} {i.blank ? blanks(i.qty) : (i.unit ?? '')} planned{i.via_mix ? ` · in ${i.via_mix}` : ''}{plan.picks[k]?.source === 'check' ? ' · from the part check' : plan.picks[k]?.source === 'number' ? ' · from the measured amount' : ''}</span>
               </legend>
               {#if i.blank}
-                <p class="small" data-testid="cm-blank">Blank {blankText(i.blank)}. The smallest pieces that fit come first; offcuts get their own number.</p>
+                <p class="small" data-testid="cm-blank">
+                  Blank {blankText(i.blank)}{Number(i.have_preferred) > 0 ? ` · ${i.have_preferred} of ${i.have} from pieces already this size` : ''}. Pieces already this size come first, then those needing the fewest cuts, smallest first; offcuts get their own number.
+                </p>
               {/if}
               {#each inputs[k] ?? [] as r, j (j)}
                 <div class="row wrap">
@@ -182,7 +186,7 @@
                     <span class="sr-only">Stock item for {i.name}</span>
                     <select bind:value={r.item_id}>
                       <option value="">—</option>
-                      {#each plan.picks[k]?.candidates ?? [] as c (c.item_id)}<option value={c.item_id}>{c.label} · {#if i.blank && c.size}{sizeShort(c.size)}{Number(c.pieces) > 1 ? ` × ${c.pieces}` : ''} · gives {c.exact === false ? 'about ' : ''}{c.qty} {blanks(c.qty)}{:else}{c.qty} {i.unit ?? ''}{/if}{c.location ? ` · ${c.location.join(' › ')}` : ''}</option>{/each}
+                      {#each plan.picks[k]?.candidates ?? [] as c (c.item_id)}<option value={c.item_id}>{c.label} · {#if i.blank && c.size}{sizeShort(c.size)}{Number(c.pieces) > 1 ? ` × ${c.pieces}` : ''} · gives {c.exact === false ? 'about ' : ''}{c.qty} {blanks(c.qty)}{c.cuts != null ? ` · ${cutsText(c.cuts)}` : ''}{:else}{c.qty} {i.unit ?? ''}{/if}{c.location ? ` · ${c.location.join(' › ')}` : ''}</option>{/each}
                       {#if r.item_id && !(plan.picks[k]?.candidates ?? []).some((c) => c.item_id === r.item_id)}<option value={r.item_id}>{label(k, r.item_id)}</option>{/if}
                     </select>
                   </label>

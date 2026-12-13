@@ -226,7 +226,7 @@
                   <tr class:short={i.short !== '0'}>
                     <td>{i.name}{#if i.via_mix} <span class="small muted">in {i.via_mix}</span>{/if}{#if i.mode !== 'consume'} <span class="tag tag-muted">{i.mode === 'install' ? 'installs' : 'removes'}</span>{/if}{#if extraOf(i)} <span class="small muted">(includes {extraOf(i)?.qty} not on the BOM)</span>{/if}{#if i.blank}<div class="small muted" data-testid="uses-blank">Blank {blankText(i.blank)}</div>{/if}</td>
                     <td data-label="Each run">{i.qty} {i.blank ? blanks(i.qty) : (i.unit ?? '')}</td>
-                    <td data-label="In stock">{i.have} {i.blank ? blanks(i.have) : (i.unit ?? '')}</td>
+                    <td data-label="In stock">{i.have} {i.blank ? blanks(i.have) : (i.unit ?? '')}{#if Number(i.have_preferred) > 0} <span class="small muted" data-testid="uses-preferred">({i.have_preferred} preferred)</span>{/if}</td>
                     <td>{#if i.short !== '0'}<span class="range-out">Short {i.short}</span>{/if}</td>
                   </tr>
                 {/each}
@@ -245,7 +245,7 @@
                         </label>
                       {/if}
                     </td>
-                    <td data-label="In stock">{#if st}{st.have} {st.blank ? blanks(st.have) : (st.unit ?? '')}{/if}</td>
+                    <td data-label="In stock">{#if st}{st.have} {st.blank ? blanks(st.have) : (st.unit ?? '')}{#if Number(st.have_preferred) > 0} <span class="small muted">({st.have_preferred} preferred)</span>{/if}{/if}</td>
                     <td>
                       <span class="row extra-actions">
                         {#if st && isPureExtra(st) && st.short !== '0'}<span class="range-out">Short {st.short}</span>{/if}

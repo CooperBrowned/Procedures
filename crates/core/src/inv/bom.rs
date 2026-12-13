@@ -505,6 +505,9 @@ pub struct LineNeed {
     pub need: Qty,
     pub have: Qty,
     pub short: Qty,
+    /// RAW-10: of `have`, the blanks from pieces already the blank's size (no cuts).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub have_preferred: Option<Qty>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -514,8 +517,9 @@ pub struct BuildCheck {
     pub lines: Vec<LineNeed>,
 }
 
-/// What's available of a part (and revision), or, given a blank, how many of it the stock gives.
-pub type Available<'a> = dyn Fn(&str, Option<&str>, Option<&Blank>) -> Qty + 'a;
+/// What's available of a part (and revision), or, given a blank, how many of it the stock gives
+/// and how many of those come from pieces already its size (RAW-10).
+pub type Available<'a> = dyn Fn(&str, Option<&str>, Option<&Blank>) -> (Qty, Option<Qty>) + 'a;
 
 /// BOM-06 / MAKE-06: how many of `key` can be made now, and the shortfall for `n`. A raw line
 /// counts blanks (RAW-09); two lines cutting different blanks from one material are counted
@@ -542,14 +546,14 @@ pub fn build_check(cat: &dyn Catalog, key: &Key, n: Qty, available: &Available) 
         .into_iter()
         .map(|k| {
             let per_unit = per[&k];
-            let have = available(&k.0, k.1.as_deref(), k.2.as_ref());
+            let (have, have_preferred) = available(&k.0, k.1.as_deref(), k.2.as_ref());
             let need = per_unit.checked_mul(n).unwrap_or_default();
             let short = need.checked_sub(have).filter(|s| s.is_positive()).unwrap_or_default();
             if per_unit.is_positive() {
                 let can = Ratio::new(have.micro(), per_unit.micro()).map_or(0, |r| r.num().div_euclid(r.den()));
                 max = Some(max.map_or(can, |m: i128| m.min(can)));
             }
-            LineNeed { part_id: k.0, revision_id: k.1, blank: k.2, per_unit, need, have, short }
+            LineNeed { part_id: k.0, revision_id: k.1, blank: k.2, per_unit, need, have, short, have_preferred }
         })
         .collect();
     BuildCheck { max_buildable: max.unwrap_or(0), lines }
@@ -721,7 +725,7 @@ mod tests {
     fn bom_06_build_check() {
         let c = catalog();
         let stock: BTreeMap<&str, Qty> = [("ap", q("5000")), ("htpb", q("1000")), ("liner", q("10"))].into();
-        let avail = |p: &str, _r: Option<&str>, _b: Option<&Blank>| stock.get(p).copied().unwrap_or_default();
+        let avail = |p: &str, _r: Option<&str>, _b: Option<&Blank>| (stock.get(p).copied().unwrap_or_default(), None);
         let bc = build_check(&c, &("grain".into(), Some("gA".into())), q("4"), &avail);
         // HTPB limits: 1000 / (1200 × 0.32 = 384) = 2 grains.
         assert_eq!(bc.max_buildable, 2);
@@ -769,15 +773,16 @@ mod tests {
         assert!(r.missing_cost.is_empty() && r.missing_mass.is_empty());
         // Build check: each blank size is its own line, counted in blanks.
         let avail = |_p: &str, _r: Option<&str>, b: Option<&Blank>| match b {
-            Some(Blank::Round { l, .. }) if *l == q("100") => q("5"),
-            Some(_) => q("1"),
-            None => Qty::ZERO,
+            Some(Blank::Round { l, .. }) if *l == q("100") => (q("5"), Some(q("2"))),
+            Some(_) => (q("1"), Some(Qty::ZERO)),
+            None => (Qty::ZERO, None),
         };
         let bc = build_check(&c, &("fin".into(), Some("fA".into())), q("3"), &avail);
         assert_eq!(bc.lines.len(), 2);
         assert_eq!(bc.max_buildable, 1, "one 50 mm blank");
         let long = bc.lines.iter().find(|l| l.blank == Some(blank.clone())).unwrap();
         assert_eq!((long.per_unit, long.need, long.have, long.short), (q("2"), q("6"), q("5"), q("1")));
+        assert_eq!(long.have_preferred, Some(q("2")));
         // A process material with a blank keeps it through derive_inputs.
         let process = [PlannedLine { part_id: "rod".into(), revision_id: None, qty: q("3"), blank: Some(blank.clone()) }];
         let inputs = derive_inputs(&c, &[], &process, &[], &[]).unwrap();

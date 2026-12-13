@@ -86,7 +86,7 @@ test('raw_09 a BOM blank, the build check in blanks, and a run that cuts them', 
   await bar.getByRole('button', { name: 'Complete run' }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByTestId('cm-blank')).toContainText('Blank Ø 1.000 × 4.000 in');
-  await expect(dialog.getByRole('combobox', { name: 'Stock item for 6061 round' })).toContainText('LT1 · Ø1 × 36 in × 2 · gives 16 blanks');
+  await expect(dialog.getByRole('combobox', { name: 'Stock item for 6061 round' })).toContainText('LT1 · Ø1 × 36 in × 2 · gives 16 blanks · 1 cut each');
   await expect(dialog.getByLabel('Blanks cut from this piece of 6061 round')).toHaveValue('2');
   const drawing = dialog.getByRole('img', { name: 'Cut drawing' });
   await expect(drawing.locator('[data-kind="used"]')).toHaveCount(1);
@@ -111,4 +111,26 @@ test('raw_09 a BOM blank, the build check in blanks, and a run that cuts them', 
     [0, '1'],
     [1, '1'],
   ]);
+});
+
+test('raw_10 pieces already the blank size count as preferred', async ({ page }) => {
+  await page.goto('/');
+  const email = `rawpref-${test.info().project.name}-${Date.now()}@example.test`;
+  expect(await page.evaluate(async (email) => (await fetch('/auth/test-login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, name: 'Sam' }) })).status, email)).toBe(200);
+  const ws = (await api(page, 'POST', '/api/workspaces', { name: 'Machine shop' })).body.id as string;
+  const inv = (p: string) => `/api/workspaces/${ws}/inv/${p}`;
+  await api(page, 'PUT', inv('tree'), { level_widths: [1, 2], categories: [{ id: 'm', parent_id: null, code: 'M', name: 'Mechanical' }, { id: 'm-st', parent_id: 'm', code: 'ST', name: 'Structures' }] });
+  const bar = (await api(page, 'POST', inv('parts'), { kind: 'raw', name: '6061 bar', category_id: 'm-st', form: 'count', tracking: 'lot', shape: 'block' })).body.part;
+  const block = (l: string, w: string, h: string) => ({ shape: 'block', l, w, h });
+  // Four 1 × 2 × 4 in blocks and one 1 × 2 × 13 in bar: 4 preferred, 3 more from the bar.
+  expect((await api(page, 'POST', inv('stock'), { part_id: bar.id, qty: '4', location_id: 'root', size: block('25.4', '50.8', '101.6') })).status).toBe(201);
+  expect((await api(page, 'POST', inv('stock'), { part_id: bar.id, qty: '1', location_id: 'root', size: block('25.4', '50.8', '330.2') })).status).toBe(201);
+  const mount = (await api(page, 'POST', inv('parts'), { kind: 'designed', name: 'Motor mount', category_id: 'm-st', form: 'count', tracking: 'serial' })).body.part;
+  const put = await api(page, 'PUT', inv(`parts/${mount.id}/revisions/${mount.revisions[0].id}/bom`), { lines: [{ child_part_id: bar.id, qty: '1', blank: block('25.4', '50.8', '101.6') }] });
+  expect(put.status, JSON.stringify(put.body)).toBe(200);
+  await page.goto(`/w/${ws}/parts/${mount.id}`);
+  await page.getByText('Can we build it?').click();
+  await expect(page.getByTestId('max-buildable')).toContainText('7 can be built');
+  await expect(page.getByTestId('check-preferred')).toHaveText('(4 preferred)');
+  expect(await noSideScroll(page)).toBe(true);
 });

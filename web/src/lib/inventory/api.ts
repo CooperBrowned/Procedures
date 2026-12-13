@@ -183,6 +183,8 @@ export interface MakeInput extends MakePartLine {
   /** RAW-09: counted in blanks of this size. */
   blank?: Blank | null;
   shape?: Shape | null;
+  /** RAW-10: of `have`, the blanks from pieces already this size (no cuts). */
+  have_preferred?: string | null;
 }
 
 export interface MakeDerived {
@@ -486,7 +488,7 @@ export interface LowStockRow {
 export interface BuildCheckView {
   qty: string;
   max_buildable: string;
-  lines: { need: { part_id: string; revision_id: string | null; blank?: Blank | null; per_unit: string; need: string; have: string; short: string }; name: string | null; ipn: string; unit: string | null; shape?: Shape | null }[];
+  lines: { need: { part_id: string; revision_id: string | null; blank?: Blank | null; per_unit: string; need: string; have: string; short: string; have_preferred?: string | null }; name: string | null; ipn: string; unit: string | null; shape?: Shape | null }[];
 }
 
 export interface AddStock {

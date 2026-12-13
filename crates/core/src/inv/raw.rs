@@ -476,6 +476,42 @@ impl Size {
         }
     }
 
+    /// RAW-10: how many sides of this piece are cut to make one blank, turned the way that needs
+    /// fewest, or None if it doesn't fit. Zero means the piece already is the blank's size (within
+    /// 0.001 in): **preferred** stock. A 1 × 2 × 13 bar for a 1 × 2 × 4 blank needs one; a
+    /// 3 × 3 × 10 block needs three. A thickness, OD or wall that must match is never cut.
+    pub fn cuts_per_blank(&self, b: &Blank) -> Option<u32> {
+        if !self.fits(b) {
+            return None;
+        }
+        let over = |have: i128, need: i128| u32::from(have > need + TOL);
+        let n = match (self, b) {
+            (Size::Block { l, w, h }, Blank::Block { l: bl, w: bw, h: bh }) => {
+                let p = [nm(*l), nm(*w), nm(*h)];
+                let q = [nm(*bl), nm(*bw), nm(*bh)];
+                let perms = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+                perms.iter().filter(|o| (0..3).all(|i| p[i] >= q[o[i]])).map(|o| (0..3).map(|i| over(p[i], q[o[i]])).sum()).min()?
+            }
+            (Size::Round { l, d }, Blank::Round { l: bl, d: bd }) => over(nm(*l), nm(*bl)) + over(nm(*d), nm(*bd)),
+            (Size::Tube { l, .. }, Blank::Tube { l: bl, .. }) => over(nm(*l), nm(*bl)),
+            (Size::Plate { outline, .. }, Blank::Plate { l, w, .. }) | (Size::Sheet { outline }, Blank::Sheet { l, w }) => {
+                let v = rs(outline);
+                let (bl, bw) = (nm(*l), nm(*w));
+                match v.as_slice() {
+                    [r] => [(bl, bw), (bw, bl)]
+                        .iter()
+                        .filter(|(x, y)| r.w() >= *x && r.h() >= *y)
+                        .map(|(x, y)| over(r.w(), *x) + over(r.h(), *y))
+                        .min()?,
+                    // An L-shaped (or more) piece is cut on both sides.
+                    _ => 2,
+                }
+            }
+            _ => return None,
+        };
+        Some(n)
+    }
+
     /// The largest rectangle in a plate or sheet outline, (length, width) in mm.
     pub fn largest_rect(&self) -> Option<(Qty, Qty)> {
         match self {
@@ -692,6 +728,29 @@ impl Blank {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn raw_10_cuts_per_blank_ranks_pieces_and_zero_is_preferred() {
+        let q = |s: &str| Qty::parse(s).unwrap();
+        let inch = |n: &str| Qty::from_micro(n.parse::<i128>().unwrap() * 25_400_000);
+        let blank = Blank::Block { l: inch("1"), w: inch("2"), h: inch("4") };
+        let block = |l: &str, w: &str, h: &str| Size::Block { l: inch(l), w: inch(w), h: inch(h) };
+        assert_eq!(block("4", "1", "2").cuts_per_blank(&blank), Some(0), "the same size, turned");
+        assert_eq!(block("1", "2", "13").cuts_per_blank(&blank), Some(1));
+        assert_eq!(block("1", "3", "13").cuts_per_blank(&blank), Some(2));
+        assert_eq!(block("3", "3", "10").cuts_per_blank(&blank), Some(3));
+        assert_eq!(block("1", "1", "13").cuts_per_blank(&blank), None);
+        // Within 0.001 in is the same size.
+        assert_eq!(Size::Block { l: q("25.41"), w: inch("2"), h: inch("4") }.cuts_per_blank(&blank), Some(0));
+        let rod = Blank::Round { l: q("100"), d: q("25") };
+        assert_eq!(Size::Round { l: q("100"), d: q("25") }.cuts_per_blank(&rod), Some(0));
+        assert_eq!(Size::Round { l: q("900"), d: q("25") }.cuts_per_blank(&rod), Some(1));
+        assert_eq!(Size::Round { l: q("900"), d: q("25.4") }.cuts_per_blank(&rod), Some(2), "cut to length and turned down");
+        let sheet = Blank::Sheet { l: q("100"), w: q("50") };
+        assert_eq!(Size::Sheet { outline: Size::outline(q("50"), q("100")) }.cuts_per_blank(&sheet), Some(0));
+        assert_eq!(Size::Sheet { outline: Size::outline(q("300"), q("50")) }.cuts_per_blank(&sheet), Some(1));
+        assert_eq!(Size::Sheet { outline: Size::outline(q("300"), q("200")) }.cuts_per_blank(&sheet), Some(2));
+    }
 
     fn q(s: &str) -> Qty {
         Qty::parse(s).unwrap()

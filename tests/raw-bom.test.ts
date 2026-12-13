@@ -104,4 +104,36 @@ describe('Raw material demands (RAW-09, RAW-10)', () => {
     const check2 = (await c.get(inv(ws, `parts/${fin.id}/revisions/${fin.revisions[0].id}/build-check?qty=1`))).body;
     expect(check2.lines[0].need.have).toBe('16');
   });
+
+  it('RAW-10 pieces already the blank size are preferred, the rest ranked by cuts', async () => {
+    const { c, ws, part, lock, add } = await workspace();
+    const bar = await part({ kind: 'raw', name: '6061 bar', shape: 'block', tracking: 'lot' });
+    const inch = (n: number) => String(Math.round(n * 25.4 * 1e6) / 1e6);
+    const block = (l: number, w: number, h: number) => ({ shape: 'block', l: inch(l), w: inch(w), h: inch(h) });
+    // Four 1 × 2 × 4 blocks, one 1 × 2 × 13 bar and a 3 × 3 × 10 billet (bought in that order).
+    expect((await add({ part_id: bar.id, qty: '4', size: block(1, 2, 4) })).status).toBe(201);
+    expect((await add({ part_id: bar.id, qty: '1', size: block(1, 2, 13) })).status).toBe(201);
+    expect((await add({ part_id: bar.id, qty: '1', size: block(3, 3, 10) })).status).toBe(201);
+    let mount = await part({ kind: 'designed', name: 'Motor mount', tracking: 'serial' });
+    const r = await c.put(inv(ws, `parts/${mount.id}/revisions/${mount.revisions[0].id}/bom`), { lines: [{ child_part_id: bar.id, qty: '1', blank: block(1, 2, 4) }] });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    // 4 preferred, 3 from the 13 in bar ((13 + 1/8) / (4 + 1/8)), and the billet's 2 × 1 × 2 = 4 (3 in → 1 in twice, 3 in → 2 in once, 10 in → 4 in twice).
+    const check = (await c.get(inv(ws, `parts/${mount.id}/revisions/${mount.revisions[0].id}/build-check?qty=1`))).body;
+    expect(check.lines[0].need).toMatchObject({ have: '11', have_preferred: '4' });
+    mount = await lock(mount);
+    const good = spec({ outputs: [line(mount, '6')] });
+    expect((await c.post(inv(ws, 'make/derive'), { spec: good })).body.inputs[0]).toMatchObject({ qty: '6', have: '11', have_preferred: '4' });
+    const d = await procedure(c, ws, good);
+    await editMake(c, d.revisionId, good);
+    const locked = await c.post(`/api/revisions/${d.revisionId}/lock`);
+    const { runId } = await start(c, d.revisionId, locked.body.hash);
+    // Preferred first (no cuts), then the bar (one cut each), the billet (three) last.
+    const plan = (await c.get(`/api/runs/${runId}/make`)).body;
+    expect(plan.picks[0].candidates.map((x: any) => [x.label, x.cuts, x.qty])).toEqual([
+      ['LT1', 0, '4'],
+      ['LT2', 1, '3'],
+      ['LT3', 3, '4'],
+    ]);
+    expect(plan.picks[0].picks.map((p: any) => p.qty)).toEqual(['4', '2']);
+  });
 });

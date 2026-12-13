@@ -11,7 +11,7 @@ use procedures_core::inv::ipn::Kind;
 use procedures_core::inv::make::{prefill, Candidate, PieceSim};
 use procedures_core::inv::part::Part;
 use procedures_core::inv::qty::Qty;
-use procedures_core::inv::raw::Size;
+use procedures_core::inv::raw::{Blank, Size};
 use procedures_core::inv::serials::Series;
 use procedures_core::inv::stock::{Status, StockItem, StockOp, Tracking, UsedFor};
 use procedures_core::inv::units::to_canonical;
@@ -36,11 +36,15 @@ pub(super) fn input_key(i: &Input) -> String {
     }
 }
 
-/// RAW-10: the order pieces are offered and taken in: smallest first, so offcuts go before
-/// full lengths, then oldest.
-fn smallest_first(a: &StockItem, b: &StockItem) -> std::cmp::Ordering {
-    let v = |i: &StockItem| i.size.as_ref().map_or(f64::MAX, Size::volume_mm3);
-    v(a).total_cmp(&v(b)).then(a.created_ms.cmp(&b.created_ms)).then(a.id.cmp(&b.id))
+/// RAW-10: the order pieces are offered and taken in for a blank: those already its size
+/// (preferred) first, then by how many cuts each blank needs, then smallest (offcuts before full
+/// lengths), then oldest.
+fn rank_for(blank: &Blank) -> impl Fn(&StockItem, &StockItem) -> std::cmp::Ordering + '_ {
+    move |a, b| {
+        let cuts = |i: &StockItem| i.size.as_ref().and_then(|s| s.cuts_per_blank(blank)).unwrap_or(u32::MAX);
+        let v = |i: &StockItem| i.size.as_ref().map_or(f64::MAX, Size::volume_mm3);
+        cuts(a).cmp(&cuts(b)).then(v(a).total_cmp(&v(b))).then(a.created_ms.cmp(&b.created_ms)).then(a.id.cmp(&b.id))
+    }
 }
 
 #[derive(Deserialize)]
@@ -346,8 +350,8 @@ impl WorkspaceRoom {
         let mut inputs = Vec::new();
         for i in &d.inputs {
             let mut v = self.part_line(&d.parts, &i.part_id, i.revision_id.as_deref());
-            let have = match i.mode {
-                InputMode::Uninstall => self.installed_count(&i.part_id, i.revision_id.as_deref())?,
+            let (have, have_preferred) = match i.mode {
+                InputMode::Uninstall => (self.installed_count(&i.part_id, i.revision_id.as_deref())?, None),
                 _ => self.available_for(&i.part_id, i.revision_id.as_deref(), i.blank.as_ref())?,
             };
             let short = if have < i.qty { i.qty.checked_sub(have).unwrap_or_default() } else { Qty::ZERO };
@@ -358,6 +362,7 @@ impl WorkspaceRoom {
             v["have"] = json!(have);
             v["short"] = json!(short);
             v["blank"] = json!(i.blank);
+            v["have_preferred"] = json!(have_preferred);
             v["shape"] = json!(d.parts.get(&i.part_id).and_then(|p| p.shape));
             inputs.push(v);
         }
@@ -415,7 +420,7 @@ impl WorkspaceRoom {
             if let Some(blank) = &i.blank {
                 let kerf = d.parts.get(&i.part_id).map_or(Qty::ZERO, Part::kerf_mm);
                 cands.retain(|it| it.size.as_ref().is_some_and(|s| s.fits(blank)));
-                cands.sort_by(smallest_first);
+                cands.sort_by(rank_for(blank));
                 let mut left = i.qty.micro() / 1_000_000;
                 let mut picks: Vec<(String, Qty)> = Vec::new();
                 for it in &cands {
@@ -443,6 +448,7 @@ impl WorkspaceRoom {
                             "item_id": it.id, "label": it.code().unwrap_or_default(),
                             "qty": Qty::from_micro(per as i128 * (it.qty.micro() / 1_000_000) * 1_000_000),
                             "pieces": it.qty, "size": it.size, "per_piece": per, "exact": exact, "expiry": it.expiry,
+                            "cuts": it.size.as_ref().and_then(|s| s.cuts_per_blank(blank)),
                             "location": it.location_id.as_deref().map(|l| location_path(self, l)),
                         })
                     }).collect::<Vec<_>>(),

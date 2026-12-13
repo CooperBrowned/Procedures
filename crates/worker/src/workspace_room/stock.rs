@@ -441,25 +441,35 @@ impl WorkspaceRoom {
         Ok(Qty::from_micro(r.first().and_then(|s| s.q).unwrap_or(0) as i128))
     }
 
-    /// RAW-09: how many `blank`s the part's available pieces give, each cut with the part's kerf.
-    pub(super) fn blanks_available(&self, part_id: &str, blank: &Blank) -> Result<Qty> {
-        let Some((p, _)) = self.load_part(part_id)? else { return Ok(Qty::ZERO) };
+    /// RAW-09: how many `blank`s the part's available pieces give, each cut with the part's kerf,
+    /// and (RAW-10) how many of those are from pieces already the blank's size.
+    pub(super) fn blanks_available(&self, part_id: &str, blank: &Blank) -> Result<(Qty, Qty)> {
+        let Some((p, _)) = self.load_part(part_id)? else { return Ok((Qty::ZERO, Qty::ZERO)) };
         let kerf = p.kerf_mm();
         let items = self.items_where(
             "part_id = ? AND status = 'ok' AND location_id IS NOT NULL AND installed_in IS NULL",
             vec![part_id.into()],
             5_000,
         )?;
-        let n: i128 =
-            items.iter().filter_map(|it| Some(it.size.as_ref()?.yield_of(blank, kerf).0 as i128 * (it.qty.micro() / 1_000_000))).sum();
-        Ok(Qty::from_micro(n.saturating_mul(1_000_000)))
+        let (mut all, mut preferred) = (0i128, 0i128);
+        for it in &items {
+            let Some(size) = it.size.as_ref() else { continue };
+            let n = size.yield_of(blank, kerf).0 as i128 * (it.qty.micro() / 1_000_000);
+            all += n;
+            if size.cuts_per_blank(blank) == Some(0) {
+                preferred += n;
+            }
+        }
+        let whole = |n: i128| Qty::from_micro(n.saturating_mul(1_000_000));
+        Ok((whole(all), whole(preferred)))
     }
 
-    /// What's available of a part, or with a blank, how many of it its pieces give (RAW-09).
-    pub(super) fn available_for(&self, part_id: &str, revision_id: Option<&str>, blank: Option<&Blank>) -> Result<Qty> {
+    /// What's available of a part, or with a blank, how many of it its pieces give and how many
+    /// of those need no cut (RAW-09/10).
+    pub(super) fn available_for(&self, part_id: &str, revision_id: Option<&str>, blank: Option<&Blank>) -> Result<(Qty, Option<Qty>)> {
         match blank {
-            Some(b) => self.blanks_available(part_id, b),
-            None => self.available(part_id, revision_id),
+            Some(b) => self.blanks_available(part_id, b).map(|(a, p)| (a, Some(p))),
+            None => self.available(part_id, revision_id).map(|a| (a, None)),
         }
     }
 

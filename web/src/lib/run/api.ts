@@ -134,7 +134,7 @@ export interface PickLine {
   tracking: Tracking;
   picks: { item_id: string; qty: string }[];
   /** RAW-10: for a raw input, each piece's size and how many blanks it gives (`qty`, in blanks). */
-  candidates: { item_id: string; label: string; qty: string; expiry: string | null; location: string[] | null; size?: Size | null; per_piece?: number; pieces?: string; exact?: boolean }[];
+  candidates: { item_id: string; label: string; qty: string; expiry: string | null; location: string[] | null; size?: Size | null; per_piece?: number; pieces?: string; exact?: boolean; cuts?: number | null }[];
   kerf?: string;
 }
 

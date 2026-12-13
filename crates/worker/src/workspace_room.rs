@@ -1411,7 +1411,7 @@ impl WorkspaceRoom {
                                 let mut enough: Option<i128> = None;
                                 for ((rev, blank), q) in &per {
                                     if q.is_positive() {
-                                        let can = self.available_for(part_id, *rev, *blank)?.micro() / q.micro();
+                                        let can = self.available_for(part_id, *rev, *blank)?.0.micro() / q.micro();
                                         enough = Some(enough.map_or(can, |e| e.min(can)));
                                     }
                                 }

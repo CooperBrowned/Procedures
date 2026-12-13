@@ -56,7 +56,11 @@
                     {#if l.need.blank}<div class="small muted" data-testid="check-blank">Blanks {blankText(l.need.blank)}</div>{/if}
                   </td>
                   <td data-label="Needed">{l.need.need}{l.unit && l.unit !== 'ea' ? ` ${l.unit}` : ''}</td>
-                  <td data-label="Available">{l.need.have}{l.unit && l.unit !== 'ea' ? ` ${l.unit}` : ''}</td>
+                  <td data-label="Available">
+                    {l.need.have}{l.unit && l.unit !== 'ea' ? ` ${l.unit}` : ''}
+                    <!-- RAW-10: pieces already the blank's size need no cuts. -->
+                    {#if Number(l.need.have_preferred) > 0}<span class="small muted" data-testid="check-preferred">({l.need.have_preferred} preferred)</span>{/if}
+                  </td>
                   <td data-label="Short">{l.need.short === '0' ? '—' : `${l.need.short}${l.unit && l.unit !== 'ea' ? ` ${l.unit}` : ''}`}</td>
                 </tr>
               {/each}
