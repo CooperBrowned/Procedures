@@ -270,6 +270,55 @@ impl WorkspaceRoom {
         )?;
         self.init_stock_schema()?;
         self.init_make_schema()?;
+        self.init_edits()?;
+        Ok(())
+    }
+
+    /// INV-06: who last edited each part and stock item, and when, for the "edited by me" and
+    /// "edited by anyone" orders. Derived (kept in step by `append` and stock postings); built
+    /// once from the ledger and stock history when it first appears.
+    fn init_edits(&self) -> Result<()> {
+        let sql = self.sql();
+        sql.exec(
+            "CREATE TABLE IF NOT EXISTS edits (kind TEXT NOT NULL, id TEXT NOT NULL, user_id TEXT NOT NULL, ms INTEGER NOT NULL,
+               PRIMARY KEY (kind, id, user_id))",
+            None,
+        )?;
+        sql.exec("CREATE INDEX IF NOT EXISTS edits_by_id ON edits(kind, id, ms)", None)?;
+        #[derive(Deserialize)]
+        struct Done {
+            #[allow(dead_code)]
+            value: String,
+        }
+        if sql.exec("SELECT value FROM meta WHERE key = 'edits_v1'", None)?.to_array::<Done>()?.is_empty() {
+            sql.exec(
+                "INSERT OR REPLACE INTO edits (kind, id, user_id, ms)
+                 SELECT 'part', part_id, json_extract(json, '$.actor_user_id'), MAX(json_extract(json, '$.at_ms'))
+                 FROM ledger WHERE part_id IS NOT NULL GROUP BY part_id, json_extract(json, '$.actor_user_id')",
+                None,
+            )?;
+            sql.exec(
+                "INSERT OR REPLACE INTO edits (kind, id, user_id, ms)
+                 SELECT 'item', item_id, actor, MAX(ms) FROM (
+                   SELECT item_id, actor, ms FROM stock_hist
+                   UNION ALL
+                   SELECT json_extract(json, '$.payload.item_id'), json_extract(json, '$.actor_user_id'), json_extract(json, '$.at_ms')
+                   FROM ledger WHERE json_extract(json, '$.type') = 'stock.item_edited'
+                 ) GROUP BY item_id, actor",
+                None,
+            )?;
+            sql.exec("INSERT OR REPLACE INTO meta (key, value) VALUES ('edits_v1', '1')", None)?;
+        }
+        Ok(())
+    }
+
+    /// INV-06: `user` edited this part or item at `ms`.
+    pub(super) fn touched(&self, kind: &str, id: &str, user: &str, ms: u64) -> Result<()> {
+        self.sql().exec(
+            "INSERT INTO edits (kind, id, user_id, ms) VALUES (?, ?, ?, ?)
+             ON CONFLICT (kind, id, user_id) DO UPDATE SET ms = MAX(ms, excluded.ms)",
+            vec![kind.into(), id.into(), user.into(), (ms as i64).into()],
+        )?;
         Ok(())
     }
 
@@ -421,6 +470,11 @@ impl WorkspaceRoom {
                 None => None,
             };
         let part_id = body.part_id().map(String::from);
+        match (&part_id, &body) {
+            (Some(p), _) => self.touched("part", p, actor, now)?,
+            (None, LedgerBody::StockItemEdited { item_id, .. }) => self.touched("item", item_id, actor, now)?,
+            _ => {}
+        }
         let entry =
             LedgerEntry::seal(last.as_ref().map(|e| (e.seq, e.hash.as_str())), id()?, s.workspace_id.clone(), actor.to_string(), now, body);
         self.sql().exec(
@@ -994,6 +1048,9 @@ impl WorkspaceRoom {
                 let cap = if as_csv || by_name { 10_000 } else { LIST_LIMIT };
                 let limit = if filters.is_empty() && !as_csv && !by_name { LIST_LIMIT } else { 10_000 };
                 sql += &format!(" ORDER BY {} LIMIT {limit}", order.sql());
+                if order == PartSort::Mine {
+                    args.push(caller.user_id.as_str().into());
+                }
                 #[derive(Deserialize)]
                 struct Row {
                     json: String,

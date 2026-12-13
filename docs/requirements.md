@@ -604,7 +604,7 @@ Method: **A** = automated test (unit/integration/E2E in CI), **M** = manual test
 | INV-03 | Inventory rules covered by `procedures-core` tests | I |
 | INV-04 | Load test at the stated volumes stays within §15 | A |
 | INV-05 | Each limit enforced on the server | A |
-| INV-06 | Parts, stock and location lists sort by each order; names, places and serials compare naturally; low stock furthest below first | A, I |
+| INV-06 | Parts, stock and location lists sort by each order, by default what I edited last; Back steps up one category at a time; names, places and serials compare naturally; low stock furthest below first | A, I |
 
 ---
 
@@ -851,7 +851,7 @@ Part II adds workspaces, a parts catalogue, part numbers, BOMs, stock, and proce
 - **INV-03** All inventory validation (IPN, units, ledger reducer, never-negative, BOM cycles, lock rules) SHALL live in `procedures-core` and be unit- and property-tested natively; the Worker calls it (as SEC-04).
 - **INV-04** Inventory SHALL stay within the §15 free-tier budget at team scale: target ≤ 10,000 parts, ≤ 50,000 stock items and ≤ 500 ledger events per workspace per day. Live typing is broadcast, not persisted (RT-05).
 - **INV-05** Limits (enforced on the server): category depth 6, code width 1–3, parameters 50 per part, BOM lines 500 per revision, BOM depth 16, outputs 20 per procedure, location depth 16. **[ASSUMED]**
-- **INV-06** The parts list, the stock list and a location's contents SHALL offer a **sort order**, kept in the URL: parts by newest, oldest, name (A–Z, Z–A), part number or recently changed; stock by newest, oldest, part name, location, largest quantity, serial/lot or soonest expiry. The server sorts before applying the list limit. Names, location paths, serials and lots SHALL compare naturally (case-insensitive, digit runs by value: `SN-2` before `SN-10`). Defaults: parts newest first, stock newest first, a location's contents by part name (by place with the places inside included), a part's stock by place. Low stock SHALL list the part furthest below its minimum (as a share of it) first, and the watch list the soonest to reach it first.
+- **INV-06** The parts list, the stock list and a location's contents SHALL offer a **sort order**, kept in the URL: parts by recently edited by me, recently edited by anyone, newest, oldest, name (A–Z, Z–A) or part number; stock by recently changed by me, recently changed by anyone, newest, oldest, part name, location, largest quantity, serial/lot or soonest expiry. "By me" puts what the caller last edited (a part's fields and revisions; a stock item added, moved, used, counted or edited) first, most recent first, then everything else by its last edit by anyone. The server sorts before applying the list limit. Names, location paths, serials and lots SHALL compare naturally (case-insensitive, digit runs by value: `SN-2` before `SN-10`). Defaults: parts and stock recently edited by me, a location's contents by part name (by place with the places inside included), a part's stock by place. Opening a category in the parts browser SHALL add a history entry, so Back (or a swipe back) returns to the level above. Low stock SHALL list the part furthest below its minimum (as a share of it) first, and the watch list the soonest to reach it first.
 
 ## 30. Later (not v1)
 

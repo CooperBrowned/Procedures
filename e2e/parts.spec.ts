@@ -139,6 +139,16 @@ test('part_22 categories, a designed part, live editing and locking', async ({ b
   await cats.getByRole('link', { name: /Avionics.*1 part/ }).click();
   await expect(admin.getByRole('navigation', { name: 'Category' })).toContainText('Avionics');
   await expect(admin.getByRole('list', { name: 'Parts' }).getByRole('link', { name: /Flight computer/ })).toBeVisible();
+  // Back (or a swipe back) goes up one level at a time, not out of Parts.
+  await admin.goBack();
+  await expect(admin.getByRole('navigation', { name: 'Category' }).locator('[aria-current="page"]')).toHaveText('Launch vehicle');
+  await expect(cats.getByRole('link', { name: /Avionics/ })).toBeVisible();
+  await admin.goBack();
+  await expect(admin.getByRole('navigation', { name: 'Category' })).toHaveCount(0);
+  await expect(cats.getByRole('link', { name: /Launch vehicle/ })).toBeVisible();
+  await admin.goForward();
+  await admin.goForward();
+  await expect(admin.getByRole('navigation', { name: 'Category' })).toContainText('Avionics');
   await admin.getByRole('navigation', { name: 'Category' }).getByRole('link', { name: 'All parts' }).click();
   await expect(admin.getByRole('heading', { name: 'Recently opened' })).toBeVisible();
   await axe(admin);

@@ -598,14 +598,17 @@ type PartsQuery = { q?: string; category?: string[]; kind?: Kind; obsolete?: boo
 
 /** INV-06: the orders the lists offer. The first is each list's default (sent as no `sort`). */
 export const PART_SORTS = [
+  { value: 'mine', label: 'Recently edited by me' },
+  { value: 'edited', label: 'Recently edited by anyone' },
   { value: 'new', label: 'Newest first' },
   { value: 'old', label: 'Oldest first' },
   { value: 'name', label: 'Name A–Z' },
   { value: 'name-desc', label: 'Name Z–A' },
   { value: 'ipn', label: 'By part number' },
-  { value: 'updated', label: 'Recently changed first' },
 ] as const;
 export const STOCK_SORTS = [
+  { value: 'mine', label: 'Recently changed by me' },
+  { value: 'edited', label: 'Recently changed by anyone' },
   { value: 'new', label: 'Newest first' },
   { value: 'old', label: 'Oldest first' },
   { value: 'part', label: 'By part name' },

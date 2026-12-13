@@ -282,5 +282,23 @@ describe('Stock (STK-01..14)', () => {
     await c.patch(inv(ws, `parts/${anchor.id}`), { field: 'min_qty', value: '2' });
     const low = (await c.get(inv(ws, 'low-stock'))).body;
     expect(low.low.map((r: any) => r.part.name)).toEqual(['bolt 10', 'Anchor']);
+
+    // The default order: what I edited most recently first, then by anyone's last edit.
+    const editorEmail = email('umd.edu');
+    await c.post(`/api/workspaces/${ws}/members`, { email: editorEmail, role: 'editor' });
+    const editor = await Client.login(editorEmail);
+    const nine = (await c.get(inv(ws, `stock?part=${small.id}`))).body[0].item.id;
+    expect((await editor.patch(inv(ws, `stock/${nine}`), { field: 'notes', value: 'Checked' })).status).toBe(200);
+    expect((await editor.patch(inv(ws, `parts/${big.id}`), { field: 'min_qty', value: '90' })).status).toBe(200);
+    const first = async (who: Client, path: string) => (await who.get(inv(ws, path))).body[0].part.name;
+    expect(await first(c, 'stock')).toBe('bolt 10');
+    expect(await first(editor, 'stock')).toBe('Bolt 9');
+    expect(await first(c, 'stock?sort=edited')).toBe('Bolt 9');
+    expect(await first(c, 'stock?sort=mine')).toBe('bolt 10');
+    const names = async (who: Client, path: string) => (await who.get(inv(ws, path))).body.map((p: any) => p.name);
+    expect(await names(c, 'parts')).toEqual(['Anchor', 'bolt 10', 'Bolt 9']);
+    expect(await names(editor, 'parts')).toEqual(['bolt 10', 'Anchor', 'Bolt 9']);
+    expect(await names(c, 'parts?sort=edited')).toEqual(['bolt 10', 'Anchor', 'Bolt 9']);
+    expect(await names(c, 'parts?sort=updated')).toEqual(['bolt 10', 'Anchor', 'Bolt 9']);
   });
 });

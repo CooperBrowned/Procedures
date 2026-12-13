@@ -100,7 +100,7 @@
         <option value="scrapped">Scrapped</option>
         <option value="all">Everything</option>
       </select>
-      <select class="sort-select" aria-label="Sort stock" value={sort || 'new'} onchange={(e) => setParam('sort', (e.currentTarget as HTMLSelectElement).value === 'new' ? null : (e.currentTarget as HTMLSelectElement).value)}>
+      <select class="sort-select" aria-label="Sort stock" value={sort || 'mine'} onchange={(e) => setParam('sort', (e.currentTarget as HTMLSelectElement).value === 'mine' ? null : (e.currentTarget as HTMLSelectElement).value)}>
         {#each STOCK_SORTS as s (s.value)}<option value={s.value}>{s.label}</option>{/each}
       </select>
     </div>

@@ -176,18 +176,18 @@
           <label class="check-inline"><input type="checkbox" checked={showVoid} onchange={(e) => setFlag('void', (e.currentTarget as HTMLInputElement).checked)} /> Show void</label>
         </div>
       </details>
-      <select class="sort-select" aria-label="Sort parts" value={sort || 'new'} onchange={(e) => setParam('sort', (e.currentTarget as HTMLSelectElement).value === 'new' ? null : (e.currentTarget as HTMLSelectElement).value)}>
+      <select class="sort-select" aria-label="Sort parts" value={sort || 'mine'} onchange={(e) => setParam('sort', (e.currentTarget as HTMLSelectElement).value === 'mine' ? null : (e.currentTarget as HTMLSelectElement).value)}>
         {#each PART_SORTS as s (s.value)}<option value={s.value}>{s.label}</option>{/each}
       </select>
     </div>
 
     {#if crumbs.length}
       <nav class="crumbs small" aria-label="Category">
-        <a href={`/w/${id}/parts`} onclick={(e) => { e.preventDefault(); setParam('category', null); }}>All parts</a>
+        <a href={`/w/${id}/parts`} onclick={(e) => { e.preventDefault(); setParam('category', null, { push: true }); }}>All parts</a>
         {#each crumbs as c, i (c.id)}
           <span aria-hidden="true">›</span>
           {#if i === crumbs.length - 1}<span aria-current="page">{c.name}</span>
-          {:else}<a href={`/w/${id}/parts?category=${c.id}`} onclick={(e) => { e.preventDefault(); setParam('category', c.id); }}>{c.name}</a>{/if}
+          {:else}<a href={`/w/${id}/parts?category=${c.id}`} onclick={(e) => { e.preventDefault(); setParam('category', c.id, { push: true }); }}>{c.name}</a>{/if}
         {/each}
       </nav>
     {/if}
@@ -196,7 +196,7 @@
       <ul class="items card" aria-label="Categories">
         {#each subcats as c (c.id)}
           <li>
-            <a class="item" href={`/w/${id}/parts?category=${c.id}`} onclick={(e) => { e.preventDefault(); setParam('category', c.id); }}>
+            <a class="item" href={`/w/${id}/parts?category=${c.id}`} onclick={(e) => { e.preventDefault(); setParam('category', c.id, { push: true }); }}>
               <span class="item-icon mono" aria-hidden="true">{c.prefix.split('-').at(-1)}</span>
               <span class="item-text">
                 <span class="item-name">{c.name}</span>

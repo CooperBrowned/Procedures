@@ -434,6 +434,7 @@ impl WorkspaceRoom {
         let entry =
             self.append(settings, actor, t, LedgerBody::StockBatch { ops: ops.clone(), run_id: run_id.clone(), note: note.clone() })?;
         for it in &changed {
+            self.touched("item", &it.id, actor, t)?;
             let b = before.items.get(&it.id);
             let names: BTreeSet<&str> = ops.iter().filter(|o| o.item_ids().contains(&it.id.as_str())).map(|o| o.name()).collect();
             let status = serde_json::to_value(it.status)?.as_str().unwrap_or("ok").to_string();
@@ -513,6 +514,28 @@ impl WorkspaceRoom {
             "location": it.location_id.as_deref().map(|l| location::path(locs, l)),
             "available": StockState::is_available(it),
         }))
+    }
+
+    /// INV-06: the items matching `clause` in `sort` order, the first `ITEM_LIMIT` of them, as
+    /// views. SQL orders what it can; the rest sorts the newest `SORT_READ_LIMIT` matches here.
+    fn stock_list(
+        &self,
+        clause: &str,
+        mut args: Vec<SqlStorageValue>,
+        sort: StockSort,
+        user: &str,
+        locs: &BTreeMap<String, Location>,
+    ) -> Result<Vec<Value>> {
+        let items = match sort.sql() {
+            Some(order) => {
+                if sort == StockSort::Mine {
+                    args.push(user.into());
+                }
+                self.items_where(&format!("{clause} ORDER BY {order}"), args, ITEM_LIMIT)?
+            }
+            None => self.items_where(&format!("{clause} ORDER BY created_ms DESC"), args, SORT_READ_LIMIT)?,
+        };
+        self.sorted_views(&items, sort, locs)
     }
 
     /// INV-06: item views in `sort` order, the first `ITEM_LIMIT` of them.
@@ -724,15 +747,16 @@ impl WorkspaceRoom {
                 let Some(l) = locs.get(*lid) else { return Ok(Some(loc_fail(LocationError::Unknown)?)) };
                 let ids = if query("deep").is_some() { location::subtree(&locs, lid) } else { vec![lid.to_string()] };
                 let ph = vec!["?"; ids.len().min(500)].join(",");
-                let items = self.items_where(
-                    &format!("location_id IN ({ph}) ORDER BY created_ms DESC"),
-                    ids.iter().take(500).map(|s| s.as_str().into()).collect(),
-                    SORT_READ_LIMIT,
-                )?;
                 // INV-06: by part name; with the places inside, by place first.
                 let default = if ids.len() > 1 { StockSort::Location } else { StockSort::Part };
                 let sort = query("sort").and_then(|s| StockSort::parse(&s)).unwrap_or(default);
-                let views = self.sorted_views(&items, sort, &locs)?;
+                let views = self.stock_list(
+                    &format!("location_id IN ({ph})"),
+                    ids.iter().take(500).map(|s| s.as_str().into()).collect(),
+                    sort,
+                    &caller.user_id,
+                    &locs,
+                )?;
                 let children: Vec<&Location> = locs.values().filter(|c| c.parent_id.as_deref() == Some(*lid)).collect();
                 reply(&json!({ "location": l, "path": location::path(&locs, lid), "children": children, "items": views }), 200)
             }
@@ -767,14 +791,10 @@ impl WorkspaceRoom {
                                  OR part_id IN (SELECT id FROM parts WHERE search LIKE ? ESCAPE '\\'))";
                     args.extend([like.clone().into(), like.clone().into(), like.into()]);
                 }
-                clause += " ORDER BY created_ms DESC";
-                // INV-06: newest first reads only what it shows; any other order sorts the first
-                // SORT_READ_LIMIT matches.
-                let sort = query("sort").and_then(|s| StockSort::parse(&s)).unwrap_or(StockSort::Newest);
-                let read = if sort == StockSort::Newest { ITEM_LIMIT } else { SORT_READ_LIMIT };
-                let items = self.items_where(&clause, args, read)?;
+                // INV-06: what I changed most recently first, unless asked otherwise.
+                let sort = query("sort").and_then(|s| StockSort::parse(&s)).unwrap_or(StockSort::Mine);
                 let locs = self.locations()?;
-                reply(&self.sorted_views(&items, sort, &locs)?, 200)
+                reply(&self.stock_list(&clause, args, sort, &caller.user_id, &locs)?, 200)
             }
             (Method::Post, ["stock"]) => {
                 let b: AddBody = match req.json().await {
@@ -932,7 +952,13 @@ impl WorkspaceRoom {
                 // INV-06: by place, then serial or lot.
                 let sort = query("sort").and_then(|s| StockSort::parse(&s)).unwrap_or(StockSort::Location);
                 let locs = self.locations()?;
-                let views = self.sorted_views(&items, sort, &locs)?;
+                let views = self.stock_list(
+                    "part_id = ? AND status IN ('ok', 'damaged', 'installed')",
+                    vec![(*pid).into()],
+                    sort,
+                    &caller.user_id,
+                    &locs,
+                )?;
                 let available = self.available(pid, None)?;
                 let value = items.iter().filter(|i| StockState::is_available(i)).try_fold(Qty::ZERO, |a, i| match i.unit_price {
                     Some(u) => u.checked_mul(i.qty).and_then(|v| a.checked_add(v)),

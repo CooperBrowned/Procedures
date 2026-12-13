@@ -45,41 +45,52 @@ pub fn natural_cmp(a: &str, b: &str) -> Ordering {
 /// The parts list's orders. The list is read from SQL, so each maps to an `ORDER BY`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PartSort {
-    /// Newest part number first.
+    /// The parts the caller edited most recently first, then the rest by their last edit by
+    /// anyone.
     #[default]
+    Mine,
+    /// Most recently edited by anyone first.
+    Edited,
+    /// Newest part number first.
     Newest,
     Oldest,
     Name,
     NameDesc,
     /// By IPN, which reads in category order.
     Ipn,
-    /// Most recently changed first.
-    Updated,
 }
 
 impl PartSort {
     pub fn parse(s: &str) -> Option<Self> {
         Some(match s {
+            "mine" => Self::Mine,
+            // "updated" was this order's name before "mine" existed.
+            "edited" | "updated" => Self::Edited,
             "new" => Self::Newest,
             "old" => Self::Oldest,
             "name" => Self::Name,
             "name-desc" => Self::NameDesc,
             "ipn" => Self::Ipn,
-            "updated" => Self::Updated,
             _ => return None,
         })
     }
 
-    /// The `ORDER BY` terms, over the workspace's `parts` table. Ties break on the part number,
-    /// which is unique.
+    /// The `ORDER BY` terms, over the workspace's `parts` table and its `edits` index. Ties
+    /// break on the part number, which is unique. `Mine` has one `?`: the caller's user id.
     pub fn sql(self) -> &'static str {
         match self {
+            Self::Mine => {
+                "(SELECT ms FROM edits WHERE kind = 'part' AND id = parts.id AND user_id = ?) DESC NULLS LAST,
+                 (SELECT MAX(ms) FROM edits WHERE kind = 'part' AND id = parts.id) DESC NULLS LAST, updated_ms DESC, number DESC"
+            }
+            Self::Edited => {
+                "(SELECT MAX(ms) FROM edits WHERE kind = 'part' AND id = parts.id) DESC NULLS LAST, updated_ms DESC, number DESC"
+            }
             Self::Newest => "number DESC",
             Self::Oldest => "number ASC",
             Self::Name => "name COLLATE NOCASE ASC, number DESC",
             Self::NameDesc => "name COLLATE NOCASE DESC, number DESC",
             Self::Ipn => "ipn COLLATE NOCASE ASC, number ASC",
-            Self::Updated => "updated_ms DESC, number DESC",
         }
     }
 }
@@ -87,6 +98,11 @@ impl PartSort {
 /// The stock lists' orders.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StockSort {
+    /// The items the caller changed most recently first (added, moved, used, counted, edited),
+    /// then the rest by their last change by anyone.
+    Mine,
+    /// Most recently changed by anyone first.
+    Edited,
     Newest,
     Oldest,
     /// Part name, then serial or lot.
@@ -104,6 +120,8 @@ pub enum StockSort {
 impl StockSort {
     pub fn parse(s: &str) -> Option<Self> {
         Some(match s {
+            "mine" => Self::Mine,
+            "edited" => Self::Edited,
             "new" => Self::Newest,
             "old" => Self::Oldest,
             "part" => Self::Part,
@@ -111,6 +129,21 @@ impl StockSort {
             "qty" => Self::QtyDesc,
             "code" => Self::Code,
             "expiry" => Self::Expiry,
+            _ => return None,
+        })
+    }
+
+    /// The orders SQL gives directly, as `ORDER BY` terms over `items` and the `edits` index
+    /// (`Mine` has one `?`: the caller's user id). `None`: sorted with [`stock_cmp`].
+    pub fn sql(self) -> Option<&'static str> {
+        Some(match self {
+            Self::Mine => {
+                "(SELECT ms FROM edits WHERE kind = 'item' AND id = items.id AND user_id = ?) DESC NULLS LAST,
+                 (SELECT MAX(ms) FROM edits WHERE kind = 'item' AND id = items.id) DESC NULLS LAST, created_ms DESC, id"
+            }
+            Self::Edited => "(SELECT MAX(ms) FROM edits WHERE kind = 'item' AND id = items.id) DESC NULLS LAST, created_ms DESC, id",
+            Self::Newest => "created_ms DESC, id",
+            Self::Oldest => "created_ms ASC, id",
             _ => return None,
         })
     }
@@ -151,6 +184,8 @@ pub fn stock_cmp(sort: StockSort, a: &StockKey<'_>, b: &StockKey<'_>) -> Orderin
     let code = || natural_cmp(a.code, b.code);
     let newest = || b.created_ms.cmp(&a.created_ms);
     let o = match sort {
+        // SQL orders these (`StockSort::sql`); here they keep the order they came in.
+        StockSort::Mine | StockSort::Edited => return Ordering::Equal,
         StockSort::Newest => newest(),
         StockSort::Oldest => a.created_ms.cmp(&b.created_ms),
         StockSort::Part => part().then_with(code),
@@ -194,6 +229,9 @@ mod tests {
     fn parses_only_known_orders() {
         assert_eq!(PartSort::parse("name"), Some(PartSort::Name));
         assert_eq!(PartSort::parse("name; DROP TABLE parts"), None);
+        assert_eq!(PartSort::parse("updated"), Some(PartSort::Edited));
+        assert_eq!(PartSort::default(), PartSort::Mine);
+        assert!(StockSort::Mine.sql().is_some() && StockSort::Part.sql().is_none());
         assert_eq!(StockSort::parse("location"), Some(StockSort::Location));
         assert_eq!(StockSort::parse("nope"), None);
     }
