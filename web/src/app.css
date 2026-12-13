@@ -4992,6 +4992,10 @@ input.short {
   border-radius: 6px;
   background: #fff;
 }
+/* LBL-06: the P21 preview is the printer's own dots; keep them crisp. */
+.label-preview[src^='data:image/png'] {
+  image-rendering: pixelated;
+}
 
 .label-dialog fieldset {
   border: 1px solid var(--border);

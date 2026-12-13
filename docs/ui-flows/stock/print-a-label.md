@@ -1,8 +1,8 @@
 # Print a label for a stock item, part or location
 
 **Who:** team member, lead · **How often:** daily when stock comes in, in batches at setup ·
-**Device:** phone or desktop, printing on a Brother label printer or Avery sheets ·
-**Requirements:** LBL-01, LBL-02, LBL-03
+**Device:** phone or desktop, printing on a Brother label printer, Avery sheets or a Nelko P21 ·
+**Requirements:** LBL-01, LBL-02, LBL-03, LBL-06
 
 ## Starting point
 
@@ -24,6 +24,12 @@ Start: a team member's `/` (Home, titled **Personal**, error where the procedure
    page)**), a preview, and buttons **PDF** (primary), **PNG**, **SVG**, **QR only (SVG)**, **Text
    (.txt)**. Under **3D-printed text (no QR)**: **Thickness** 0.2 or 0.1 mm, **STL**, **3MF**.
 3. Tap **PDF**: a file downloads. 1 tap. Printing happens outside the app: open the file, print.
+4. **Nelko P21 (14 × 40 mm)** (LBL-06): the preview is the printer's own dots, and the main button
+   is **Print on P21**, with **Darkness** (1–15, remembered) and **Choose printer…**. The first
+   time, the browser lists serial ports: pick the P21 ("Standard Serial over Bluetooth link" on
+   Windows). After that it prints in one tap, and the status line says "Printed." Lid open, out of
+   labels or still busy is said in words. Without Web Serial (iPhone, Safari, Firefox) the dialog
+   says to use Chrome or Edge, or a PNG in the Nelko app.
 
 "The QR code opens this stock item for anyone in the workspace, even after re-filing."
 

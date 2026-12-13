@@ -17,7 +17,7 @@ export interface LabelData {
 /** What a page knows about a record; the short link is added when the label is made. */
 export type LabelRecord = Omit<LabelData, 'url'>;
 
-export type SizeId = 'dk62' | 'dk29x90' | 'avery5160';
+export type SizeId = 'dk62' | 'dk29x90' | 'avery5160' | 'p21';
 
 export interface Size {
   id: SizeId;
@@ -30,7 +30,8 @@ export interface Size {
 }
 
 // [ASSUMED sizes] (LBL-02): Brother DK-22205 62 mm continuous cut at 29 mm, DK-11201 29 × 90 mm,
-// and Avery 5160 (2⅝" × 1", 30 to a US Letter sheet).
+// and Avery 5160 (2⅝" × 1", 30 to a US Letter sheet). The Nelko P21's 14 × 40 mm label has 12 mm
+// the head can reach (LBL-06); its own printing draws on the printer's dots (`p21.ts`).
 export const SIZES: Size[] = [
   { id: 'dk62', title: 'Brother 62 mm continuous (62 × 29 mm)', w: 62, h: 29 },
   { id: 'dk29x90', title: 'Brother 29 × 90 mm', w: 90, h: 29 },
@@ -41,6 +42,7 @@ export const SIZES: Size[] = [
     h: 25.4,
     sheet: { w: 215.9, h: 279.4, cols: 3, rows: 10, left: 4.7625, top: 12.7, dx: 69.85, dy: 25.4 },
   },
+  { id: 'p21', title: 'Nelko P21 (14 × 40 mm)', w: 40, h: 12 },
 ];
 
 export const sizeOf = (id: SizeId) => SIZES.find((s) => s.id === id)!;

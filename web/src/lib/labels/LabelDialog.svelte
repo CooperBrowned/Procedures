@@ -7,6 +7,7 @@
   import { labelMesh, to3mf, toStl } from './mesh';
   import { toPdf } from './pdf';
   import { toPng } from './png';
+  import { canPrintP21, canvasText, DENSITY_DEFAULT, DENSITY_MAX, DENSITY_MIN, dotsPreview, headBitmap, labelDots, printP21 } from './p21';
 
   // LBL-01..03: print or save labels for parts, stock items and locations. Everything is made
   // in the browser; the server only hands out each record's short link.
@@ -20,6 +21,35 @@
   let size = $state<SizeId>(SIZES.some((s) => s.id === saved) ? (saved as SizeId) : 'dk62');
   $effect(() => localStorage.setItem(SIZE_KEY, size));
   let thickness = $state('0.2');
+
+  // LBL-06: straight to a Nelko P21 over Bluetooth, where the browser can (Web Serial).
+  const p21 = $derived(size === 'p21');
+  const serialOk = canPrintP21();
+  const DENSITY_KEY = 'procedures.p21Density';
+  let density = $state(Math.min(DENSITY_MAX, Math.max(DENSITY_MIN, Number(localStorage.getItem(DENSITY_KEY)) || DENSITY_DEFAULT)));
+  $effect(() => localStorage.setItem(DENSITY_KEY, String(density)));
+  let printing = $state('');
+  let printed = $state('');
+
+  async function printDirect(choose = false) {
+    error = '';
+    printed = '';
+    printing = 'Connecting to the printer…';
+    try {
+      const bitmaps = labels.map((l) => headBitmap(labelDots(l, canvasText)));
+      await printP21(bitmaps, {
+        density,
+        choose,
+        progress: (done, total) => (printing = total > 1 && done < total ? `Printed ${done} of ${total}…` : 'Printing…'),
+      });
+      printed = labels.length > 1 ? `Printed ${labels.length} labels.` : 'Printed.';
+    } catch (e) {
+      // Closing the browser's printer list without picking one isn't an error.
+      if (!(e instanceof DOMException && e.name === 'NotFoundError')) error = e instanceof Error ? e.message : String(e);
+    } finally {
+      printing = '';
+    }
+  }
 
   $effect(() => {
     if (!open) return;
@@ -37,7 +67,9 @@
   });
 
   const base = $derived(fileName(labels.length === 1 ? `${labels[0]!.ipn || labels[0]!.name}${labels[0]!.extra ? `_${labels[0]!.extra}` : ''}` : `${labels.length}_labels`));
-  const preview = $derived(labels.length ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(toSvg(pages(labels.slice(0, 1), sizeOf(size))))}` : '');
+  const preview = $derived(
+    !labels.length ? '' : p21 ? dotsPreview(labelDots(labels[0]!, canvasText)) : `data:image/svg+xml;charset=utf-8,${encodeURIComponent(toSvg(pages(labels.slice(0, 1), sizeOf(size))))}`,
+  );
   const sheetNote = $derived.by(() => {
     const s = sizeOf(size);
     if (labels.length < 2) return '';
@@ -81,9 +113,32 @@
         <select bind:value={size}>{#each SIZES as s (s.id)}<option value={s.id}>{s.title}</option>{/each}</select>
       </label>
       <img class="label-preview" src={preview} alt={`Preview: ${labels[0]!.ipn} ${labels[0]!.name}`} />
-      {#if sheetNote}<p class="small muted">{sheetNote}</p>{/if}
+      {#if sheetNote && !p21}<p class="small muted">{sheetNote}</p>{/if}
+      {#if p21}
+        {#if serialOk}
+          <div class="row wrap">
+            <button class="button primary" onclick={() => printDirect()} disabled={!!printing}>
+              {printing ? 'Printing…' : labels.length > 1 ? `Print ${labels.length} on P21` : 'Print on P21'}
+            </button>
+            <label class="row">
+              Darkness
+              <select bind:value={density} aria-label="Darkness">
+                {#each Array.from({ length: DENSITY_MAX - DENSITY_MIN + 1 }, (_, i) => i + DENSITY_MIN) as d (d)}<option value={d}>{d}</option>{/each}
+              </select>
+            </label>
+            <button class="button small" onclick={() => printDirect(true)} disabled={!!printing}>Choose printer…</button>
+          </div>
+          <p class="small muted" role="status" aria-live="polite">
+            {printing ||
+              printed ||
+              'Turn the P21 on (it doesn’t need to stay connected). The first time, pick it in the list the browser shows: on Windows it’s a “Standard Serial over Bluetooth link”. If you pick the wrong one, it says so. After that it prints straight away.'}
+          </p>
+        {:else}
+          <p class="notice small">Printing straight to the P21 needs Chrome or Edge on a computer or an Android phone. On this device, save a PNG and print it from the Nelko app.</p>
+        {/if}
+      {/if}
       <div class="row wrap">
-        <button class="button primary" onclick={() => save('pdf')}>PDF</button>
+        <button class={['button', !p21 && 'primary']} onclick={() => save('pdf')}>PDF</button>
         <button class="button" onclick={() => save('png')}>PNG</button>
         <button class="button" onclick={() => save('svg')}>SVG</button>
         <button class="button" onclick={() => save('qr')}>QR only (SVG)</button>

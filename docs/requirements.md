@@ -597,6 +597,7 @@ Method: **A** = automated test (unit/integration/E2E in CI), **M** = manual test
 | LBL-03 | STL/3MF text label is valid (slicer import) at the stated size and thickness | A+M |
 | LBL-04 | Scanner works in iOS Safari and Android Chrome; scan-to-move moves the item | M |
 | LBL-05 | Search finds by name, each IPN, bare number, MPN, SKU, parameter, honoring permissions | A |
+| LBL-06 | P21 job bytes and bitmap (unit), one-click print with a stand-in port, busy and out-of-labels handling (E2E); printed on a real P21 | A+M |
 | TRC-01..04 | Where-used, genealogy and reverse trace on a 3-level fixture with a mix; history export | A |
 | TRC-05 | CSV exports match fixtures | A |
 | TRC-06 | Import: row-numbered errors and nothing created on a bad row; KiCad and InvenTree fixtures import | A |
@@ -834,6 +835,7 @@ Part II adds workspaces, a parts catalogue, part numbers, BOMs, stock, and proce
 - **LBL-03** Each part and stock item SHALL export a **3D text label** (IPN, revision, name; no QR) as **STL** and **3MF**, generated in the browser, 0.1 or 0.2 mm thick, at the smallest legible size for a 0.4 mm nozzle **[ASSUMED: 4 mm cap height]**; the user scales it in the slicer.
 - **LBL-04** The app SHALL have an in-app camera **scanner** using a bundled decoder (works in iOS Safari), reachable from the search box, and a **scan-to-move** mode: scan an item, then scan a location. On a touch screen the scanner SHALL open on the camera without focusing the typed-code field (no keyboard over the camera); with a mouse that field SHALL have focus, so a USB scanner can type into it.
 - **LBL-05** One **search box** SHALL search procedures, parts and stock across the user's workspaces: name, any IPN, bare number, MPN, SKU and parameter values.
+- **LBL-06** The label dialog SHALL print straight to a **Nelko P21** (14 × 40 mm labels) over Bluetooth, where the browser offers Web Serial (Chrome or Edge on a computer or Android): pick the printer once, then **Print on P21** prints without leaving the app. The label is drawn on the printer's own 96 × 320 dot grid with the QR at a whole number of dots per module; the darkness is adjustable and remembered on the device; a closed lid, an empty roll or a busy printer is reported in words; several labels print one after another. Elsewhere (iPhone, Safari, Firefox) the dialog says so and offers the other formats.
 
 ## 28. Traceability, import and export (`TRC`)
 
