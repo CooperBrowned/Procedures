@@ -43,5 +43,6 @@ describe('raw material sizes (RAW-03)', () => {
     expect(pieceCode({ serial: null, lot: 'LT3', piece: 1 })).toBe('LT3-1');
     expect(pieceCode({ serial: null, lot: 'LT3' })).toBe('LT3');
     expect(labelExtra({ serial: null, lot: 'LT3', piece: 2, size: { shape: 'block', l: '50.8', w: '25.4', h: '25.4' } })).toBe('LT3-2 · 2 × 1 × 1 in');
+    expect(labelExtra({ serial: null, lot: 'LT1', name: ' Fin stock ', size: { shape: 'round', l: '914.4', d: '25.4' } })).toBe('LT1 · Fin stock · Ø1 × 36 in');
   });
 });

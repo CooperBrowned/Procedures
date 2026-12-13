@@ -480,7 +480,7 @@ impl WorkspaceRoom {
                     "candidates": cands.iter().map(|it| {
                         let (per, exact) = it.size.as_ref().map_or((0, true), |s| s.yield_of(blank, kerf));
                         json!({
-                            "item_id": it.id, "label": it.code().unwrap_or_default(),
+                            "item_id": it.id, "label": it.code().unwrap_or_default(), "name": it.name,
                             "qty": Qty::from_micro(per as i128 * (it.qty.micro() / 1_000_000) * 1_000_000),
                             "pieces": it.qty, "size": it.size, "per_piece": per, "exact": exact, "expiry": it.expiry,
                             "cuts": it.size.as_ref().and_then(|s| s.cuts_per_blank(blank)),
@@ -528,7 +528,7 @@ impl WorkspaceRoom {
                 "tracking": tracking,
                 "picks": picks.iter().map(|(id, q)| json!({ "item_id": id, "qty": q })).collect::<Vec<_>>(),
                 "candidates": cands.iter().map(|it| json!({
-                    "item_id": it.id, "label": label(it), "qty": it.qty, "expiry": it.expiry,
+                    "item_id": it.id, "label": label(it), "name": it.name, "qty": it.qty, "expiry": it.expiry,
                     "location": it.location_id.as_deref().map(|l| location_path(self, l)),
                 })).collect::<Vec<_>>(),
             }));
@@ -791,6 +791,7 @@ impl WorkspaceRoom {
                 size: None,
                 piece: None,
                 filed: None,
+                name: None,
             };
             match p.tracking {
                 Tracking::Serial => {

@@ -104,6 +104,9 @@ pub(super) struct AddBody {
     /// RAW-12: where the pieces are filed, when not with their part.
     #[serde(default)]
     filed: Option<PieceFiling>,
+    /// STK-17: a name of its own.
+    #[serde(default)]
+    name: Option<String>,
 }
 
 impl AddBody {
@@ -135,6 +138,7 @@ impl AddBody {
             photos: vec![],
             size: None,
             filed: None,
+            name: None,
         }
     }
 }
@@ -268,8 +272,9 @@ fn stock_clause(url: &Url, part: Option<&str>) -> (String, Vec<SqlStorageValue>)
         // RAW-06: an offcut is found by its lot and piece, `lt3-1`.
         clause += " AND (lower(coalesce(serial, '')) LIKE ? ESCAPE '\\'
                      OR lower(coalesce(lot, '') || coalesce('-' || json_extract(json, '$.piece'), '')) LIKE ? ESCAPE '\\'
+                     OR lower(coalesce(json_extract(json, '$.name'), '')) LIKE ? ESCAPE '\\'
                      OR part_id IN (SELECT id FROM parts WHERE search LIKE ? ESCAPE '\\'))";
-        args.extend([like.clone().into(), like.clone().into(), like.into()]);
+        args.extend([like.clone().into(), like.clone().into(), like.clone().into(), like.into()]);
     }
     (clause, args)
 }
@@ -1615,6 +1620,10 @@ impl WorkspaceRoom {
             size,
             piece: None,
             filed,
+            name: b
+                .name
+                .map(|n| n.trim().chars().take(procedures_core::inv::stock::MAX_ITEM_NAME).collect::<String>())
+                .filter(|n| !n.is_empty()),
         };
         let mut ops = Vec::new();
         match p.tracking {

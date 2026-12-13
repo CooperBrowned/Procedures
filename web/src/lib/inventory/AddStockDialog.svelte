@@ -48,6 +48,8 @@
   let listing = $state('');
   let packs = $state('');
   let total = $state('');
+  // STK-17: optional, e.g. "Fin stock".
+  let itemName = $state('');
   let supplier = $state('');
   let supplierLot = $state('');
   let expiry = $state('');
@@ -112,6 +114,7 @@
         revision_id: part.kind === 'designed' ? revision : null,
         ...(mode === 'amount' ? { qty: qty.trim(), unit: qtyUnit.trim() } : { listing_id: listing, packs: packs.trim() }),
         total_paid: total.trim() || undefined,
+        name: itemName.trim() || undefined,
         supplier: supplier.trim() || undefined,
         supplier_lot: supplierLot.trim() || undefined,
         expiry: expiry || undefined,
@@ -199,6 +202,7 @@
           {#if part.tracking === 'serial'}Serial numbers start at <strong class="mono">{next}</strong>. They continue across revisions and never restart.{:else}This becomes lot <strong class="mono">{next}</strong>.{/if}
         </p>
       {/if}
+      <label>Name <span class="small muted">(optional)</span> <input bind:value={itemName} maxlength="100" placeholder={shape ? 'e.g. Fin stock' : 'e.g. Spare set'} autocomplete="off" /></label>
       <label>Total paid (USD) <input bind:value={total} inputmode="decimal" placeholder={shape ? 'Optional: gives the price per piece' : 'Optional: gives the unit price'} /></label>
       <LocationSelect {locations} bind:value={location} {recent} {workspaceId} />
       <details>

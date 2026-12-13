@@ -52,10 +52,13 @@ test('raw_12 pieces filed in a category and reserved for its parts', async ({ pa
   await add.getByLabel('Reserved for parts in this category').check();
   await expect(add).toContainText('Only parts filed here, or under here, can use it.');
   await add.getByLabel('Pieces').fill('2');
+  // STK-17: a name of its own.
+  await add.getByLabel(/^Name/).fill('Fin stock');
   await shot(page, '18-add-stock-reserved');
   expect(await noSideScroll(page)).toBe(true);
   await add.getByRole('button', { name: 'Add stock' }).click();
   await add.getByRole('button', { name: 'Open item' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('6061 round LT1 · Fin stock');
   await expect(page.getByTestId('item-filed')).toContainText('Mechanical › Fins');
   await expect(page.getByTestId('item-filed')).toContainText('Reserved');
   await shot(page, '19-piece-reserved', true);
@@ -73,5 +76,6 @@ test('raw_12 pieces filed in a category and reserved for its parts', async ({ pa
   // The part's piece list tags it.
   await page.goto(`/w/${ws}/parts/${rod.id}`);
   await expect(page.getByTestId('piece-reserved')).toHaveText('Reserved: Mechanical');
+  await expect(page.getByTestId('item-name')).toHaveText('Fin stock');
   expect(await noSideScroll(page)).toBe(true);
 });

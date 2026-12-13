@@ -213,6 +213,7 @@
     </dl>
 
     <div class="field-grid part-fields">
+      <LiveField {live} partId={itemId} field="item:name" label="Name" value={it.name ?? ''} editable={canEdit} maxlength={100} onsave={(v) => save('name')(v)} />
       <LiveField {live} partId={itemId} field="item:supplier" label="Supplier" value={it.supplier ?? ''} editable={canEdit} onsave={(v) => save('supplier')(v)} />
       <LiveField {live} partId={itemId} field="item:supplier_lot" label="Supplier’s lot or serial" value={it.supplier_lot ?? ''} editable={canEdit} onsave={(v) => save('supplier_lot')(v)} />
       <LiveField {live} partId={itemId} field="item:expiry" label="Expires (YYYY-MM-DD)" value={it.expiry ?? ''} editable={canEdit} onsave={(v) => save('expiry')(v)} />

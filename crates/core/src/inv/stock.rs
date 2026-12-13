@@ -78,6 +78,9 @@ pub struct StockItem {
     /// have none: they count as filed with their part, not reserved.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub filed: Option<PieceFiling>,
+    /// STK-17: a name of its own ("Fin stock"), shown beside its code. Offcuts keep it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
 }
 
 /// RAW-12: a category in one year's tree, and whether only parts filed in it (or under it) may
@@ -99,6 +102,8 @@ pub fn reserved_from(piece: &[String], users: &[Vec<String>]) -> bool {
 }
 
 pub const MAX_ITEM_NOTES: usize = 10_000;
+/// STK-17: a stock item's own name.
+pub const MAX_ITEM_NAME: usize = 100;
 
 impl StockItem {
     /// What it's called on labels and lists: its serial, or its lot and piece (`LT3-1`).
@@ -124,6 +129,10 @@ impl StockItem {
             }
         };
         let old = match field {
+            "name" => {
+                let v = text(&value, MAX_ITEM_NAME)?;
+                to_value(std::mem::replace(&mut self.name, v))
+            }
             "notes" => {
                 let v = text(&value, MAX_ITEM_NOTES)?.unwrap_or_default();
                 to_value(std::mem::replace(&mut self.notes, v))
@@ -743,6 +752,7 @@ pub(crate) mod tests {
             size: None,
             piece: None,
             filed: None,
+            name: None,
         }
     }
 

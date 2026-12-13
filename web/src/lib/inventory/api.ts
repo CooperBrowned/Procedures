@@ -380,6 +380,8 @@ export interface StockItem {
   piece?: number | null;
   /** RAW-12: where a raw piece is filed, and whether it's kept for parts filed there. */
   filed?: PieceFiling | null;
+  /** STK-17: a name of its own ("Fin stock"). */
+  name?: string | null;
 }
 
 export interface PieceFiling {
@@ -521,6 +523,7 @@ export interface AddStock {
   photos?: string[];
   size?: Size;
   filed?: PieceFiling;
+  name?: string;
 }
 
 export type StockOpName = 'move' | 'adjust' | 'split' | 'status' | 'use-up' | 'install' | 'uninstall' | 'cut';
@@ -593,7 +596,7 @@ export function locationOptions(all: Location[], includeInactive = false): { id:
 
 export function itemName(v: ItemView): string {
   const id = pieceCode(v.item);
-  return `${v.part?.name ?? 'Part'}${id ? ` ${id}` : ''}`;
+  return `${v.part?.name ?? 'Part'}${id ? ` ${id}` : ''}${v.item.name ? ` · ${v.item.name}` : ''}`;
 }
 
 export function projectionText(p: Projection | null): string {

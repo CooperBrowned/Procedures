@@ -76,7 +76,7 @@
 
   const describe = (p: PartPick) => {
     const c = p.item_id ? candidates.find((x) => x.item_id === p.item_id) : null;
-    return c ? c.label : p.code ? p.code.toUpperCase() : 'Stock item';
+    return c ? `${c.label}${c.name ? ` · ${c.name}` : ''}` : p.code ? p.code.toUpperCase() : 'Stock item';
   };
 
   async function setPicks(next: PartPick[]) {
@@ -122,7 +122,7 @@
           <select bind:value={choice}>
             <option value="">Choose from stock…</option>
             {#each candidates as c (c.item_id)}
-              <option value={c.item_id}>{c.label} · {blank ? 'gives ' : ''}{c.qty} {unitText(c.qty)}{c.location ? ` · ${c.location.join(' › ')}` : ''}{c.expiry ? ` · use by ${c.expiry}` : ''}</option>
+              <option value={c.item_id}>{c.label}{c.name ? ` · ${c.name}` : ''} · {blank ? 'gives ' : ''}{c.qty} {unitText(c.qty)}{c.location ? ` · ${c.location.join(' › ')}` : ''}{c.expiry ? ` · use by ${c.expiry}` : ''}</option>
             {/each}
           </select>
         </label>

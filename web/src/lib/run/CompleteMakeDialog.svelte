@@ -224,7 +224,7 @@
                     <span class="sr-only">Stock item for {i.name}</span>
                     <select bind:value={r.item_id}>
                       <option value="">—</option>
-                      {#each plan.picks[k]?.candidates ?? [] as c (c.item_id)}<option value={c.item_id}>{c.label} · {#if i.blank && c.size}{sizeShort(c.size)}{Number(c.pieces) > 1 ? ` × ${c.pieces}` : ''} · {c.exact === false ? '~' : ''}{c.qty} {blanks(c.qty)}{c.cuts != null ? ` · ${cutsText(c.cuts)}` : ''}{:else}{c.qty} {i.unit ?? ''}{/if}{c.location ? ` · ${c.location.join(' › ')}` : ''}</option>{/each}
+                      {#each plan.picks[k]?.candidates ?? [] as c (c.item_id)}<option value={c.item_id}>{c.label}{c.name ? ` · ${c.name}` : ''} · {#if i.blank && c.size}{sizeShort(c.size)}{Number(c.pieces) > 1 ? ` × ${c.pieces}` : ''} · {c.exact === false ? '~' : ''}{c.qty} {blanks(c.qty)}{c.cuts != null ? ` · ${cutsText(c.cuts)}` : ''}{:else}{c.qty} {i.unit ?? ''}{/if}{c.location ? ` · ${c.location.join(' › ')}` : ''}</option>{/each}
                       {#if r.item_id && !(plan.picks[k]?.candidates ?? []).some((c) => c.item_id === r.item_id)}<option value={r.item_id}>{label(k, r.item_id)}</option>{/if}
                     </select>
                   </label>
