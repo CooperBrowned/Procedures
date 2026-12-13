@@ -11,6 +11,7 @@ use procedures_core::access::Role;
 use procedures_core::event::{EventBody, EventDraft};
 use procedures_core::ids::parse_v7;
 use procedures_core::run::{Decision, IngestContext};
+use procedures_core::sort::{serial_cmp, RunSort, Serial};
 use serde::{Deserialize, Serialize};
 use worker::wasm_bindgen::JsValue;
 use worker::{D1Database, Env, Headers, Method, Request, RequestInit, Response, Stub};
@@ -78,6 +79,43 @@ pub struct RunRow {
     /// The numbers reserved when the run started (JSON); `get` sends it parsed.
     #[serde(skip_serializing)]
     reserved: Option<String>,
+}
+
+/// Runs a serial-ordered list reads before sorting them here (the newest this many).
+const SERIAL_READ_LIMIT: usize = 2_000;
+
+/// UI-08: finish a run list's query with `?sort=` (default: what I worked on last) and run it.
+/// The serial order is natural, so it is sorted here over the newest matches.
+async fn sorted_runs(
+    db: &D1Database,
+    mut sql: String,
+    mut args: Vec<JsValue>,
+    sort: Option<&str>,
+    me: &str,
+    limit: usize,
+) -> Result<Vec<RunRow>, ApiError> {
+    let sort = sort.and_then(RunSort::parse).unwrap_or_default();
+    if sort.needs_me() {
+        args.push(s(me));
+    }
+    match sort.sql(args.len()) {
+        Some(order) => {
+            sql += &format!(" ORDER BY {order} LIMIT {limit}");
+            all(db, &sql, &args).await
+        }
+        None => {
+            sql += &format!(" ORDER BY r.created_ms DESC LIMIT {SERIAL_READ_LIMIT}");
+            let mut rows: Vec<RunRow> = all(db, &sql, &args).await?;
+            let key = |r: &RunRow| (r.procedure_title.clone(), r.letter.clone(), r.number.map(|x| x as u64));
+            rows.sort_by(|a, b| {
+                let (x, y) = (key(a), key(b));
+                serial_cmp(&Serial { title: &x.0, letter: &x.1, number: x.2 }, &Serial { title: &y.0, letter: &y.1, number: y.2 })
+                    .then_with(|| b.created_ms.total_cmp(&a.created_ms))
+            });
+            rows.truncate(limit);
+            Ok(rows)
+        }
+    }
 }
 
 const RUN_COLS: &str =
@@ -167,7 +205,7 @@ pub async fn create(req: Request, env: &Env) -> Result<Response, ApiError> {
         "INSERT OR IGNORE INTO runs (id, procedure_id, revision_id, content_hash, name, state, created_by, created_ms, updated_ms, number, comments_indexed)
          VALUES (?1, ?2, ?3, ?4, ?5, 'open', ?6, ?7, ?7, (SELECT COALESCE(MAX(number), 0) + 1 FROM runs WHERE procedure_id = ?2), 1)",
         &[s(&run_id), s(&rev.procedure_id), s(&rev.id), s(&hash), s(&name), s(&user.id), n(now)],
-    )?])
+    )?, crate::db::touched(&db, "run", &run_id, &user.id, now)?])
     .await?;
 
     let payload = serde_json::json!({
@@ -417,7 +455,8 @@ pub async fn socket(req: Request, env: &Env, id: &str) -> Result<Response, ApiEr
     Ok(stub(env, id)?.fetch_with_request(Request::new_with_init("https://run/ws", &init)?).await?)
 }
 
-/// GET /api/procedures/{id}/runs?revision=&state=&assignee=&issues=1&show_inactive=1 — RUN-08.
+/// GET /api/procedures/{id}/runs?revision=&state=&assignee=&issues=1&show_inactive=1&sort= — RUN-08,
+/// UI-08.
 pub async fn list(req: &Request, env: &Env, procedure_id: &str) -> Result<Response, ApiError> {
     let user = require_user(req, env).await?;
     let db = d1(env)?;
@@ -444,8 +483,7 @@ pub async fn list(req: &Request, env: &Env, procedure_id: &str) -> Result<Respon
     if q("show_inactive").as_deref() != Some("1") {
         sql += " AND r.inactive = 0";
     }
-    sql += " ORDER BY r.created_ms DESC LIMIT 200";
-    let rows: Vec<RunRow> = all(&db, &sql, &args).await?;
+    let rows = sorted_runs(&db, sql, args, q("sort").as_deref(), &user.id, 200).await?;
     http::json(&rows)
 }
 
@@ -532,8 +570,8 @@ pub async fn past_comments(req: &Request, env: &Env, procedure_id: &str) -> Resu
 
 /// GET /api/assigned — RUN-04: open runs assigned to me that I can open.
 /// GET /api/workspaces/{id}/runs?state=open|completed|all&assignee=me|none|{user}&overdue=1&issues=1
-/// &procedure={id} — the Runs view (docs/ui-flows/runs/check-on-the-teams-runs.md). Members see
-/// every run in the workspace (WS-04). Open runs first, soonest deadline first; at most 200.
+/// &procedure={id}&sort= — the Runs view (docs/ui-flows/runs/check-on-the-teams-runs.md). Members
+/// see every run in the workspace (WS-04). In the order asked for (UI-08); at most 200.
 pub async fn workspace_runs(req: &Request, env: &Env, ws_id: &str) -> Result<Response, ApiError> {
     let user = require_user(req, env).await?;
     let db = d1(env)?;
@@ -566,8 +604,7 @@ pub async fn workspace_runs(req: &Request, env: &Env, ws_id: &str) -> Result<Res
         args.push(s(&pid));
         sql += &format!(" AND r.procedure_id = ?{}", args.len());
     }
-    sql += " ORDER BY r.state = 'open' DESC, COALESCE(r.deadline_ms, 9e15), r.created_ms DESC LIMIT 200";
-    let runs: Vec<RunRow> = all(&db, &sql, &args).await?;
+    let runs = sorted_runs(&db, sql, args, q("sort").as_deref(), &user.id, 200).await?;
     #[derive(Deserialize, Serialize)]
     struct Assignee {
         run_id: String,

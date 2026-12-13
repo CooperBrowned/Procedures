@@ -1331,9 +1331,22 @@ textarea.invalid {
 }
 
 /* INV-06: the list's order, beside its filters. */
+.sort-pick {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  font-weight: 400;
+  gap: 0.4rem;
+  flex: 0 0 auto;
+  max-width: 100%;
+}
+.sort-caption {
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
 .sort-select {
   width: auto;
-  flex: 0 0 auto;
+  min-width: 0;
 }
 
 .filters-menu > summary {

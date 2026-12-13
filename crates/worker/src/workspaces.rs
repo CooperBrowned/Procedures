@@ -120,7 +120,7 @@ pub async fn get(req: &Request, env: &Env, id: &str) -> Result<Response, ApiErro
     let db = d1(env)?;
     let ws = require_ws(&db, &user, id, WsRole::Viewer).await?;
     let show_inactive = req.url()?.query_pairs().any(|(k, v)| k == "show_inactive" && v == "1");
-    let listing = root_listing(&db, id, show_inactive).await?;
+    let listing = root_listing(&db, id, show_inactive, crate::library::sort_param(req)?, &user.id).await?;
     http::json(&WsDetail { ws, folders: listing.folders, procedures: listing.procedures })
 }
 

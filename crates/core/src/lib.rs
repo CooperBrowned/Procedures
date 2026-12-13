@@ -16,5 +16,6 @@ pub mod order;
 pub mod revision;
 pub mod revletter;
 pub mod run;
+pub mod sort;
 pub mod text;
 pub mod workspace;

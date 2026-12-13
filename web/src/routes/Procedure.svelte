@@ -11,9 +11,10 @@
   import PageHeader from '../lib/components/PageHeader.svelte';
   import RunList from '../lib/components/RunList.svelte';
   import ShareDialog from '../lib/components/ShareDialog.svelte';
+  import SortSelect from '../lib/components/SortSelect.svelte';
   import StartRunDialog from '../lib/components/StartRunDialog.svelte';
   import { revisionApi } from '../lib/editor/revisions';
-  import { runsApi, type RunFilters, type RunSummary } from '../lib/run/api';
+  import { RUN_SORTS, runsApi, type RunFilters, type RunSummary } from '../lib/run/api';
   import { navigate, router } from '../lib/router.svelte';
   import { keepOffline } from '../lib/offline/keep.svelte';
   import { session } from '../lib/session.svelte';
@@ -33,7 +34,10 @@
     showInactive: router.param('inactive') === '1',
     revision: router.param('rev') ?? '',
     assignee: router.param('assignee') ?? '',
+    sort: router.param('sort') ?? '',
   });
+  // UI-08: within one procedure the serial order reads by revision, then run number.
+  const runSorts = RUN_SORTS.map((o) => (o.value === 'serial' ? { ...o, label: 'By revision and run number' } : o));
   let loadError = $state('');
   let activity = $state<Activity[] | null>(null);
   let dialogs = $state({ share: false, move: false, rename: false, describe: false, startRun: false });
@@ -214,7 +218,10 @@
       </details>
     {/if}
 
-    <h2>Runs</h2>
+    <div class="row wrap">
+      <h2 class="grow">Runs</h2>
+      <SortSelect options={runSorts} label="Sort runs" value={filters.sort} onchange={(v) => setParam('sort', v)} />
+    </div>
     <div class="filters" role="group" aria-label="Filter runs">
       <label class="small">
         <span class="sr-only">Revision</span>

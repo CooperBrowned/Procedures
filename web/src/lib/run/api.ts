@@ -156,7 +156,18 @@ export interface RunFilters {
   assignee?: string;
   issues?: boolean;
   showInactive?: boolean;
+  sort?: string;
 }
+
+/** UI-08: the run lists' orders. The first is the default (sent as no `sort`). */
+export const RUN_SORTS = [
+  { value: 'mine', label: 'Recently worked on by me' },
+  { value: 'edited', label: 'Recently changed by anyone' },
+  { value: 'deadline', label: 'Deadline soonest first' },
+  { value: 'new', label: 'Newest first' },
+  { value: 'old', label: 'Oldest first' },
+  { value: 'serial', label: 'By procedure and run number' },
+] as const;
 
 const seg = encodeURIComponent;
 
@@ -192,17 +203,19 @@ export const runsApi = {
     if (f.assignee) q.set('assignee', f.assignee);
     if (f.issues) q.set('issues', '1');
     if (f.showInactive) q.set('show_inactive', '1');
+    if (f.sort) q.set('sort', f.sort);
     return api<RunSummary[]>(`/api/procedures/${seg(procedureId)}/runs?${q}`);
   },
   assigned: () => api<RunSummary[]>('/api/assigned'),
   /** The Runs view: every run in a workspace, filtered (check-on-the-teams-runs.md). */
-  inWorkspace: (ws: string, f: { state?: string; assignee?: string; overdue?: boolean; issues?: boolean; procedure?: string } = {}) => {
+  inWorkspace: (ws: string, f: { state?: string; assignee?: string; overdue?: boolean; issues?: boolean; procedure?: string; sort?: string } = {}) => {
     const q = new URLSearchParams();
     if (f.state) q.set('state', f.state);
     if (f.assignee) q.set('assignee', f.assignee);
     if (f.overdue) q.set('overdue', '1');
     if (f.issues) q.set('issues', '1');
     if (f.procedure) q.set('procedure', f.procedure);
+    if (f.sort) q.set('sort', f.sort);
     const s = q.toString();
     return api<{ runs: RunSummary[]; assignees: { run_id: string; user_id: string; display_name: string }[] }>(`/api/workspaces/${seg(ws)}/runs${s ? `?${s}` : ''}`);
   },

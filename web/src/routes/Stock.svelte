@@ -1,4 +1,5 @@
 <script lang="ts">
+  import SortSelect from '../lib/components/SortSelect.svelte';
   import { onDestroy } from 'svelte';
   import { isNoAccess, workspaces, type WorkspaceDetail } from '../lib/api';
   import LoadState from '../lib/components/LoadState.svelte';
@@ -100,9 +101,7 @@
         <option value="scrapped">Scrapped</option>
         <option value="all">Everything</option>
       </select>
-      <select class="sort-select" aria-label="Sort stock" value={sort || 'mine'} onchange={(e) => setParam('sort', (e.currentTarget as HTMLSelectElement).value === 'mine' ? null : (e.currentTarget as HTMLSelectElement).value)}>
-        {#each STOCK_SORTS as s (s.value)}<option value={s.value}>{s.label}</option>{/each}
-      </select>
+      <SortSelect options={STOCK_SORTS} label="Sort stock" value={sort} onchange={(v) => setParam('sort', v)} />
     </div>
 
     {#if items === null}

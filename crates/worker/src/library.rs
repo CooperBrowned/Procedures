@@ -6,10 +6,11 @@ use crate::acl::{
     MAX_FOLDER_DEPTH,
 };
 use crate::auth::require_user;
-use crate::db::{all, audit, d1, first, n, opt, s, stmt, User};
+use crate::db::{all, audit, d1, first, n, opt, s, stmt, touched, User};
 use crate::http::{self, ApiError};
 use crate::util::{new_id, now_ms};
 use procedures_core::access::Role;
+use procedures_core::sort::{natural_cmp, ProcSort};
 use procedures_core::text::{clean, Field};
 use procedures_core::workspace::WsRole;
 use serde::{Deserialize, Serialize};
@@ -23,6 +24,43 @@ fn text(field: Field, v: &str) -> Result<String, ApiError> {
 /// `?show_inactive=1` on list endpoints (PROC-02).
 fn show_inactive(req: &Request) -> Result<bool, ApiError> {
     Ok(req.url()?.query_pairs().any(|(k, v)| k == "show_inactive" && v == "1"))
+}
+
+/// UI-08: `?sort=` on the procedure lists (default: what I edited last).
+pub fn sort_param(req: &Request) -> Result<ProcSort, ApiError> {
+    Ok(req.url()?.query_pairs().find(|(k, _)| k == "sort").and_then(|(_, v)| ProcSort::parse(&v)).unwrap_or_default())
+}
+
+/// The folders (by name) and procedures (in `sort`'s order) matching each `… WHERE` clause.
+/// `me` is pushed as one more parameter when the order needs it.
+async fn sorted_listing(
+    db: &D1Database,
+    folders_where: &str,
+    procs_where: &str,
+    mut args: Vec<JsValue>,
+    sort: ProcSort,
+    me: &str,
+) -> Result<Listing, ApiError> {
+    let mut folders: Vec<ListItem> = all(db, &format!("{FOLDER_COLS} WHERE {folders_where}"), &args).await?;
+    folders.sort_by(|a, b| natural_cmp(&a.name, &b.name).then_with(|| a.id.cmp(&b.id)));
+    if sort == ProcSort::NameDesc {
+        folders.reverse();
+    }
+    if sort.needs_me() {
+        args.push(s(me));
+    }
+    let procedures = match sort.sql(args.len()) {
+        Some(order) => all(db, &format!("{PROCEDURE_COLS} WHERE {procs_where} ORDER BY {order}"), &args).await?,
+        None => {
+            let mut v: Vec<ListItem> = all(db, &format!("{PROCEDURE_COLS} WHERE {procs_where}"), &args).await?;
+            v.sort_by(|a, b| natural_cmp(&a.name, &b.name).then_with(|| a.id.cmp(&b.id)));
+            if sort == ProcSort::NameDesc {
+                v.reverse();
+            }
+            v
+        }
+    };
+    Ok(Listing { folders, procedures })
 }
 
 /// Me as the ?1/?2/?3 parameters of [`GRANT_MATCHES_ME`].
@@ -63,27 +101,20 @@ pub async fn my_root(req: &Request, env: &Env) -> Result<Response, ApiError> {
     let user = require_user(req, env).await?;
     let db = d1(env)?;
     let ws = personal_workspace(&db, &user.id).await?;
-    http::json(&root_listing(&db, &ws, show_inactive(req)?).await?)
+    http::json(&root_listing(&db, &ws, show_inactive(req)?, sort_param(req)?, &user.id).await?)
 }
 
-/// Folders and procedures at the root of a workspace.
-pub async fn root_listing(db: &D1Database, ws_id: &str, show_inactive: bool) -> Result<Listing, ApiError> {
-    let inactive = n(show_inactive as u64);
-    let folders = all(
+/// Folders and procedures at the root of a workspace, in `sort`'s order for `me` (UI-08).
+pub async fn root_listing(db: &D1Database, ws_id: &str, show_inactive: bool, sort: ProcSort, me: &str) -> Result<Listing, ApiError> {
+    sorted_listing(
         db,
-        &format!(
-            "{FOLDER_COLS} WHERE f.workspace_id = ?1 AND f.parent_id IS NULL AND (?2 = 1 OR f.inactive = 0) ORDER BY f.name COLLATE NOCASE"
-        ),
-        &[s(ws_id), inactive.clone()],
+        "f.workspace_id = ?1 AND f.parent_id IS NULL AND (?2 = 1 OR f.inactive = 0)",
+        "p.workspace_id = ?1 AND p.folder_id IS NULL AND (?2 = 1 OR p.inactive = 0)",
+        vec![s(ws_id), n(show_inactive as u64)],
+        sort,
+        me,
     )
-    .await?;
-    let procedures = all(
-        db,
-        &format!("{PROCEDURE_COLS} WHERE p.workspace_id = ?1 AND p.folder_id IS NULL AND (?2 = 1 OR p.inactive = 0) ORDER BY p.title COLLATE NOCASE"),
-        &[s(ws_id), inactive],
-    )
-    .await?;
-    Ok(Listing { folders, procedures })
+    .await
 }
 
 /// Items in workspaces I'm a member of aren't "shared with me": they're in my workspaces (WS-11).
@@ -99,28 +130,22 @@ pub async fn shared_with_me(req: &Request, env: &Env) -> Result<Response, ApiErr
     let db = d1(env)?;
     let [a1, a2, a3] = me_args(&user);
     let inactive = n(show_inactive(req)? as u64);
-    let args = [a1, a2, a3, inactive];
-    let folders = all(
+    let listing = sorted_listing(
         &db,
         &format!(
-            "{FOLDER_COLS} WHERE f.owner_id != ?1 AND (?4 = 1 OR f.inactive = 0) AND {NOT_MY_WS_F}
-             AND EXISTS (SELECT 1 FROM grants g WHERE g.resource_type = 'folder' AND g.resource_id = f.id AND {GRANT_MATCHES_ME})
-             ORDER BY f.name COLLATE NOCASE"
+            "f.owner_id != ?1 AND (?4 = 1 OR f.inactive = 0) AND {NOT_MY_WS_F}
+             AND EXISTS (SELECT 1 FROM grants g WHERE g.resource_type = 'folder' AND g.resource_id = f.id AND {GRANT_MATCHES_ME})"
         ),
-        &args,
-    )
-    .await?;
-    let procedures = all(
-        &db,
         &format!(
-            "{PROCEDURE_COLS} WHERE p.owner_id != ?1 AND (?4 = 1 OR p.inactive = 0) AND {NOT_MY_WS_P}
-             AND EXISTS (SELECT 1 FROM grants g WHERE g.resource_type = 'procedure' AND g.resource_id = p.id AND {GRANT_MATCHES_ME})
-             ORDER BY p.title COLLATE NOCASE"
+            "p.owner_id != ?1 AND (?4 = 1 OR p.inactive = 0) AND {NOT_MY_WS_P}
+             AND EXISTS (SELECT 1 FROM grants g WHERE g.resource_type = 'procedure' AND g.resource_id = p.id AND {GRANT_MATCHES_ME})"
         ),
-        &args,
+        vec![a1, a2, a3, inactive],
+        sort_param(req)?,
+        &user.id,
     )
     .await?;
-    http::json(&Listing { folders, procedures })
+    http::json(&listing)
 }
 
 /// GET /api/search?q=…&show_inactive=1 — UI-07: procedures I can access, by title.
@@ -244,17 +269,13 @@ pub async fn folder(req: &Request, env: &Env, id: &str) -> Result<Response, ApiE
     let user = require_user(req, env).await?;
     let db = d1(env)?;
     let access = require(&db, &user, Kind::Folder, id, Role::Viewer).await?;
-    let inactive = n(show_inactive(req)? as u64);
-    let folders = all(
+    let Listing { folders, procedures } = sorted_listing(
         &db,
-        &format!("{FOLDER_COLS} WHERE f.parent_id = ?1 AND (?2 = 1 OR f.inactive = 0) ORDER BY f.name COLLATE NOCASE"),
-        &[s(id), inactive.clone()],
-    )
-    .await?;
-    let procedures = all(
-        &db,
-        &format!("{PROCEDURE_COLS} WHERE p.folder_id = ?1 AND (?2 = 1 OR p.inactive = 0) ORDER BY p.title COLLATE NOCASE"),
-        &[s(id), inactive],
+        "f.parent_id = ?1 AND (?2 = 1 OR f.inactive = 0)",
+        "p.folder_id = ?1 AND (?2 = 1 OR p.inactive = 0)",
+        vec![s(id), n(show_inactive(req)? as u64)],
+        sort_param(req)?,
+        &user.id,
     )
     .await?;
     let Access { item, role, workspace, breadcrumb } = access;
@@ -402,6 +423,9 @@ pub async fn update_item(req: Request, env: &Env, kind: Kind, id: &str) -> Resul
         }
     }
     if !batch.is_empty() {
+        if let Some(pid) = procedure_id {
+            batch.push(touched(&db, "procedure", pid, &user.id, now)?);
+        }
         db.batch(batch).await?;
     }
     http::json(&serde_json::json!({ "ok": true }))
@@ -478,6 +502,9 @@ pub async fn move_item(req: Request, env: &Env, kind: Kind, id: &str) -> Result<
             serde_json::json!({ "from": access.item.parent_id, "to": body.folder_id, "from_workspace": from_ws, "to_workspace": to_ws }),
         )?,
     ];
+    if kind == Kind::Procedure {
+        batch.push(touched(&db, "procedure", id, &user.id, now)?);
+    }
     if kind == Kind::Folder && to_ws != from_ws {
         let subtree = format!(
             "WITH RECURSIVE sub(id, d) AS (
@@ -593,6 +620,7 @@ pub async fn create_procedure(req: Request, env: &Env) -> Result<Response, ApiEr
         )?,
         audit(&db, now, Some(&user.id), "procedure.created", "procedure", &id, Some(&id), serde_json::json!({ "title": title, "folder_id": body.folder_id, "workspace_id": ws }))?,
         audit(&db, now, Some(&user.id), "revision.created", "revision", &rev_id, Some(&id), serde_json::json!({ "letter": "A" }))?,
+        touched(&db, "procedure", &id, &user.id, now)?,
     ])
     .await?;
     Ok(http::json(&serde_json::json!({ "id": id }))?.with_status(201))

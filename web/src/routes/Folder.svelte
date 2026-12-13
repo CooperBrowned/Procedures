@@ -1,6 +1,6 @@
 <script lang="ts">
   import NewProcedureDialog from '../lib/components/NewProcedureDialog.svelte';
-  import { isNoAccess, library, type FolderDetail } from '../lib/api';
+  import { isNoAccess, library, PROC_SORTS, type FolderDetail } from '../lib/api';
   import Breadcrumb from '../lib/components/Breadcrumb.svelte';
   import ImportDialog from '../lib/components/ImportDialog.svelte';
   import ItemList from '../lib/components/ItemList.svelte';
@@ -11,16 +11,18 @@
   import NoAccess from '../lib/components/NoAccess.svelte';
   import PageHeader from '../lib/components/PageHeader.svelte';
   import ShareDialog from '../lib/components/ShareDialog.svelte';
+  import SortSelect from '../lib/components/SortSelect.svelte';
   import { router } from '../lib/router.svelte';
   import { session } from '../lib/session.svelte';
   import { confirmAction, feedback } from '../lib/ui/feedback.svelte';
-  import { flag, setFlag } from '../lib/urlstate';
+  import { flag, setFlag, setParam } from '../lib/urlstate';
 
   let { id }: { id: string } = $props();
 
   let folder = $state<FolderDetail | null>(null);
   let noAccess = $state(false);
   const showInactive = $derived(flag('inactive'));
+  const sort = $derived(router.param('sort') ?? '');
   let loadError = $state('');
   let dialogs = $state({ share: false, move: false, rename: false, newProcedure: false, newFolder: false, importing: false });
 
@@ -29,7 +31,7 @@
 
   async function load() {
     try {
-      folder = await library.folder(id, showInactive);
+      folder = await library.folder(id, showInactive, sort);
       noAccess = false;
       loadError = '';
     } catch (e) {
@@ -39,8 +41,7 @@
   }
 
   $effect(() => {
-    void id;
-    void showInactive;
+    void [id, showInactive, sort];
     load();
   });
 
@@ -82,6 +83,7 @@
 
     <div class="row wrap">
       <h2 class="grow">Procedures and folders</h2>
+      <SortSelect options={PROC_SORTS} label="Sort procedures" value={sort} onchange={(v) => setParam('sort', v)} />
       <label class="chip-toggle"><input type="checkbox" checked={showInactive} onchange={(e) => setFlag('inactive', (e.currentTarget as HTMLInputElement).checked)} /> Show inactive</label>
     </div>
     <ItemList folders={folder.folders} procedures={folder.procedures} empty="This folder is empty." />

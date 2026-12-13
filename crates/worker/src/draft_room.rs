@@ -406,6 +406,7 @@ impl DurableObject for DraftRoom {
                         if !session.dirty {
                             session.dirty = true;
                             ws.serialize_attachment(&session)?;
+                            self.touched(&session.user_id).await;
                         }
                         self.compact_if_needed()?;
                     }
@@ -440,12 +441,23 @@ impl DurableObject for DraftRoom {
 }
 
 impl DraftRoom {
+    /// UI-08: `user_id` edited this procedure's draft just now (when a session's first edit
+    /// arrives and when it ends). Best effort: the lists' order never blocks an edit.
+    async fn touched(&self, user_id: &str) {
+        let Ok(Some(procedure_id)) = self.meta("procedure_id") else { return };
+        let Ok(db) = d1(&self.env) else { return };
+        if let Ok(st) = crate::db::touched(&db, "procedure", &procedure_id, user_id, Date::now().as_millis()) {
+            let _ = st.run().await;
+        }
+    }
+
     async fn on_close(&self, ws: WebSocket) -> Result<()> {
         self.ensure_doc(None, None).await?;
         if let Some(session) = ws.deserialize_attachment::<Session>()? {
             if session.dirty {
                 // EDIT-17: at least one snapshot per editing session per user.
                 self.snapshot(&session.user_id, &session.name, "session")?;
+                self.touched(&session.user_id).await;
             }
         }
         // Mark it gone so the presence list sent below no longer includes it.

@@ -80,6 +80,7 @@ pub async fn import(mut req: Request, env: &Env) -> Result<Response, ApiError> {
             serde_json::json!({ "title": imported.title, "folder_id": folder_id, "nodes": imported.content.all_nodes().count(), "images": imported.images.len() }),
         )?,
         audit(&db, now, Some(&user.id), "revision.created", "revision", &rev_id, Some(&id), serde_json::json!({ "letter": "A" }))?,
+        crate::db::touched(&db, "procedure", &id, &user.id, now)?,
     ];
     for sha in &attached {
         batch.push(stmt(&db, "INSERT OR IGNORE INTO image_refs (sha256, procedure_id) VALUES (?1, ?2)", &[s(sha), s(&id)])?);

@@ -192,6 +192,7 @@ pub async fn lock(req: Request, env: &Env, id: &str) -> Result<Response, ApiErro
         )?,
         stmt(&db, "UPDATE procedures SET updated_ms = ?2 WHERE id = ?1", &[s(&rev.procedure_id), n(now)])?,
         audit(&db, now, Some(&user.id), "revision.locked", "revision", id, Some(&rev.procedure_id), serde_json::json!({ "letter": rev.letter, "hash": hash }))?,
+        crate::db::touched(&db, "procedure", &rev.procedure_id, &user.id, now)?,
     ];
     // IMG-07: instructional images become viewable to everyone who can view this procedure.
     for sha in content.all_nodes().flat_map(|n| n.images.iter().map(|i| i.sha256.clone())) {
@@ -237,6 +238,7 @@ pub async fn create(req: Request, env: &Env, procedure_id: &str) -> Result<Respo
         )?,
         stmt(&db, "UPDATE procedures SET updated_ms = ?2 WHERE id = ?1", &[s(procedure_id), n(now)])?,
         audit(&db, now, Some(&user.id), "revision.created", "revision", &id, Some(procedure_id), serde_json::json!({ "letter": letter }))?,
+        crate::db::touched(&db, "procedure", procedure_id, &user.id, now)?,
     ])
     .await?;
     Ok(http::json(&serde_json::json!({ "id": id, "letter": letter }))?.with_status(201))
@@ -278,6 +280,7 @@ pub async fn update(req: Request, env: &Env, id: &str) -> Result<Response, ApiEr
     db.batch(vec![
         stmt(&db, "UPDATE revisions SET inactive = ?2 WHERE id = ?1", &[s(id), n(body.inactive as u64)])?,
         audit(&db, now, Some(&user.id), action, "revision", id, Some(&rev.procedure_id), serde_json::json!({ "letter": rev.letter }))?,
+        crate::db::touched(&db, "procedure", &rev.procedure_id, &user.id, now)?,
     ])
     .await?;
     if !rev.is_locked() {

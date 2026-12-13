@@ -305,6 +305,7 @@ Late events are compared to the run's completion event using HLC.
 - **UI-05** The app SHALL meet WCAG 2.1 AA for contrast, keyboard operability on desktop, and screen-reader labels on all controls.
 - **UI-06** Destructive or irreversible actions (lock revision, skip, complete run, mark inactive) SHALL always require explicit confirmation, as specified per feature.
 - **UI-07** Lists SHALL support search by title across procedures the user can access, with inactive items excluded unless "Show inactive" is on.
+- **UI-08** The procedure lists (a workspace's Procedures, a folder, Shared with me) and the run lists (the Runs page, a procedure's runs) SHALL offer a **sort order**. Procedures: recently edited by me (the default; what I edited most recently first, then the rest by their last edit by anyone), recently edited by anyone, newest, oldest, name A–Z, name Z–A; folders stay first, by name. Runs: recently worked on by me (the default; anything I recorded in a run counts), recently changed by anyone, deadline soonest (open runs first), newest, oldest, and by serial (procedure, revision, run number). Creating, renaming, describing, moving, locking or (de)activating a procedure or revision and editing its draft count as editing it. Names compare naturally (`Test 9` before `Test 10`). A procedure list's order is kept in the URL; the Runs page remembers its order on the device with its filters.
 
 ---
 
@@ -509,6 +510,7 @@ Method: **A** = automated test (unit/integration/E2E in CI), **M** = manual test
 | UI-05 | Automated axe scan with zero AA violations + keyboard walk-through | A+M |
 | UI-06 | Each irreversible action requires confirmation | A |
 | UI-07 | Search finds by title, honors inactive filter and permissions | A |
+| UI-08 | Procedure and run lists sort by each order, by default what I edited or worked on last; draft editing and comments count | A |
 | PLAT-01..02 | Deployed on Workers Free, custom domain, HTTPS + HSTS | I |
 | PLAT-03 | Server CPU per request p99 under the free limit in load test | A |
 | PLAT-04 | CI fails if wasm bundle exceeds the limit | A |

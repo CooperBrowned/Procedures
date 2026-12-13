@@ -1,4 +1,5 @@
 <script lang="ts">
+  import SortSelect from '../lib/components/SortSelect.svelte';
   import CountLocationDialog from '../lib/inventory/CountLocationDialog.svelte';
   import { onDestroy } from 'svelte';
   import { isNoAccess, workspaces, type Member, type WorkspaceDetail } from '../lib/api';
@@ -153,9 +154,7 @@
           <div class="row wrap">
             <label class="chip-toggle"><input type="checkbox" checked={deep} onchange={(e) => setParam('deep', (e.currentTarget as HTMLInputElement).checked ? '1' : null)} /> Include locations inside</label>
             {#if view.items.length > 1}
-              <select class="sort-select" aria-label="Sort stock here" value={sort || defaultSort} onchange={(e) => { const v = (e.currentTarget as HTMLSelectElement).value; setParam('sort', v === defaultSort ? null : v); }}>
-                {#each STOCK_SORTS as s (s.value)}<option value={s.value}>{s.label}</option>{/each}
-              </select>
+              <SortSelect options={STOCK_SORTS} label="Sort stock here" value={sort} defaultValue={defaultSort} onchange={(v) => setParam('sort', v)} />
             {/if}
           </div>
           {#if view.items.length}

@@ -44,6 +44,17 @@ pub fn audit(
     )
 }
 
+/// UI-08: record that `user` edited a procedure or worked on a run (`kind`) at `ms`, for the
+/// lists' "by me" orders (migration 0009). Run it in the batch with the change.
+pub fn touched(db: &D1Database, kind: &str, id: &str, user: &str, ms: u64) -> Result<D1PreparedStatement, ApiError> {
+    stmt(
+        db,
+        "INSERT INTO edits (kind, id, user_id, ms) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT (kind, id, user_id) DO UPDATE SET ms = MAX(ms, excluded.ms)",
+        &[s(kind), s(id), s(user), n(ms)],
+    )
+}
+
 /// SEC-06: fixed-window counter. Returns `false` once `limit` is exceeded in the window.
 pub async fn rate_limit(db: &D1Database, key: &str, limit: u64, window_ms: u64, now_ms: u64) -> Result<bool, ApiError> {
     #[derive(Deserialize)]

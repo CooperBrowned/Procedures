@@ -1,4 +1,5 @@
 <script lang="ts">
+  import SortSelect from '../lib/components/SortSelect.svelte';
   import { onDestroy } from 'svelte';
   import { isNoAccess, workspaces, type WorkspaceDetail } from '../lib/api';
   import LoadState from '../lib/components/LoadState.svelte';
@@ -176,9 +177,7 @@
           <label class="check-inline"><input type="checkbox" checked={showVoid} onchange={(e) => setFlag('void', (e.currentTarget as HTMLInputElement).checked)} /> Show void</label>
         </div>
       </details>
-      <select class="sort-select" aria-label="Sort parts" value={sort || 'mine'} onchange={(e) => setParam('sort', (e.currentTarget as HTMLSelectElement).value === 'mine' ? null : (e.currentTarget as HTMLSelectElement).value)}>
-        {#each PART_SORTS as s (s.value)}<option value={s.value}>{s.label}</option>{/each}
-      </select>
+      <SortSelect options={PART_SORTS} label="Sort parts" value={sort} onchange={(v) => setParam('sort', v)} />
     </div>
 
     {#if crumbs.length}

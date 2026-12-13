@@ -1,19 +1,22 @@
 <script lang="ts">
-  import { library, type Listing } from '../lib/api';
+  import { library, PROC_SORTS, type Listing } from '../lib/api';
   import ItemList from '../lib/components/ItemList.svelte';
   import LoadState from '../lib/components/LoadState.svelte';
   import PageHeader from '../lib/components/PageHeader.svelte';
-  import { flag, setFlag } from '../lib/urlstate';
+  import SortSelect from '../lib/components/SortSelect.svelte';
+  import { router } from '../lib/router.svelte';
+  import { flag, setFlag, setParam } from '../lib/urlstate';
 
   // SHR-07: everything shared directly with me, my email or my org.
   let listing = $state<Listing | null>(null);
   let error = $state('');
   const showInactive = $derived(flag('inactive'));
+  const sort = $derived(router.param('sort') ?? '');
 
   function load() {
     error = '';
     library
-      .shared(showInactive)
+      .shared(showInactive, sort)
       .then((l) => {
         listing = l;
         error = '';
@@ -22,7 +25,7 @@
   }
 
   $effect(() => {
-    void showInactive;
+    void [showInactive, sort];
     load();
   });
 </script>
@@ -31,6 +34,7 @@
   <PageHeader title="Shared with me" />
   <div class="row wrap">
     <h2 class="grow">Procedures and folders</h2>
+    <SortSelect options={PROC_SORTS} label="Sort procedures" value={sort} onchange={(v) => setParam('sort', v)} />
     <label class="chip-toggle"><input type="checkbox" checked={showInactive} onchange={(e) => setFlag('inactive', (e.currentTarget as HTMLInputElement).checked)} /> Show inactive</label>
   </div>
   {#if listing}

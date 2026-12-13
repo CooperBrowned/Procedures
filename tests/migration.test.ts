@@ -13,11 +13,13 @@ const files = readdirSync(DIR)
   .sort();
 const run = (db: DatabaseSync, name: string) => db.exec(readFileSync(join(DIR, name), 'utf8'));
 
+const T = 1_790_000_000_000;
+
 function legacy(): DatabaseSync {
   const db = new DatabaseSync(':memory:');
   db.exec('PRAGMA foreign_keys = ON');
   for (const f of files.filter((f) => f < '0004')) run(db, f);
-  const t = 1_790_000_000_000;
+  const t = T;
   const ins = (sql: string, ...args: (string | number | null)[]) => db.prepare(sql).run(...args);
   ins('INSERT INTO orgs (id, name, created_ms) VALUES (?, ?, ?)', 'org1', 'UMD', t);
   for (const [id, name] of [
@@ -62,6 +64,12 @@ function legacy(): DatabaseSync {
     t,
   );
   ins("INSERT INTO runs (id, procedure_id, revision_id, content_hash, name, state, created_by, created_ms, updated_ms, number) VALUES ('run1', 'p-deep', 'r1', 'h', 'Run 1', 'open', 'u1', ?, ?, 1)", t, t);
+  const log = (actor: string, action: string, type: string, target: string, proc: string | null, ms: number) =>
+    ins('INSERT INTO audit_log (ts_ms, actor_user_id, action, target_type, target_id, procedure_id) VALUES (?, ?, ?, ?, ?, ?)', ms, actor, action, type, target, proc);
+  log('u2', 'procedure.renamed', 'procedure', 'p-ben', 'p-ben', t + 5);
+  log('u2', 'procedure.described', 'procedure', 'p-ben', 'p-ben', t + 9);
+  log('u3', 'revision.exported', 'revision', 'r1', 'p-deep', t + 7);
+  log('u2', 'run.assigned', 'run', 'run1', 'p-deep', t + 3);
   return db;
 }
 
@@ -107,6 +115,12 @@ describe('Production upgrade (M19)', () => {
     ]);
     expect(count(db, 'image_ws_refs')).toBe(0);
     expect(count(db, 'qr_codes')).toBe(0);
+    // UI-08: who edited what, from the audit log and the runs (an export isn't an edit).
+    expect(db.prepare('SELECT kind, id, user_id, ms FROM edits ORDER BY kind, id, user_id').all()).toEqual([
+      { kind: 'procedure', id: 'p-ben', user_id: 'u2', ms: T + 9 },
+      { kind: 'run', id: 'run1', user_id: 'u1', ms: T },
+      { kind: 'run', id: 'run1', user_id: 'u2', ms: T + 3 },
+    ]);
     // WS-09 still holds after the upgrade.
     expect(() => db.exec(`DELETE FROM workspaces WHERE id = '${ws('u2')}'`)).toThrow(/never deleted/);
   });

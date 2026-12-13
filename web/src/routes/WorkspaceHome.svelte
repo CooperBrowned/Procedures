@@ -43,7 +43,14 @@
   let issueCount = $state(0);
   function showRuns(e: MouseEvent, filters: { overdue?: boolean; issues?: boolean }) {
     e.preventDefault();
-    localStorage.setItem('procedures.runFilters', JSON.stringify({ state: 'open', assignee: '', overdue: !!filters.overdue, issues: !!filters.issues }));
+    // Keeps the order picked on the Runs page (UI-08).
+    let sort: string | null = null;
+    try {
+      sort = (JSON.parse(localStorage.getItem('procedures.runFilters') ?? '{}') as { sort?: string | null }).sort ?? null;
+    } catch {
+      /* none saved */
+    }
+    localStorage.setItem('procedures.runFilters', JSON.stringify({ state: 'open', assignee: '', overdue: !!filters.overdue, issues: !!filters.issues, sort }));
     router.go(`/w/${id}/runs`);
   }
   const title = $derived(ws ? (ws.personal ? 'Personal' : ws.name) : '');

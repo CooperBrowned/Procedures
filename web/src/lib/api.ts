@@ -203,14 +203,30 @@ export interface Activity {
 }
 
 const plural = (k: Kind) => (k === 'procedure' ? 'procedures' : 'folders');
-const inactiveQuery = (show: boolean) => (show ? '?show_inactive=1' : '');
+const inactiveQuery = (show: boolean, sort = '') => {
+  const q = new URLSearchParams();
+  if (show) q.set('show_inactive', '1');
+  if (sort) q.set('sort', sort);
+  const s = q.toString();
+  return s ? `?${s}` : '';
+};
+
+/** UI-08: the procedure lists' orders. The first is the default (sent as no `sort`). */
+export const PROC_SORTS = [
+  { value: 'mine', label: 'Recently edited by me' },
+  { value: 'edited', label: 'Recently edited by anyone' },
+  { value: 'new', label: 'Newest first' },
+  { value: 'old', label: 'Oldest first' },
+  { value: 'name', label: 'Name A–Z' },
+  { value: 'name-desc', label: 'Name Z–A' },
+] as const;
 
 export const library = {
   root: (showInactive = false) => api<Listing>(`/api/library${inactiveQuery(showInactive)}`),
-  shared: (showInactive = false) => api<Listing>(`/api/shared${inactiveQuery(showInactive)}`),
+  shared: (showInactive = false, sort = '') => api<Listing>(`/api/shared${inactiveQuery(showInactive, sort)}`),
   search: (q: string, showInactive = false) =>
     api<ListItem[]>(`/api/search?q=${encodeURIComponent(q)}${showInactive ? '&show_inactive=1' : ''}`),
-  folder: (id: string, showInactive = false) => api<FolderDetail>(`/api/folders/${seg(id)}${inactiveQuery(showInactive)}`),
+  folder: (id: string, showInactive = false, sort = '') => api<FolderDetail>(`/api/folders/${seg(id)}${inactiveQuery(showInactive, sort)}`),
   procedure: (id: string) => api<ProcedureDetail>(`/api/procedures/${seg(id)}`),
   activity: (id: string) => api<Activity[]>(`/api/procedures/${seg(id)}/activity`),
   /** With no folder, it goes to the root of `workspace_id` (default: the personal workspace). */
@@ -305,7 +321,7 @@ const ws = (id: string) => `/api/workspaces/${seg(id)}`;
 
 export const workspaces = {
   list: () => api<WorkspaceSummary[]>('/api/workspaces'),
-  get: (id: string, showInactive = false) => api<WorkspaceDetail>(`${ws(id)}${inactiveQuery(showInactive)}`),
+  get: (id: string, showInactive = false, sort = '') => api<WorkspaceDetail>(`${ws(id)}${inactiveQuery(showInactive, sort)}`),
   /** Drafts being written here (editors only), mine first. */
   drafts: (id: string) =>
     api<{ procedure_id: string; title: string; letter: string; created_by: string; creator_name: string; created_ms: number }[]>(`${ws(id)}/drafts`),

@@ -593,6 +593,10 @@ impl RunRoom {
                 _ => {}
             }
         }
+        // UI-08: the caller worked on this run (anything it recorded that was accepted).
+        if appended.iter().any(|e| e.status == EventStatus::Accepted) {
+            batch.push(crate::db::touched(db, "run", &meta.run_id, actor, now).map_err(api_err)?);
+        }
         for e in appended {
             let action = match (&e.status, &e.body) {
                 (EventStatus::Rejected(_), _) => Some("sync.rejected"),
