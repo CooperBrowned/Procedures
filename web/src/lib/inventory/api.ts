@@ -396,6 +396,18 @@ export type Projection = { kind: 'not_enough_history' | 'not_decreasing' | 'belo
 /** STK-16: when a part revision runs out, and the uses and stocktakes it rests on. */
 export type Runout = Projection & { uses: number; counts: number; since_ms: number | null };
 
+/** TRC-01 / BOM-06: a part whose BOM uses this one, and what this part's stock alone would make
+ *  of its latest such revision (`per`: how much one takes, in this part's unit). */
+export interface UsedIn {
+  part: PartSummary;
+  revisions: string[];
+  per: string | null;
+  enough_for: string | null;
+  /** The using part's unit; a mix's BOM is per one of it. */
+  unit: string;
+  is_mix: boolean;
+}
+
 /** STK-16: one row of the stock list: a part revision, with its total. */
 export interface StockGroup {
   part: PartSummary | null;
@@ -756,7 +768,7 @@ export function inventory(ws: string) {
     /** LBL-01: the QR short code for each record, made on first use. */
     qrCodes: (records: { kind: 'part' | 'item' | 'location'; id: string }[]) =>
       call<{ kind: string; id: string; code: string }[]>(`/api/workspaces/${enc(ws)}/qr`, post({ records })),
-    whereUsed: (id: string) => call<{ part: PartSummary; revisions: string[] }[]>(`${part(id)}/where-used`),
+    whereUsed: (id: string) => call<UsedIn[]>(`${part(id)}/where-used`),
     locations: () => call<{ root: string; locations: { location: Location; items: number }[] }>(`${base}/locations`),
     addLocation: (name: string, parent_id: string | null) => call<{ location: Location }>(`${base}/locations`, post({ name, parent_id })),
     updateLocation: (id: string, change: Partial<Pick<Location, 'name' | 'parent_id' | 'inactive' | 'notes'>>) =>

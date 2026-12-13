@@ -12,7 +12,7 @@
   import { bundleZip } from '../lib/exchange/bundle';
   import { saveFile, toCsv } from '../lib/exchange/csv';
   import PageHeader from '../lib/components/PageHeader.svelte';
-  import { FORMS, inventory, money, pathOf, TRACKING, type ItemView, type LedgerEntry, type Parameter, type Part, type PartDetail, type PartSummary, type ProcRef, type Revision, type TreeResponse } from '../lib/inventory/api';
+  import { FORMS, inventory, money, pathOf, TRACKING, type ItemView, type LedgerEntry, type Parameter, type Part, type PartDetail, type PartSummary, type ProcRef, type Revision, type TreeResponse, type UsedIn } from '../lib/inventory/api';
   import BomSection from '../lib/inventory/BomSection.svelte';
   import PartPhotos from '../lib/inventory/PartPhotos.svelte';
   import PartStock from '../lib/inventory/PartStock.svelte';
@@ -36,7 +36,7 @@
   let members = $state<Member[]>([]);
   let history = $state<LedgerEntry[] | null>(null);
   // PART-20, BOM-02: the parts whose BOMs use this one.
-  let usedIn = $state<{ part: PartSummary; revisions: string[] }[]>([]);
+  let usedIn = $state<UsedIn[]>([]);
   let error = $state('');
   let noAccess = $state(false);
   let editing = $state(false);
@@ -103,6 +103,8 @@
     },
     tree: () => api.tree().then((t) => (tree = t)),
     parts: loadUsedIn,
+    // BOM-06: Used in's "Enough for" follows this part's stock.
+    stock: (parts) => parts.includes(partId) && loadUsedIn(),
   });
   onDestroy(off);
 
@@ -256,14 +258,28 @@
 
   // Parameters (PART-06): edited as a list, saved when a row loses focus.
   let params = $state<Parameter[]>([]);
+  // Once you start changing the rows, they're yours until you stop editing: the part coming back
+  // from a save (or its live echo) would otherwise wipe a value typed while its name saved, or a
+  // row just added. Saves go one at a time, each sending the rows as they are when it starts: two
+  // in flight could land in the wrong order and put back an older list.
+  let paramsTouched = false;
+  let paramSaves: Promise<void> = Promise.resolve();
   $effect(() => {
-    params = (body?.parameters ?? []).map((p) => ({ ...p }));
+    const server = body?.parameters ?? [];
+    if ((designed ? revEditable : partEditable) && paramsTouched) return;
+    paramsTouched = false;
+    params = server.map((p) => ({ ...p }));
   });
-  async function saveParams() {
-    const clean = params.filter((p) => p.name.trim()).map((p) => ({ name: p.name.trim(), value: p.value, unit: p.unit?.trim() || null }));
-    if (JSON.stringify(clean) === JSON.stringify(body?.parameters ?? [])) return;
+  function saveParams() {
+    // The rows as they are now (a blur), not when the save gets its turn.
+    const rows = JSON.stringify(params.filter((p) => p.name.trim()).map((p) => ({ name: p.name.trim(), value: p.value, unit: p.unit?.trim() || null })));
+    paramSaves = paramSaves.then(() => saveParamsNow(rows));
+    return paramSaves;
+  }
+  async function saveParamsNow(rows: string) {
+    if (rows === JSON.stringify(body?.parameters ?? [])) return;
     try {
-      await save('parameters', designed)(clean);
+      await save('parameters', designed)(JSON.parse(rows));
     } catch (e) {
       feedback.toast(e instanceof Error ? e.message : String(e), 'error');
     }
@@ -388,9 +404,6 @@
       {/snippet}
       {#snippet actions()}
         {#if canEdit}
-          {#if editing}
-            <span class="small muted save-state" role="status">{saveState === 'saving' ? 'Saving…' : saveState === 'failed' ? 'Not saved' : 'Changes save as you go'}{saveState === 'saved' ? ' · saved' : ''}</span>
-          {/if}
           <button class="button" class:primary={!editing} aria-pressed={editing} onclick={() => (editing = !editing)}>{editing ? 'Done editing' : 'Edit'}</button>
           {#if designed && draft && rev?.id === draft.id}
             <button class="button" onclick={lock}>Lock Rev {draft.letter}</button>
@@ -420,6 +433,11 @@
             },
           ]}
         />
+        <!-- After the buttons: its text changes length as it saves, and in front it would move them
+             under a finger about to tap Done editing. -->
+        {#if canEdit && editing}
+          <span class="small muted save-state" role="status">{saveState === 'saving' ? 'Saving…' : saveState === 'failed' ? 'Not saved' : 'Changes save as you go'}{saveState === 'saved' ? ' · saved' : ''}</span>
+        {/if}
       {/snippet}
     </PageHeader>
 
@@ -552,28 +570,29 @@
       {/if}
     </div>
 
+    <!-- PART-06: no parameters and not editing them: nothing to show (Edit at the top adds some). -->
+    {#if (designed ? revEditable : partEditable) || body?.parameters.length}
     <div class="row wrap">
       <h2 class="grow" id="sec-params">Parameters</h2>
       {#if canEdit && !editing && !part.void}<button class="button small" aria-label="Edit parameters" onclick={() => editSection('sec-params', designed)}>Edit</button>{/if}
     </div>
     {#if (designed ? revEditable : partEditable)}
-      <div class="card stack-tight" data-section="sec-params">
+      <div class="card stack-tight" data-section="sec-params" oninput={() => (paramsTouched = true)}>
         {#each params as p, i (i)}
           <div class="row param-row">
             <input aria-label="Parameter name" placeholder="Name" bind:value={p.name} maxlength="100" onblur={saveParams} />
             <input aria-label="Value" placeholder="Value" bind:value={p.value} maxlength="1000" onblur={saveParams} />
             <input aria-label="Unit" placeholder="Unit" class="param-unit" bind:value={p.unit} maxlength="20" onblur={saveParams} />
-            <button class="button icon" aria-label="Remove parameter" onclick={() => ((params = params.filter((_, j) => j !== i)), saveParams())}>×</button>
+            <button class="button icon" aria-label="Remove parameter" onclick={() => ((paramsTouched = true), (params = params.filter((_, j) => j !== i)), saveParams())}>×</button>
           </div>
         {/each}
-        <button class="button" onclick={() => params.push({ name: '', value: '', unit: null })}>Add parameter</button>
+        <button class="button" onclick={() => ((paramsTouched = true), params.push({ name: '', value: '', unit: null }))}>Add parameter</button>
       </div>
     {:else if body?.parameters.length}
       <dl class="kv card">
         {#each body.parameters as p (p.name)}<dt>{p.name}</dt><dd>{p.value}{p.unit ? ` ${p.unit}` : ''}</dd>{/each}
       </dl>
-    {:else}
-      <p class="muted small">None.</p>
+    {/if}
     {/if}
 
     <PartStock {live} workspaceId={id} {part} unit={formInfo?.unit ?? 'ea'} canEdit={canEdit} {members} />
@@ -640,7 +659,11 @@
         {#each usedIn as u (u.part.id)}
           <li>
             <a href={`/w/${id}/parts/${u.part.id}`} onclick={navigate}><span class="mono small">{u.part.ipn}</span> {u.part.name}</a>
-            <span class="small muted">Rev {u.revisions.at(-1)}</span>
+            <span class="small muted">Rev {u.revisions.at(-1)}{#if u.per}{' · '}uses {u.per}{(formInfo?.unit ?? 'ea') !== 'ea' ? ` ${formInfo?.unit}` : ''}{u.is_mix ? ` per ${u.unit}` : ''}{/if}</span>
+            {#if u.enough_for !== null}
+              <!-- BOM-06: what this part's stock alone would make of it. -->
+              <span class="small enough-for" data-testid="enough-for">Enough for <strong>{u.enough_for}{u.is_mix && u.unit !== 'ea' ? ` ${u.unit}` : ''}</strong></span>
+            {/if}
           </li>
         {/each}
       </ul>

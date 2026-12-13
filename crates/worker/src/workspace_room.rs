@@ -1341,9 +1341,32 @@ impl WorkspaceRoom {
                         let mut out = Vec::new();
                         for (pid, revs) in by {
                             if let Some((p, u)) = self.load_part(&pid)? {
-                                let letters: Vec<&str> =
-                                    p.revisions.iter().filter(|r| revs.contains(&r.id)).map(|r| r.letter.as_str()).collect();
-                                out.push(json!({ "part": summary(&p, u), "revisions": letters }));
+                                let using: Vec<_> = p.revisions.iter().filter(|r| revs.contains(&r.id)).collect();
+                                let letters: Vec<&str> = using.iter().map(|r| r.letter.as_str()).collect();
+                                // BOM-06: how many of the latest revision that uses it this part's
+                                // available stock (STK-07) alone would make, ignoring the other lines
+                                // and substitutes. A mix's BOM is per unit of the mix, so it's an amount.
+                                let mut per: BTreeMap<Option<&str>, Qty> = BTreeMap::new();
+                                for l in using.last().map_or(&[][..], |r| r.bom.as_slice()).iter().filter(|l| l.child_part_id == *part_id) {
+                                    let q = per.entry(l.child_revision_id.as_deref()).or_default();
+                                    *q = q.checked_add(l.qty).unwrap_or(*q);
+                                }
+                                let mut enough: Option<i128> = None;
+                                for (rev, q) in &per {
+                                    if q.is_positive() {
+                                        let can = self.available(part_id, *rev)?.micro() / q.micro();
+                                        enough = Some(enough.map_or(can, |e| e.min(can)));
+                                    }
+                                }
+                                let per_one = per.values().try_fold(Qty::ZERO, |a, q| a.checked_add(*q));
+                                out.push(json!({
+                                    "part": summary(&p, u),
+                                    "revisions": letters,
+                                    "per": per_one,
+                                    "enough_for": enough.map(|e| e.to_string()),
+                                    "unit": p.effective_form().0.canonical_unit(),
+                                    "is_mix": p.is_mix,
+                                }));
                             }
                         }
                         return reply(&out, 200);

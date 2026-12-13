@@ -601,7 +601,7 @@ Method: **A** = automated test (unit/integration/E2E in CI), **M** = manual test
 | LBL-04 | Scanner works in iOS Safari and Android Chrome; scan-to-move moves the item | M |
 | LBL-05 | Search finds by name, each IPN, bare number, MPN, SKU, parameter, honoring permissions | A |
 | LBL-06 | P21 job bytes and bitmap (unit), one-click print with a stand-in port, busy and out-of-labels handling (E2E); printed on a real P21 | A+M |
-| TRC-01..04 | Where-used, genealogy and reverse trace on a 3-level fixture with a mix; history export | A |
+| TRC-01..04 | Where-used (with enough-for, a mix's per unit), genealogy and reverse trace on a 3-level fixture with a mix; history export | A |
 | TRC-05 | CSV exports match fixtures | A |
 | TRC-06 | Import: row-numbered errors and nothing created on a bad row; KiCad and InvenTree fixtures import | A |
 | TRC-07 | Bundle export → import elsewhere: new numbers, category prompts, MPN reuse, source recorded | A |
@@ -706,7 +706,7 @@ Part II adds workspaces, a parts catalogue, part numbers, BOMs, stock, and proce
 - **PART-03** A designed part MAY be flagged **Mix** (an intermediate such as a propellant mix; a "phantom assembly"). The app SHALL call it a **Recipe** wherever users see it, since "mix" reads as a mix of parts and these are usually made by mass; "mix" stays the name in the data, the API and these requirements. A mix SHALL NOT hold stock: it has no Add stock action and never appears in stock lists or counts. Its BOM is a recipe per one canonical unit of the mix (§25, BOM-04). It is made and used up inside a single run (MAKE-09).
 - **PART-04** A part SHALL have: name (plain text, ≤ 200 chars), description (Markdown as EDIT-05/06, ≤ 50,000 chars), category (a leaf, §22), unit form and conversions (§23), tracking mode (PART-05), photos (D81, rules of §11), parameters (PART-06), notes (plain text, ≤ 10,000 chars), estimated price (PART-14), minimum quantity (STK-14), and, for designed parts, **design mass**, estimated **build time** (hours) and default **lead time** (days).
 - **PART-05** Every part SHALL have a **tracking mode**: **Serial** (each unit has its own serial number), **Lot** (stock comes in lots) or **None** (bulk; quantities only). When a part is created the app SHALL suggest one: Serial for designed parts with an expected quantity under 10; Lot for designed parts with 10 or more, and for catalogue parts marked *expires* or *flight-critical*; None otherwise. The user can always change the suggestion. Tracking mode can't change once the part has stock. **[ASSUMED]**
-- **PART-06** Parts SHALL support **parameters**: name, value (text or decimal) and optional unit, ≤ 50 per part. Admins MAY define **parameter templates** on a category; parts created in it are prompted for those parameters. Parameters SHALL be searchable and filterable.
+- **PART-06** Parts SHALL support **parameters**: name, value (text or decimal) and optional unit, ≤ 50 per part. Admins MAY define **parameter templates** on a category; parts created in it are prompted for those parameters. Parameters SHALL be searchable and filterable. A part with none SHALL show no Parameters section except while it's being edited. Parameter rows typed while an earlier row is saving SHALL NOT be lost: saves go one at a time, in the order the rows were left.
 
 ### 21.2 Identity, suppliers, price
 
@@ -843,7 +843,7 @@ Part II adds workspaces, a parts catalogue, part numbers, BOMs, stock, and proce
 
 ## 28. Traceability, import and export (`TRC`)
 
-- **TRC-01** **Where used:** a part SHALL list the BOMs, mixes and procedures that use it, per revision.
+- **TRC-01** **Where used:** a part SHALL list the BOMs, mixes and procedures that use it, per revision. Each BOM row SHALL say how much one of its latest using revision takes and how many that part's available stock (STK-07) alone is **enough for**, ignoring the other lines and substitutes (for a mix, how much of the mix), kept up to date as stock changes.
 - **TRC-02** **Genealogy:** a serial item SHALL show a tree of what's installed in it, the lots and batches consumed to make it, and the run that made it, all linked.
 - **TRC-03** **Reverse trace:** a lot SHALL list everything it went into (stock items, batches, runs), recursively.
 - **TRC-04** History views (PART-23, STK-12) SHALL be exportable.

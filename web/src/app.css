@@ -3027,6 +3027,10 @@ input.short {
   padding: 8px 12px;
 }
 
+.used-in .enough-for {
+  margin-left: auto;
+}
+
 /* Parameter templates and filters (PART-06) */
 .param-templates {
   margin: 6px 0;

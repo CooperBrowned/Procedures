@@ -56,6 +56,11 @@ describe('Traceability (TRC-01..04)', () => {
     // TRC-01: BOMs (the pack), mixes (the potting mix) and procedures that use a part.
     expect((await c.get(inv(ws, `parts/${cell.id}/where-used`))).body.map((u: any) => [u.part.name, u.revisions])).toEqual([['Battery pack', ['A']]]);
     expect((await c.get(inv(ws, `parts/${resin.id}/where-used`))).body.map((u: any) => u.part.name)).toEqual(['Potting mix']);
+    // BOM-06: what this part's stock alone would make: 6 cells left at 4 a pack → 1; a mix's
+    // recipe is per unit of the mix, so 494 resin at 0.6 a unit → 823 units of mix.
+    expect((await c.get(inv(ws, `parts/${cell.id}/where-used`))).body[0]).toMatchObject({ per: '4', enough_for: '1', is_mix: false });
+    expect((await c.get(inv(ws, `parts/${resin.id}/where-used`))).body[0]).toMatchObject({ per: '0.6', enough_for: '823', is_mix: true });
+    expect((await c.get(inv(ws, `parts/${mix.id}/where-used`))).body[0]).toMatchObject({ per: '10', enough_for: '0' });
     expect((await c.get(inv(ws, `parts/${pack.id}/procedures`))).body.map((p: any) => p.role)).toEqual(['output']);
 
     // TRC-02: the frame holds the pack; the pack's run used up the cells and the mix's batch.
