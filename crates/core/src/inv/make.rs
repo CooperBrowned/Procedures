@@ -136,6 +136,7 @@ mod tests {
             created_ms: 0,
             size: Some(Size::Round { l: Qty::parse(len).unwrap(), d: Qty::whole(25) }),
             piece: None,
+            filed: None,
         }
     }
 

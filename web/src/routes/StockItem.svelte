@@ -14,6 +14,9 @@
   import StockOpDialog from '../lib/inventory/StockOpDialog.svelte';
   import { labelDetail, labelExtra, sizeText } from '../lib/inventory/raw';
   import CutDialog from '../lib/inventory/CutDialog.svelte';
+  import Dialog from '../lib/components/Dialog.svelte';
+  import PieceFiling from '../lib/inventory/PieceFiling.svelte';
+  import type { YearTree } from '../lib/inventory/api';
   import { navigate, router } from '../lib/router.svelte';
   import { feedback } from '../lib/ui/feedback.svelte';
 
@@ -73,6 +76,27 @@
   let labelOpen = $state(false);
   // RAW-05: raw pieces are cut; the kerf is the part's.
   const raw = $derived(!!it?.size);
+  // RAW-12: re-file a piece, or reserve it for the parts filed there.
+  let filing = $state<{ tree: YearTree; category: string; reserved: boolean; error: string } | null>(null);
+  let filingOpen = $state(false);
+  async function openFiling() {
+    const t = (await api.tree()).tree;
+    const f = it?.filed;
+    const own = detail?.part;
+    const category = f && f.year === t.year ? f.category_id : own && own.year === t.year ? own.category_id : '';
+    filing = { tree: t, category, reserved: !!f?.reserved && f.year === t.year, error: '' };
+    filingOpen = true;
+  }
+  async function saveFiling(e: SubmitEvent) {
+    e.preventDefault();
+    if (!filing || !filing.category) return;
+    try {
+      await save('filed')({ year: filing.tree.year, category_id: filing.category, reserved: filing.reserved });
+      filingOpen = false;
+    } catch (err) {
+      filing.error = err instanceof Error ? err.message : String(err);
+    }
+  }
   let cutOpen = $state(false);
   let kerf = $state<string | null>(null);
   async function startCut() {
@@ -139,6 +163,18 @@
         {/if}
       {/snippet}
     </PageHeader>
+    <Dialog bind:open={filingOpen} title={`File ${itemName(detail)}`}>
+      {#if filing}
+        <form class="stack" onsubmit={saveFiling}>
+          <PieceFiling tree={filing.tree} bind:category={filing.category} bind:reserved={filing.reserved} />
+          {#if filing.error}<p class="error" role="alert">{filing.error}</p>{/if}
+          <div class="row dialog-actions">
+            <button type="button" class="button" onclick={() => (filingOpen = false)}>Cancel</button>
+            <button class="button primary" disabled={!filing.category}>Save</button>
+          </div>
+        </form>
+      {/if}
+    </Dialog>
     <LabelDialog
       bind:open={labelOpen}
       workspaceId={id}
@@ -151,6 +187,11 @@
       {#if it.size}
         <dt>Size</dt><dd data-testid="item-size">{it.qty === '1' ? '' : 'Each '}{sizeText(it.size)}</dd>
         {#if detail.piece_mass}<dt>Mass</dt><dd>{Number(detail.piece_mass).toFixed(0)} g{it.qty === '1' ? '' : ' each'}</dd>{/if}
+        <dt>Filed under</dt>
+        <dd data-testid="item-filed">
+          {detail.filed_names?.length ? detail.filed_names.join(' › ') : 'With its part'}{#if it.filed?.reserved}<span class="tag reserved">Reserved</span>{/if}
+          {#if canEdit && it.status !== 'consumed' && it.status !== 'scrapped'}<button class="button small inline-edit" onclick={openFiling}>Change</button>{/if}
+        </dd>
       {/if}
       <dt>Where</dt>
       <dd>

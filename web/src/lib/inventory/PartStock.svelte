@@ -123,7 +123,7 @@
                 <span class="mono">{pieceCode(v.item) ?? 'Untracked'}</span>
                 {#if v.letter}<span class="tag">Rev {v.letter}</span>{/if}
                 <span>{u(v.item.qty)}</span>
-                {#if v.item.size}<span class="piece-size" data-testid="piece-size">{v.item.qty === '1' ? '' : 'each '}{sizeText(v.item.size)}</span>{/if}
+                {#if v.item.size}<span class="piece-size" data-testid="piece-size">{v.item.qty === '1' ? '' : 'each '}{sizeText(v.item.size)}</span>{/if}{#if v.item.filed?.reserved}<span class="tag reserved" data-testid="piece-reserved" title="Only parts filed in {v.filed_names?.join(' › ')} can use it">Reserved: {v.filed_names?.at(-1) ?? ''}</span>{/if}
                 {#if v.yield}<span class="tag" title="Blanks one piece gives, with the kerf">{v.yield_exact ? '' : 'about '}{v.yield} per piece</span>{/if}
                 <span class="small muted grow">{v.location?.join(' › ') ?? (v.item.status === 'installed' ? 'Installed' : '')}</span>
                 {#if v.item.status !== 'ok'}<span class="tag" class:tag-warn={v.item.status === 'damaged'}>{STATUS_LABEL[v.item.status]}</span>{/if}

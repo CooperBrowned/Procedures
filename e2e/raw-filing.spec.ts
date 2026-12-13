@@ -1,0 +1,77 @@
+import { expect, test, type Page } from '@playwright/test';
+
+// §30 RAW-12: a raw piece is filed in a category (its part's, unless moved) and can be reserved
+// for the parts filed there: chosen when adding, changed on the piece's page, tagged in lists.
+
+async function api(page: Page, method: string, path: string, body?: unknown) {
+  return page.evaluate(
+    async ([method, path, body]) => {
+      const r = await fetch(path as string, { method: method as string, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+      return { status: r.status, body: await r.json().catch(() => null) };
+    },
+    [method, path, body] as const,
+  );
+}
+
+const noSideScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
+const shot = async (page: Page, name: string, fullPage = false) => {
+  if (process.env.AUDIT) await page.screenshot({ path: `ui-audit-shots/raw/${test.info().project.name}/${name}.jpg`, type: 'jpeg', quality: 70, fullPage });
+};
+
+test('raw_12 pieces filed in a category and reserved for its parts', async ({ page }) => {
+  await page.goto('/');
+  const email = `rawfile-${test.info().project.name}-${Date.now()}@example.test`;
+  expect(await page.evaluate(async (email) => (await fetch('/auth/test-login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, name: 'Sam' }) })).status, email)).toBe(200);
+  const ws = (await api(page, 'POST', '/api/workspaces', { name: 'Machine shop' })).body.id as string;
+  const inv = (p: string) => `/api/workspaces/${ws}/inv/${p}`;
+  await api(page, 'PUT', inv('tree'), {
+    level_widths: [1, 2],
+    categories: [
+      { id: 'r', parent_id: null, code: 'R', name: 'Raw stock' },
+      { id: 'r-al', parent_id: 'r', code: 'AL', name: 'Aluminium' },
+      { id: 'm', parent_id: null, code: 'M', name: 'Mechanical' },
+      { id: 'm-fn', parent_id: 'm', code: 'FN', name: 'Fins' },
+      { id: 'm-nc', parent_id: 'm', code: 'NC', name: 'Nose cone' },
+    ],
+  });
+  const rod = (await api(page, 'POST', inv('parts'), { kind: 'raw', name: '6061 round', category_id: 'r-al', form: 'count', tracking: 'lot', shape: 'round' })).body.part;
+
+  // Add two bars, reserved for Fins.
+  await page.goto(`/w/${ws}/parts/${rod.id}`);
+  await page.getByRole('button', { name: 'Add stock' }).click();
+  const add = page.getByRole('dialog');
+  const size = add.getByRole('group', { name: 'Size of each piece', exact: true });
+  await size.getByLabel('Length').fill('36');
+  await size.getByLabel('Diameter').fill('1');
+  const filed = add.getByRole('group', { name: 'Filed under' });
+  // Filed with its part to start with; reserving needs nothing more.
+  await expect(filed.getByLabel('Filed under', { exact: true })).toHaveValue('r');
+  await expect(filed.getByLabel('Filed under, level 2')).toHaveValue('r-al');
+  await filed.getByLabel('Filed under', { exact: true }).selectOption('m');
+  await filed.getByLabel('Filed under, level 2').selectOption('m-fn');
+  await add.getByLabel('Reserved for parts in this category').check();
+  await expect(add).toContainText('Only parts filed here, or under here, can use it.');
+  await add.getByLabel('Pieces').fill('2');
+  await shot(page, '18-add-stock-reserved');
+  expect(await noSideScroll(page)).toBe(true);
+  await add.getByRole('button', { name: 'Add stock' }).click();
+  await add.getByRole('button', { name: 'Open item' }).click();
+  await expect(page.getByTestId('item-filed')).toContainText('Mechanical › Fins');
+  await expect(page.getByTestId('item-filed')).toContainText('Reserved');
+  await shot(page, '19-piece-reserved', true);
+
+  // Change it: the whole of Mechanical, still reserved; the history says who.
+  await page.getByTestId('item-filed').getByRole('button', { name: 'Change' }).click();
+  const dlg = page.getByRole('dialog');
+  await expect(dlg.getByLabel('Reserved for parts in this category')).toBeChecked();
+  await dlg.getByLabel('Filed under, level 2').selectOption('');
+  await shot(page, '20-refile-dialog');
+  await dlg.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByTestId('item-filed')).toHaveText(/^Mechanical\s*Reserved/);
+  await expect(page.getByText('Filed under', { exact: true }).last()).toBeVisible();
+
+  // The part's piece list tags it.
+  await page.goto(`/w/${ws}/parts/${rod.id}`);
+  await expect(page.getByTestId('piece-reserved')).toHaveText('Reserved: Mechanical');
+  expect(await noSideScroll(page)).toBe(true);
+});

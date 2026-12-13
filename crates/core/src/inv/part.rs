@@ -416,6 +416,15 @@ impl Part {
     }
 
     /// RAW-04: the width a cut takes, in mm.
+    /// Where the part is filed now: (year, category): a designed part's latest locked revision
+    /// (else its draft), any other part's latest filing.
+    pub fn filed(&self) -> Option<(u8, &str)> {
+        match self.kind {
+            Kind::Catalogue | Kind::Raw => self.filings.last().map(|f| (f.year, f.category_id.as_str())),
+            Kind::Designed => self.latest_locked().or(self.revisions.last()).map(|r| (r.year, r.category_id.as_str())),
+        }
+    }
+
     pub fn kerf_mm(&self) -> Qty {
         self.kerf.unwrap_or_else(|| Qty::parse(super::raw::DEFAULT_KERF_MM).expect("a decimal"))
     }

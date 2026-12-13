@@ -337,6 +337,11 @@ impl WorkspaceRoom {
         })
     }
 
+    /// RAW-12: the categories of what a run makes: a piece reserved for one of them may be cut.
+    fn run_users(&self, d: &Derived) -> Result<Vec<Vec<String>>> {
+        self.paths_of(d.outputs.iter().filter_map(|o| d.parts.get(&o.part_id)))
+    }
+
     fn derived_view(&self, d: &Derived) -> Result<Value> {
         let outputs: Vec<Value> = d
             .outputs
@@ -348,11 +353,12 @@ impl WorkspaceRoom {
             })
             .collect();
         let mut inputs = Vec::new();
+        let users = self.run_users(d)?;
         for i in &d.inputs {
             let mut v = self.part_line(&d.parts, &i.part_id, i.revision_id.as_deref());
             let (have, have_preferred) = match i.mode {
                 InputMode::Uninstall => (self.installed_count(&i.part_id, i.revision_id.as_deref())?, None),
-                _ => self.available_for(&i.part_id, i.revision_id.as_deref(), i.blank.as_ref())?,
+                _ => self.available_for(&i.part_id, i.revision_id.as_deref(), i.blank.as_ref(), &users)?,
             };
             let short = if have < i.qty { i.qty.checked_sub(have).unwrap_or_default() } else { Qty::ZERO };
             v["key"] = json!(input_key(i));
@@ -413,6 +419,7 @@ impl WorkspaceRoom {
         // RAW-10: one simulation across the inputs, so two cutting from one piece don't count it twice.
         let mut sim = PieceSim::default();
         let mut sim_n = 0u32;
+        let users = self.run_users(&d)?;
         for (idx, i) in d.inputs.iter().enumerate() {
             let mut cands = self.candidates(i)?;
             let tracking = d.parts.get(&i.part_id).map_or(Tracking::None, |p| p.tracking);
@@ -420,6 +427,13 @@ impl WorkspaceRoom {
             if let Some(blank) = &i.blank {
                 let kerf = d.parts.get(&i.part_id).map_or(Qty::ZERO, Part::kerf_mm);
                 cands.retain(|it| it.size.as_ref().is_some_and(|s| s.fits(blank)));
+                // RAW-12: not pieces kept for another category.
+                let mut kept = Vec::new();
+                for it in &cands {
+                    kept.push(self.kept_from(it, &users)?);
+                }
+                let mut k = kept.into_iter();
+                cands.retain(|_| !k.next().unwrap_or(false));
                 cands.sort_by(rank_for(blank));
                 let mut left = i.qty.micro() / 1_000_000;
                 let mut picks: Vec<(String, Qty)> = Vec::new();
@@ -755,6 +769,7 @@ impl WorkspaceRoom {
                 created_ms: t,
                 size: None,
                 piece: None,
+                filed: None,
             };
             match p.tracking {
                 Tracking::Serial => {
@@ -798,6 +813,7 @@ impl WorkspaceRoom {
         // RAW-10: the cuts, in order across the inputs, and the next piece number per lot.
         let mut sim = PieceSim::default();
         let mut piece_next: BTreeMap<(String, Option<String>), u32> = BTreeMap::new();
+        let users = self.run_users(&d)?;
         for i in &d.inputs {
             let name = d.parts.get(&i.part_id).map_or(String::new(), |p| p.name.clone());
             let picks: Vec<&ItemPick> = c.inputs.iter().filter(|p| p.key == input_key(i)).flat_map(|p| p.picks.iter()).collect();
@@ -816,6 +832,11 @@ impl WorkspaceRoom {
                         let Some(n) = n else { return fail(400, format!("{name}: enter how many blanks are cut from each piece")) };
                         let kerf = d.parts.get(&i.part_id).map_or(Qty::ZERO, Part::kerf_mm);
                         let code = it.code().unwrap_or_default();
+                        // RAW-12: the server decides, not the pick panel.
+                        if self.kept_from(&it, &users)? {
+                            let to = it.filed.as_ref().map(|f| self.filing_names(f)).transpose()?.unwrap_or_default().join(" › ");
+                            return fail(409, format!("{name}: {code} is reserved for parts in {to}"));
+                        }
                         for k in 0..n.micro() / 1_000_000 {
                             let Some(step) = sim.cut_one(&it, blank, kerf, id()?) else {
                                 return fail(400, format!("{name}: {code} gives only {k} of these blanks"));

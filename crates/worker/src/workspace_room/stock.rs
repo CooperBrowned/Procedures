@@ -16,7 +16,7 @@ use procedures_core::inv::part::{Part, PartError};
 use procedures_core::inv::qty::Qty;
 use procedures_core::inv::raw::{Blank, CutAt, Size};
 use procedures_core::inv::serials::{project, Projection, Series};
-use procedures_core::inv::stock::{apply_batch, Status, StockError, StockItem, StockOp, StockState, Tracking};
+use procedures_core::inv::stock::{apply_batch, reserved_from, PieceFiling, Status, StockError, StockItem, StockOp, StockState, Tracking};
 use procedures_core::inv::units::to_canonical;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -101,6 +101,9 @@ pub(super) struct AddBody {
     /// RAW-02: raw material: the size of each piece (then `qty` counts pieces).
     #[serde(default)]
     size: Option<Size>,
+    /// RAW-12: where the pieces are filed, when not with their part.
+    #[serde(default)]
+    filed: Option<PieceFiling>,
 }
 
 impl AddBody {
@@ -131,6 +134,7 @@ impl AddBody {
             notes: String::new(),
             photos: vec![],
             size: None,
+            filed: None,
         }
     }
 }
@@ -443,7 +447,8 @@ impl WorkspaceRoom {
 
     /// RAW-09: how many `blank`s the part's available pieces give, each cut with the part's kerf,
     /// and (RAW-10) how many of those are from pieces already the blank's size.
-    pub(super) fn blanks_available(&self, part_id: &str, blank: &Blank) -> Result<(Qty, Qty)> {
+    /// RAW-12: a piece reserved for another category doesn't count for parts filed at `users`.
+    pub(super) fn blanks_available(&self, part_id: &str, blank: &Blank, users: &[Vec<String>]) -> Result<(Qty, Qty)> {
         let Some((p, _)) = self.load_part(part_id)? else { return Ok((Qty::ZERO, Qty::ZERO)) };
         let kerf = p.kerf_mm();
         let items = self.items_where(
@@ -454,6 +459,9 @@ impl WorkspaceRoom {
         let (mut all, mut preferred) = (0i128, 0i128);
         for it in &items {
             let Some(size) = it.size.as_ref() else { continue };
+            if self.kept_from(it, users)? {
+                continue;
+            }
             let n = size.yield_of(blank, kerf).0 as i128 * (it.qty.micro() / 1_000_000);
             all += n;
             if size.cuts_per_blank(blank) == Some(0) {
@@ -465,11 +473,82 @@ impl WorkspaceRoom {
     }
 
     /// What's available of a part, or with a blank, how many of it its pieces give and how many
-    /// of those need no cut (RAW-09/10).
-    pub(super) fn available_for(&self, part_id: &str, revision_id: Option<&str>, blank: Option<&Blank>) -> Result<(Qty, Option<Qty>)> {
+    /// of those need no cut (RAW-09/10), for parts filed at `users` (RAW-12).
+    pub(super) fn available_for(
+        &self,
+        part_id: &str,
+        revision_id: Option<&str>,
+        blank: Option<&Blank>,
+        users: &[Vec<String>],
+    ) -> Result<(Qty, Option<Qty>)> {
         match blank {
-            Some(b) => self.blanks_available(part_id, b).map(|(a, p)| (a, Some(p))),
+            Some(b) => self.blanks_available(part_id, b, users).map(|(a, p)| (a, Some(p))),
             None => self.available(part_id, revision_id).map(|a| (a, None)),
+        }
+    }
+
+    /// RAW-12: a category's codes, top first, in its year's tree (None if it isn't there).
+    pub(super) fn code_path(&self, year: u8, category_id: &str) -> Result<Option<Vec<String>>> {
+        Ok(self.tree(year)?.and_then(|(t, _)| t.path(category_id).map(|p| p.iter().map(|c| c.code.clone()).collect())))
+    }
+
+    /// RAW-12: the codes of the category a part is filed in now.
+    pub(super) fn part_path(&self, p: &Part) -> Result<Option<Vec<String>>> {
+        match p.filed() {
+            Some((year, c)) => self.code_path(year, c),
+            None => Ok(None),
+        }
+    }
+
+    /// RAW-12: the category paths of these parts, for `kept_from`.
+    pub(super) fn paths_of<'a>(&self, parts: impl IntoIterator<Item = &'a Part>) -> Result<Vec<Vec<String>>> {
+        let mut out = Vec::new();
+        for p in parts {
+            if let Some(v) = self.part_path(p)? {
+                out.push(v);
+            }
+        }
+        Ok(out)
+    }
+
+    /// RAW-12: whether a piece is reserved for a category none of `users` is filed in (or
+    /// under). A piece filed in a category since removed from its tree is kept from no one.
+    pub(super) fn kept_from(&self, it: &StockItem, users: &[Vec<String>]) -> Result<bool> {
+        match &it.filed {
+            Some(f) if f.reserved => Ok(self.code_path(f.year, &f.category_id)?.is_some_and(|p| reserved_from(&p, users))),
+            _ => Ok(false),
+        }
+    }
+
+    /// RAW-12: the category names a piece is filed under, top first.
+    pub(super) fn filing_names(&self, f: &PieceFiling) -> Result<Vec<String>> {
+        Ok(self
+            .tree(f.year)?
+            .and_then(|(t, _)| t.path(&f.category_id).map(|p| p.iter().map(|c| c.name.clone()).collect()))
+            .unwrap_or_default())
+    }
+
+    /// RAW-12: the categories of a year's tree that pieces still in stock are filed in.
+    pub(super) fn pieces_filed(&self, year: u8) -> Result<Vec<String>> {
+        #[derive(Deserialize)]
+        struct Row {
+            c: Option<String>,
+        }
+        let rows: Vec<Row> = self
+            .sql()
+            .exec(
+                "SELECT DISTINCT json_extract(json, '$.filed.category_id') AS c FROM items
+                 WHERE json_extract(json, '$.filed.year') = ? AND status IN ('ok', 'damaged')",
+                vec![(year as i64).into()],
+            )?
+            .to_array()?;
+        Ok(rows.into_iter().filter_map(|r| r.c).collect())
+    }
+
+    fn check_filing(&self, f: &PieceFiling) -> std::result::Result<(), String> {
+        match self.tree(f.year) {
+            Ok(Some((t, _))) if t.get(&f.category_id).is_some() => Ok(()),
+            _ => Err("no such category".into()),
         }
     }
 
@@ -663,6 +742,8 @@ impl WorkspaceRoom {
             "unit": p.map(|(p, _)| p.effective_form().0.canonical_unit()),
             "location": it.location_id.as_deref().map(|l| location::path(locs, l)),
             "available": StockState::is_available(it),
+            // RAW-12: the category names it's filed under, top first.
+            "filed_names": it.filed.as_ref().map(|f| self.filing_names(f)).transpose()?,
         }))
     }
 
@@ -1109,6 +1190,13 @@ impl WorkspaceRoom {
                     Err(e) => return Ok(Some(fail(400, format!("bad change: {e}"))?)),
                 };
                 let Some(mut it) = self.load_item(iid)? else { return Ok(Some(fail(404, "no such stock item")?)) };
+                if b.field == "filed" {
+                    if let Ok(f) = serde_json::from_value::<PieceFiling>(b.value.clone()) {
+                        if let Err(e) = self.check_filing(&f) {
+                            return Ok(Some(fail(400, e)?));
+                        }
+                    }
+                }
                 let old = match it.apply_field(&b.field, b.value) {
                     Ok(o) => o,
                     Err(e) => return Ok(Some(fail(400, e.to_string())?)),
@@ -1116,12 +1204,37 @@ impl WorkspaceRoom {
                 let new = serde_json::to_value(&it)?.get(&b.field).cloned().unwrap_or(Value::Null);
                 if old != new {
                     self.save_item(&it)?;
-                    self.append(
+                    let t = now();
+                    let filed = b.field == "filed";
+                    let entry = self.append(
                         settings,
                         &caller.user_id,
-                        now(),
+                        t,
                         LedgerBody::StockItemEdited { item_id: it.id.clone(), field: b.field, old, new },
                     )?;
+                    // RAW-12: re-filing (and reserving) shows in the piece's history, with who.
+                    if let (true, Some(f)) = (filed, &it.filed) {
+                        let note = format!("{}{}", self.filing_names(f)?.join(" › "), if f.reserved { ", reserved" } else { "" });
+                        let status = serde_json::to_value(it.status)?.as_str().unwrap_or("ok").to_string();
+                        let loc = it.location_id.as_deref().map_or(SqlStorageValue::Null, SqlStorageValue::from);
+                        self.sql().exec(
+                            "INSERT OR REPLACE INTO stock_hist (seq, item_id, part_id, loc_before, loc_after, ops, before_q, after_q, status, actor, ms, run_id, note)
+                             VALUES (?, ?, ?, ?, ?, 'filed', ?, ?, ?, ?, ?, NULL, ?)",
+                            vec![
+                                (entry.seq as i64).into(),
+                                it.id.as_str().into(),
+                                it.part_id.as_str().into(),
+                                loc.clone(),
+                                loc,
+                                it.qty.to_string().into(),
+                                it.qty.to_string().into(),
+                                status.into(),
+                                caller.user_id.as_str().into(),
+                                (t as i64).into(),
+                                note.into(),
+                            ],
+                        )?;
+                    }
                     self.broadcast(&json!({ "type": "stock", "parts": [it.part_id], "items": [it.id] }).to_string());
                 }
                 reply(&json!({ "item": it }), 200)
@@ -1325,7 +1438,9 @@ impl WorkspaceRoom {
                 }
                 let n = query("qty").and_then(|q| Qty::parse(&q)).filter(|q| q.is_positive()).unwrap_or(Qty::whole(1));
                 let (cat, parts) = self.catalog_for(vec![p.clone()], &[])?;
-                let avail = |part: &str, rev: Option<&str>, blank: Option<&Blank>| self.available_for(part, rev, blank).unwrap_or_default();
+                let users = self.paths_of([&p])?;
+                let avail =
+                    |part: &str, rev: Option<&str>, blank: Option<&Blank>| self.available_for(part, rev, blank, &users).unwrap_or_default();
                 let check = build_check(&cat, &(p.id.clone(), Some(rid.to_string())), n, &avail);
                 let lines: Vec<Value> = check
                     .lines
@@ -1461,6 +1576,18 @@ impl WorkspaceRoom {
         if let Err(e) = procedures_core::inv::part::check_photos(&b.photos) {
             return part_fail(e);
         }
+        // RAW-12: raw pieces are always filed somewhere: where asked, else with their part.
+        let filed = match (&size, b.filed) {
+            (None, Some(_)) => return fail(400, "only raw-material pieces are filed in a category of their own"),
+            (None, None) => None,
+            (Some(_), Some(f)) => {
+                if let Err(e) = self.check_filing(&f) {
+                    return fail(400, e);
+                }
+                Some(f)
+            }
+            (Some(_), None) => p.filed().map(|(year, c)| PieceFiling { year, category_id: c.to_string(), reserved: false }),
+        };
         let t = now();
         let supplier =
             b.supplier.or(listing.map(|l| l.supplier.clone())).filter(|s| !s.trim().is_empty()).map(|s| s.chars().take(200).collect());
@@ -1487,6 +1614,7 @@ impl WorkspaceRoom {
             created_ms: t,
             size,
             piece: None,
+            filed,
         };
         let mut ops = Vec::new();
         match p.tracking {

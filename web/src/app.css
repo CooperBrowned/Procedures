@@ -1508,6 +1508,16 @@ textarea.invalid {
   color: var(--muted);
 }
 
+/* RAW-12: a piece kept for one category's parts. --warn on the grey tag is 6:1 (light), 9:1 (dark). */
+.tag.reserved {
+  margin-left: 8px;
+  color: var(--warn);
+}
+
+.inline-edit {
+  margin-left: 8px;
+}
+
 .tag-draft {
   background: var(--accent-bg);
   /* --accent on the tint over the grey page background is 4.4:1; this is 5.6:1. */

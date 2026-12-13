@@ -963,7 +963,9 @@ impl WorkspaceRoom {
                 let old = self.current_tree(&settings)?;
                 let next = YearTree { year: settings.year, level_widths: body.level_widths, categories: body.categories };
                 let used = self.used(settings.year)?;
-                let used_ids: BTreeSet<String> = used.keys().cloned().collect();
+                let mut used_ids: BTreeSet<String> = used.keys().cloned().collect();
+                // RAW-12: a category raw pieces are filed in is in use too.
+                used_ids.extend(self.pieces_filed(settings.year)?);
                 if let Err(e) = old.check_edit(&next, &used_ids) {
                     return fail(400, e.to_string());
                 }
@@ -1409,9 +1411,10 @@ impl WorkspaceRoom {
                                     *q = q.checked_add(l.qty).unwrap_or(*q);
                                 }
                                 let mut enough: Option<i128> = None;
+                                let users = self.paths_of([&p])?;
                                 for ((rev, blank), q) in &per {
                                     if q.is_positive() {
-                                        let can = self.available_for(part_id, *rev, *blank)?.0.micro() / q.micro();
+                                        let can = self.available_for(part_id, *rev, *blank, &users)?.0.micro() / q.micro();
                                         enough = Some(enough.map_or(can, |e| e.min(can)));
                                     }
                                 }

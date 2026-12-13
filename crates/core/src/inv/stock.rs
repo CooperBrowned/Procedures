@@ -73,6 +73,29 @@ pub struct StockItem {
     /// RAW-06: an offcut's number within its lot (`LT3-1` is lot `LT3`, piece 1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub piece: Option<u32>,
+    /// RAW-12: where a raw-material piece is filed (its part's category, unless re-filed), and
+    /// whether it's kept for parts filed there. Offcuts keep their piece's. Pieces from before
+    /// have none: they count as filed with their part, not reserved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filed: Option<PieceFiling>,
+}
+
+/// RAW-12: a category in one year's tree, and whether only parts filed in it (or under it) may
+/// use the piece.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PieceFiling {
+    pub year: u8,
+    pub category_id: String,
+    #[serde(default)]
+    pub reserved: bool,
+}
+
+/// RAW-12: whether a piece filed at `piece` (category codes, top first) is kept from every one
+/// of `users` (the categories of the parts that would use it). A part filed in the piece's
+/// category, or under it, may use it; one filed above it or beside it may not.
+pub fn reserved_from(piece: &[String], users: &[Vec<String>]) -> bool {
+    !users.iter().any(|u| u.starts_with(piece))
 }
 
 pub const MAX_ITEM_NOTES: usize = 10_000;
@@ -133,6 +156,15 @@ impl StockItem {
                     Some(s) => Some(Qty::parse(&s).filter(|q| !q.is_negative()).ok_or_else(|| StockError::BadField(field.into()))?),
                 };
                 to_value(std::mem::replace(&mut self.unit_price, v))
+            }
+            // RAW-12: raw-material pieces only, and always somewhere (the category is checked
+            // against the tree by the caller).
+            "filed" if self.size.is_some() => {
+                let v: PieceFiling = serde_json::from_value(value).map_err(|_| StockError::BadField(field.into()))?;
+                if v.category_id.is_empty() || v.category_id.len() > 100 {
+                    return Err(StockError::BadField(field.into()));
+                }
+                to_value(self.filed.replace(v))
             }
             "photos" => {
                 let v: Vec<String> = serde_json::from_value(value).map_err(|_| StockError::BadField(field.into()))?;
@@ -710,7 +742,28 @@ pub(crate) mod tests {
             created_ms: 0,
             size: None,
             piece: None,
+            filed: None,
         }
+    }
+
+    #[test]
+    fn raw_12_a_reserved_piece_is_for_its_category_and_under_it() {
+        let p = |s: &str| s.split('/').map(String::from).collect::<Vec<_>>();
+        let fins = p("M/ST/FN");
+        assert!(!reserved_from(&fins, &[p("M/ST/FN")]), "filed there");
+        assert!(!reserved_from(&fins, &[p("M/ST/FN/RT")]), "filed under it");
+        assert!(reserved_from(&fins, &[p("M/ST")]), "the category above");
+        assert!(reserved_from(&fins, &[p("M/ST/NC")]), "beside it");
+        assert!(reserved_from(&fins, &[]), "nothing to use it for");
+        assert!(!reserved_from(&fins, &[p("E/AV"), p("M/ST/FN")]), "one of a run's outputs is enough");
+        // Only raw pieces are filed, and always somewhere.
+        let mut it = item("a", "rod", Tracking::Lot, "1");
+        let filed = serde_json::json!({ "year": 26, "category_id": "m-st-fn", "reserved": true });
+        assert_eq!(it.apply_field("filed", filed.clone()), Err(StockError::BadField("filed".into())));
+        it.size = Some(Size::Round { l: q("100"), d: q("25") });
+        assert_eq!(it.apply_field("filed", filed), Ok(serde_json::Value::Null));
+        assert!(it.filed.as_ref().is_some_and(|f| f.reserved));
+        assert!(it.apply_field("filed", serde_json::Value::Null).is_err());
     }
 
     fn state(items: Vec<StockItem>) -> StockState {

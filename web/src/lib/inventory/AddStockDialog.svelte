@@ -4,7 +4,8 @@
   import { connection } from '../connection.svelte';
   import LabelDialog from '../labels/LabelDialog.svelte';
   import { router } from '../router.svelte';
-  import { inventory, locationOptions, type Location, type Part, type StockItem } from './api';
+  import { inventory, locationOptions, type Location, type Part, type StockItem, type YearTree } from './api';
+  import PieceFiling from './PieceFiling.svelte';
   import LocationSelect from './LocationSelect.svelte';
   import { recentLocations, useLocation, useStockPart } from './remember';
   import { labelDetail, labelExtra, sizeFrom, sizeText } from './raw';
@@ -57,6 +58,10 @@
   // RAW-02: raw material comes as a number of pieces of one size.
   const shape = $derived(part.kind === 'raw' ? (part.shape ?? null) : null);
   let sizeMm = $state<Record<string, string | null>>({});
+  // RAW-12: filed with the part unless moved, and optionally reserved for that category.
+  let tree = $state<YearTree | null>(null);
+  let filedCat = $state('');
+  let reserved = $state(false);
   let resets = $state(0);
 
   // Reset when the dialog opens (and only then: untrack keeps the fields from resetting each other).
@@ -76,6 +81,17 @@
       recent = recentLocations(workspaceId);
       const live = locationOptions(locations).map((o) => o.id);
       location = [location, ...recent].find((l) => l && live.includes(l)) ?? 'root';
+      reserved = false;
+      filedCat = '';
+      if (shape)
+        inventory(workspaceId)
+          .tree()
+          .then((t) => {
+            tree = t.tree;
+            const f = part.filings.at(-1);
+            filedCat = f && f.year === t.tree.year ? f.category_id : '';
+          })
+          .catch(() => (tree = null));
     }
   }
 
@@ -83,11 +99,15 @@
     e.preventDefault();
     const size = shape ? sizeFrom(shape, sizeMm) : null;
     if (shape && !size) return void (error = 'Give every dimension of the pieces.');
+    if (reserved && !filedCat) return void (error = 'Choose the category the pieces are reserved for.');
+    const own = part.filings.at(-1);
+    const moved = tree && filedCat && (reserved || own?.year !== tree.year || own?.category_id !== filedCat);
     busy = true;
     error = '';
     try {
       const r = await inventory(workspaceId).addStock({
         ...(size ? { size } : {}),
+        ...(size && moved && tree ? { filed: { year: tree.year, category_id: filedCat, reserved } } : {}),
         part_id: part.id,
         revision_id: part.kind === 'designed' ? revision : null,
         ...(mode === 'amount' ? { qty: qty.trim(), unit: qtyUnit.trim() } : { listing_id: listing, packs: packs.trim() }),
@@ -147,6 +167,7 @@
       {/if}
       {#if shape}
         {#key resets}<SizeFields {shape} bind:values={sizeMm} legend="Size of each piece" />{/key}
+        {#if tree}<PieceFiling {tree} bind:category={filedCat} bind:reserved />{/if}
       {/if}
       {#if part.suppliers.length && !shape}
         <div class="seg" role="group" aria-label="How much">

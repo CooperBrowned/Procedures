@@ -112,7 +112,7 @@
               <span class="mono">{pieceCode(v.item) ?? 'Untracked'}</span>
               {#if v.letter && !revision}<span class="tag">Rev {v.letter}</span>{/if}
               <span>{v.item.size ? `${v.item.qty} piece${v.item.qty === '1' ? '' : 's'}` : u(v.item.qty)}</span>
-              {#if v.item.size}<span class="piece-size">{v.item.qty === '1' ? '' : 'each '}{sizeText(v.item.size)}</span>{/if}
+              {#if v.item.size}<span class="piece-size">{v.item.qty === '1' ? '' : 'each '}{sizeText(v.item.size)}</span>{/if}{#if v.item.filed?.reserved}<span class="tag reserved" data-testid="piece-reserved" title="Only parts filed in {v.filed_names?.join(' › ')} can use it">Reserved: {v.filed_names?.at(-1) ?? ''}</span>{/if}
               <span class="small muted grow">{v.location?.join(' › ') ?? (v.item.status === 'installed' ? 'Installed' : '')}</span>
               {#if v.item.status !== 'ok'}<span class="tag" class:tag-warn={v.item.status === 'damaged'}>{STATUS_LABEL[v.item.status]}</span>{/if}
               {#if v.item.expiry}<span class="small" class:low-note={v.item.expiry < today}>exp. {v.item.expiry}</span>{/if}

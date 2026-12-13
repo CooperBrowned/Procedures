@@ -374,6 +374,14 @@ export interface StockItem {
   /** RAW-02/06: raw material's piece size, and an offcut's number in its lot. */
   size?: Size | null;
   piece?: number | null;
+  /** RAW-12: where a raw piece is filed, and whether it's kept for parts filed there. */
+  filed?: PieceFiling | null;
+}
+
+export interface PieceFiling {
+  year: number;
+  category_id: string;
+  reserved: boolean;
 }
 
 /** An item with what lists show next to it. */
@@ -393,6 +401,8 @@ export interface ItemView {
   /** RAW-08: with `fits`, how many blanks the piece gives (exact unless plate or sheet). */
   yield?: number;
   yield_exact?: boolean;
+  /** RAW-12: the names of the category a piece is filed under, top first. */
+  filed_names?: string[] | null;
 }
 
 export interface HistView {
@@ -506,6 +516,7 @@ export interface AddStock {
   notes?: string;
   photos?: string[];
   size?: Size;
+  filed?: PieceFiling;
 }
 
 export type StockOpName = 'move' | 'adjust' | 'split' | 'status' | 'use-up' | 'install' | 'uninstall' | 'cut';
@@ -543,6 +554,7 @@ export const OP_LABEL: Record<string, string> = {
   install: 'Installed',
   uninstall: 'Removed',
   cut: 'Cut',
+  filed: 'Filed under',
 };
 
 /** Location tree helpers. */
