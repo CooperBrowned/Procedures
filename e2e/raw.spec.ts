@@ -15,6 +15,11 @@ async function api(page: Page, method: string, path: string, body?: unknown) {
 
 const noSideScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
 
+// AUDIT=1: screenshot each state for the UI review (ui-audit-shots/raw, gitignored).
+const shot = async (page: Page, name: string, fullPage = false) => {
+  if (process.env.AUDIT) await page.screenshot({ path: `ui-audit-shots/raw/${test.info().project.name}/${name}.jpg`, type: 'jpeg', quality: 70, fullPage });
+};
+
 test('raw_01 raw material: shape, sizes in inches, a cut with its drawing, the offcut labelled, fits', async ({ page }) => {
   await page.goto('/');
   const email = `raw-${test.info().project.name}-${Date.now()}@example.test`;
@@ -40,10 +45,12 @@ test('raw_01 raw material: shape, sizes in inches, a cut with its drawing, the o
   await expect(dlg).toContainText(/Will be R\d\dMAL_0+1/);
   await dlg.getByRole('button', { name: /Round/ }).click();
   await dlg.getByLabel('Density (g/cm³)').fill('2.7');
+  await shot(page, '01-new-raw-part');
   await dlg.getByRole('button', { name: 'Create' }).click();
   await expect(page.getByTestId('shape')).toContainText('Round');
   await expect(page.locator('.tag', { hasText: 'Raw material' })).toBeVisible();
   await expect(page.getByTestId('kerf')).toHaveText('0.125 in (3.18 mm) (default)');
+  await shot(page, '02-raw-part-page', true);
 
   // Add 3 pieces of 1 in × 36 in, typed as a fraction and in mm.
   await page.getByRole('button', { name: 'Add stock' }).click();
@@ -54,11 +61,14 @@ test('raw_01 raw material: shape, sizes in inches, a cut with its drawing, the o
   await expect(size).toContainText('1.000 in');
   await add.getByLabel('Pieces').fill('3');
   await add.getByLabel('Total paid (USD)').fill('108');
+  await shot(page, '03-add-stock-size');
   await add.getByRole('button', { name: 'Add stock' }).click();
   await expect(add).toContainText('Added 3 pieces of 6061-T6 round, each Ø 1.000 × 36.000 in (Ø 25.40 × 914.40 mm)');
+  await shot(page, '04-stock-added');
   await add.getByRole('button', { name: 'Open item' }).click();
   await expect(page.getByTestId('item-size')).toHaveText('Each Ø 1.000 × 36.000 in (Ø 25.40 × 914.40 mm)');
   await expect(page.getByTestId('item-qty')).toHaveText('3 pieces');
+  await shot(page, '05-stock-item', true);
 
   // Cut 4 in off one: the drawing shows used, left and the cut, with sizes.
   await page.getByRole('button', { name: 'Cut', exact: true }).click();
@@ -73,15 +83,18 @@ test('raw_01 raw material: shape, sizes in inches, a cut with its drawing, the o
   await expect(drawing.locator('[data-dim="used"]')).toHaveText('4.000 in');
   await expect(drawing.locator('[data-dim="rest"]')).toHaveText('31.875 in');
   await expect(cut.getByTestId('cut-rest')).toHaveText('Ø 1.000 × 31.875 in (Ø 25.40 × 809.63 mm), a new piece with its own label');
+  await shot(page, '06-cut-dialog');
   expect(await noSideScroll(page)).toBe(true);
   // Too big: says so, and Cut stays off.
   await blank.getByLabel('Diameter').fill('1.1');
   await expect(cut.getByRole('alert')).toContainText('doesn’t fit');
   await expect(cut.getByRole('button', { name: 'Cut', exact: true })).toBeDisabled();
+  await shot(page, '07-cut-too-big');
   await blank.getByLabel('Diameter').fill('1');
   await cut.getByLabel('What it’s for').fill('Nozzle holder');
   await cut.getByRole('button', { name: 'Cut', exact: true }).click();
   await expect(cut.getByTestId('cut-done')).toContainText('The offcut is a new piece, LT1-1: Ø 1.000 × 31.875 in');
+  await shot(page, '08-cut-done');
   await cut.getByRole('button', { name: 'Print label' }).click();
   await expect(page.getByRole('dialog').filter({ hasText: 'Label size' })).toContainText('Label: 6061-T6 round LT1-1');
   await page.keyboard.press('Escape');
@@ -103,6 +116,7 @@ test('raw_01 raw material: shape, sizes in inches, a cut with its drawing, the o
   await expect(page.locator('.stock-items li')).toHaveCount(1);
   await expect(page.locator('.stock-items li')).toContainText('LT1');
   await expect(page.locator('.stock-items li')).toContainText('1 per piece');
+  await shot(page, '09-find-a-size', true);
   expect(await page.evaluate(() => localStorage.getItem('procedures.lenUnit'))).toBe('mm');
   expect(await noSideScroll(page)).toBe(true);
 });

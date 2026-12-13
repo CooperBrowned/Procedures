@@ -15,6 +15,11 @@ async function api(page: Page, method: string, path: string, body?: unknown) {
 
 const noSideScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
 
+// AUDIT=1: screenshot each state for the UI review (ui-audit-shots/raw, gitignored).
+const shot = async (page: Page, name: string, fullPage = false) => {
+  if (process.env.AUDIT) await page.screenshot({ path: `ui-audit-shots/raw/${test.info().project.name}/${name}.jpg`, type: 'jpeg', quality: 70, fullPage });
+};
+
 test('raw_09 a BOM blank, the build check in blanks, and a run that cuts them', async ({ page }) => {
   await page.goto('/');
   const email = `rawbom-${test.info().project.name}-${Date.now()}@example.test`;
@@ -42,20 +47,24 @@ test('raw_09 a BOM blank, the build check in blanks, and a run that cuts them', 
   await form.getByLabel('Length').fill('4');
   await form.getByLabel('Diameter').fill('1');
   await form.getByLabel('Blanks').fill('2');
+  await shot(page, '10-bom-blank-form');
   await form.getByRole('button', { name: 'Add to BOM' }).click();
   await expect(page.getByTestId('bom-blank')).toHaveText('Blank Ø 1.000 × 4.000 in (Ø 25.40 × 101.60 mm)');
   await page.getByRole('button', { name: 'Done editing' }).click();
   await expect(page.locator('.bom-table tbody tr').first()).toContainText('2 blanks');
+  await shot(page, '11-bom-blank-line', true);
   expect(await noSideScroll(page)).toBe(true);
   // Each 36 in bar gives 8 blanks of 4 in with a 1/8 in kerf: 16, so 8 brackets.
   await page.getByText('Can we build it?').click();
   await expect(page.getByTestId('max-buildable')).toContainText('8 can be built');
   await expect(page.getByTestId('check-blank')).toContainText('Ø 1.000 × 4.000 in');
+  await shot(page, '12-build-check-blanks', true);
   await api(page, 'POST', inv(`parts/${fin.id}/revisions/${fin.revisions[0].id}/lock`));
   // The rod's page says what that is enough for.
   await page.goto(`/w/${ws}/parts/${rod.id}`);
   await expect(page.getByTestId('used-blanks')).toContainText('uses 2 blanks: Ø 1.000 × 4.000 in');
   await expect(page.getByTestId('enough-for')).toHaveText('Enough for 8');
+  await shot(page, '13-raw-used-in', true);
 
   // A procedure that makes one; the uses table shows the blank.
   const proc = (await api(page, 'POST', '/api/procedures', { title: 'Make a fin bracket', workspace_id: ws })).body.id as string;
@@ -68,6 +77,7 @@ test('raw_09 a BOM blank, the build check in blanks, and a run that cuts them', 
   await expect(uses.getByTestId('uses-blank')).toContainText('Ø 1.000 × 4.000 in');
   await expect(uses).toContainText('2 blanks');
   await expect(uses).toContainText('16 blanks');
+  await shot(page, '14-procedure-uses-blank', true);
   await page.getByRole('button', { name: '+ Add step' }).click();
   await page.keyboard.type('Cut and drill');
   await expect(page.getByText('All changes saved')).toBeVisible();
@@ -91,6 +101,7 @@ test('raw_09 a BOM blank, the build check in blanks, and a run that cuts them', 
   const drawing = dialog.getByRole('img', { name: 'Cut drawing' });
   await expect(drawing.locator('[data-kind="used"]')).toHaveCount(1);
   await expect(drawing.locator('[data-dim="used"]')).toHaveText('4.000 in');
+  await shot(page, '15-complete-cut-dialog');
   // Nothing in the dialog is wider than it (the drawing scales down on a phone).
   expect(await dialog.evaluate((d) => [...d.querySelectorAll('*')].every((el) => el.getBoundingClientRect().right <= d.getBoundingClientRect().right + 1))).toBe(true);
   await dialog.getByRole('button', { name: 'Complete run' }).click();
@@ -100,6 +111,7 @@ test('raw_09 a BOM blank, the build check in blanks, and a run that cuts them', 
   const left = page.getByTestId('run-offcuts');
   await expect(left).toContainText('one piece is left');
   await expect(left.getByRole('link', { name: /LT1-1 \(Ø1 × 27\.75 in\)/ })).toBeVisible();
+  await shot(page, '16-offcut-banner');
   await left.getByRole('button', { name: 'Print label' }).click();
   const labels = page.getByRole('dialog').filter({ hasText: 'Label size' });
   await expect(labels).toContainText('Labels for the pieces left after cutting');
@@ -132,5 +144,6 @@ test('raw_10 pieces already the blank size count as preferred', async ({ page })
   await page.getByText('Can we build it?').click();
   await expect(page.getByTestId('max-buildable')).toContainText('7 can be built');
   await expect(page.getByTestId('check-preferred')).toHaveText('(4 preferred)');
+  await shot(page, '17-build-check-preferred', true);
   expect(await noSideScroll(page)).toBe(true);
 });

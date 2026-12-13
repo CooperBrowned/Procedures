@@ -460,8 +460,8 @@
             },
           ]}
         />
-        <!-- After the buttons: its text changes length as it saves, and in front it would move them
-             under a finger about to tap Done editing. -->
+        <!-- After the buttons, and a fixed width (.save-state): its text changes length as it saves,
+             which would move them under a finger or a click about to land on Done editing. -->
         {#if canEdit && editing}
           <span class="small muted save-state" role="status">{saveState === 'saving' ? 'Saving…' : saveState === 'failed' ? 'Not saved' : 'Changes save as you go'}{saveState === 'saved' ? ' · saved' : ''}</span>
         {/if}

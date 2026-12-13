@@ -853,6 +853,14 @@ p .link-button {
   gap: 8px;
 }
 
+/* The header's actions sit at the right, so a save note that changes width ("Saving…" while a
+   field saves on blur, then "Changes save as you go · saved") would slide Done editing out from
+   under a click between press and release. It keeps the width of its longest text. */
+.save-state {
+  display: inline-block;
+  min-width: 30ch;
+}
+
 .page-meta {
   color: var(--muted);
   font-size: var(--fs-md);

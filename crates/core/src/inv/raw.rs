@@ -14,6 +14,10 @@ use thiserror::Error;
 /// RAW-01: a plate's thickness and a tube's outside diameter and wall match within 0.001 in.
 pub const MATCH_TOLERANCE_MM: &str = "0.0254";
 const TOL: i128 = 25_400;
+/// RAW-10: a piece up to 0.010 in over the blank on a side isn't cut there: on every side, it's
+/// preferred stock.
+pub const PREFERRED_TOLERANCE_MM: &str = "0.254";
+const PREFERRED_TOL: i128 = 254_000;
 /// Rectangles in one outline: a piece cut this often is scrap in all but name.
 pub const MAX_OUTLINE_RECTS: usize = 64;
 /// No size over 100 m.
@@ -477,14 +481,14 @@ impl Size {
     }
 
     /// RAW-10: how many sides of this piece are cut to make one blank, turned the way that needs
-    /// fewest, or None if it doesn't fit. Zero means the piece already is the blank's size (within
-    /// 0.001 in): **preferred** stock. A 1 × 2 × 13 bar for a 1 × 2 × 4 blank needs one; a
+    /// fewest, or None if it doesn't fit. A side at most 0.010 in over isn't cut, so zero means
+    /// the piece already is the blank's size: **preferred** stock. A 1 × 2 × 13 bar for a 1 × 2 × 4 blank needs one; a
     /// 3 × 3 × 10 block needs three. A thickness, OD or wall that must match is never cut.
     pub fn cuts_per_blank(&self, b: &Blank) -> Option<u32> {
         if !self.fits(b) {
             return None;
         }
-        let over = |have: i128, need: i128| u32::from(have > need + TOL);
+        let over = |have: i128, need: i128| u32::from(have > need + PREFERRED_TOL);
         let n = match (self, b) {
             (Size::Block { l, w, h }, Blank::Block { l: bl, w: bw, h: bh }) => {
                 let p = [nm(*l), nm(*w), nm(*h)];
@@ -740,8 +744,11 @@ mod tests {
         assert_eq!(block("1", "3", "13").cuts_per_blank(&blank), Some(2));
         assert_eq!(block("3", "3", "10").cuts_per_blank(&blank), Some(3));
         assert_eq!(block("1", "1", "13").cuts_per_blank(&blank), None);
-        // Within 0.001 in is the same size.
-        assert_eq!(Size::Block { l: q("25.41"), w: inch("2"), h: inch("4") }.cuts_per_blank(&blank), Some(0));
+        // Up to 0.010 in over is the same size; more is a cut. Under doesn't fit.
+        assert_eq!(Size::Block { l: q("25.6286"), w: inch("2"), h: inch("4") }.cuts_per_blank(&blank), Some(0), "0.009 in over");
+        assert_eq!(Size::Block { l: q("25.654"), w: inch("2"), h: inch("4") }.cuts_per_blank(&blank), Some(0), "0.010 in over");
+        assert_eq!(Size::Block { l: q("25.6794"), w: inch("2"), h: inch("4") }.cuts_per_blank(&blank), Some(1), "0.011 in over");
+        assert_eq!(Size::Block { l: q("25.3746"), w: inch("2"), h: inch("4") }.cuts_per_blank(&blank), None, "0.001 in under");
         let rod = Blank::Round { l: q("100"), d: q("25") };
         assert_eq!(Size::Round { l: q("100"), d: q("25") }.cuts_per_blank(&rod), Some(0));
         assert_eq!(Size::Round { l: q("900"), d: q("25") }.cuts_per_blank(&rod), Some(1));
