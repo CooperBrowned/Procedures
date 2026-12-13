@@ -48,10 +48,10 @@ impl Series {
     }
 }
 
-/// STK-14 projection: when will a part reach its minimum?
+/// STK-14 / STK-16 projection: when will a part reach its minimum (or run out, minimum 0)?
 #[derive(Debug, Clone, PartialEq)]
 pub enum Projection {
-    /// Fewer than 3 uses in the window.
+    /// Fewer than 3 uses or stocktakes in the window.
     NotEnoughHistory,
     /// Usage isn't going down (net additions or flat).
     NotDecreasing,
@@ -60,32 +60,47 @@ pub enum Projection {
     Days(f64),
 }
 
-/// Least-squares line through cumulative use over the window. `uses` are (time ms, amount
-/// used, positive) inside the window; `on_hand` and `minimum` in the part's canonical unit.
-pub fn project(uses: &[(u64, Qty)], on_hand: Qty, minimum: Qty) -> Projection {
+const DAY_MS: f64 = 86_400_000.0;
+
+/// Least-squares line through cumulative net use over the window, ending at `now` (so a quiet
+/// stretch since the last use slows the rate). `uses` are (time ms, amount used) inside the
+/// window: positive for a use or a stocktake that found less, negative for a stocktake that
+/// found more. `on_hand` and `minimum` in the part's canonical unit. History shorter than a day
+/// (say, a whole shelf counted in a minute) is spread over a day rather than read as a rate.
+pub fn project(uses: &[(u64, Qty)], now: u64, on_hand: Qty, minimum: Qty) -> Projection {
     if on_hand <= minimum {
         return Projection::AlreadyBelow;
     }
     if uses.len() < 3 {
         return Projection::NotEnoughHistory;
     }
-    let mut pts: Vec<(f64, f64)> = Vec::with_capacity(uses.len());
     let mut sorted = uses.to_vec();
     sorted.sort_by_key(|u| u.0);
-    let t0 = sorted[0].0 as f64;
+    let t0 = sorted[0].0;
+    let end = now.max(sorted[sorted.len() - 1].0);
+    let mut pts: Vec<(f64, f64)> = Vec::with_capacity(sorted.len() + 1);
     let mut cum = 0f64;
     for (t, q) in &sorted {
         cum += q.micro() as f64 / 1e6;
-        pts.push(((*t as f64 - t0) / 86_400_000.0, cum));
+        pts.push(((t - t0) as f64 / DAY_MS, cum));
     }
-    let n = pts.len() as f64;
-    let (sx, sy) = pts.iter().fold((0.0, 0.0), |(a, b), (x, y)| (a + x, b + y));
-    let (mx, my) = (sx / n, sy / n);
-    let (num, den) = pts.iter().fold((0.0, 0.0), |(a, b), (x, y)| (a + (x - mx) * (y - my), b + (x - mx) * (x - mx)));
-    if den == 0.0 {
-        return Projection::NotEnoughHistory;
-    }
-    let per_day = num / den;
+    let span_days = (end - t0) as f64 / DAY_MS;
+    let per_day = if span_days < 1.0 {
+        // Less than a day of history: what was used, over one day.
+        cum
+    } else {
+        if end > sorted[sorted.len() - 1].0 {
+            pts.push((span_days, cum));
+        }
+        let n = pts.len() as f64;
+        let (sx, sy) = pts.iter().fold((0.0, 0.0), |(a, b), (x, y)| (a + x, b + y));
+        let (mx, my) = (sx / n, sy / n);
+        let (num, den) = pts.iter().fold((0.0, 0.0), |(a, b), (x, y)| (a + (x - mx) * (y - my), b + (x - mx) * (x - mx)));
+        if den == 0.0 {
+            return Projection::NotEnoughHistory;
+        }
+        num / den
+    };
     if per_day <= 0.0 {
         return Projection::NotDecreasing;
     }
@@ -115,15 +130,35 @@ mod tests {
     fn stk_14_projection() {
         let day = 86_400_000u64;
         let q = |s: &str| Qty::parse(s).unwrap();
-        // 10 a day for 4 days; 100 on hand, minimum 20 → 8 days.
+        // 10 a day for 4 days, asked on the last day; 100 on hand, minimum 20 → 8 days.
         let uses: Vec<_> = (0..4).map(|d| (d * day, q("10"))).collect();
-        match project(&uses, q("100"), q("20")) {
+        match project(&uses, 3 * day, q("100"), q("20")) {
             Projection::Days(d) => assert!((d - 8.0).abs() < 1e-9, "{d}"),
             other => panic!("{other:?}"),
         }
-        assert_eq!(project(&uses[..2], q("100"), q("20")), Projection::NotEnoughHistory);
-        assert_eq!(project(&uses, q("20"), q("20")), Projection::AlreadyBelow);
-        let same_time: Vec<_> = (0..3).map(|_| (day, q("1"))).collect();
-        assert_eq!(project(&same_time, q("100"), q("1")), Projection::NotEnoughHistory);
+        assert_eq!(project(&uses[..2], 3 * day, q("100"), q("20")), Projection::NotEnoughHistory);
+        assert_eq!(project(&uses, 3 * day, q("20"), q("20")), Projection::AlreadyBelow);
+        // Nothing used for a month since: the rate drops, so the date moves out.
+        match project(&uses, 33 * day, q("100"), q("20")) {
+            Projection::Days(d) => assert!(d > 8.0 * 3.0, "{d}"),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn stk_16_runout_from_uses_and_stocktakes() {
+        let day = 86_400_000u64;
+        let q = |s: &str| Qty::parse(s).unwrap();
+        // A shelf counted in a minute: 3 stocktakes that found 2 short each, read as 6 over a
+        // day, not as 6 a minute. 30 left → 5 days.
+        let burst: Vec<_> = (0..3).map(|i| (day + i * 20_000, q("2"))).collect();
+        match project(&burst, day + 60_000, q("30"), Qty::ZERO) {
+            Projection::Days(d) => assert!((d - 5.0).abs() < 1e-9, "{d}"),
+            other => panic!("{other:?}"),
+        }
+        // A stocktake that found more than expected cancels use: net nothing used.
+        let found: Vec<_> = vec![(0, q("5")), (day, q("5")), (2 * day, q("-10"))];
+        assert_eq!(project(&found, 2 * day, q("30"), Qty::ZERO), Projection::NotDecreasing);
+        assert_eq!(project(&found, 2 * day, Qty::ZERO, Qty::ZERO), Projection::AlreadyBelow);
     }
 }

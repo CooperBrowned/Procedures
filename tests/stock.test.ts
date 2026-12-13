@@ -179,7 +179,7 @@ describe('Stock (STK-01..14)', () => {
     await c.patch(inv(ws, `parts/${cells.id}`), { field: 'min_qty', value: '10' });
     const [it] = (await add({ part_id: cells.id, qty: '30', location_id: 'root' })).body.items;
     let s = (await c.get(inv(ws, `parts/${cells.id}/stock`))).body;
-    expect(s.projection).toEqual({ kind: 'not_enough_history' });
+    expect(s.projection).toMatchObject({ kind: 'not_enough_history', uses: 0, counts: 0 });
     for (let i = 0; i < 3; i++) await op(it.id, 'use-up', { qty: '4', reason: 'packs' });
     s = (await c.get(inv(ws, `parts/${cells.id}/stock`))).body;
     expect(s.available).toBe('18');

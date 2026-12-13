@@ -80,6 +80,6 @@
       <h2>Watching</h2>
       {@render rows(data.watch, 'Parts with a minimum')}
     {/if}
-    <p class="small muted">Set a part’s minimum stock on its page. “Reaches the minimum around…” is projected from the last 90 days of use (it needs at least 3 uses).</p>
+    <p class="small muted">Set a part’s minimum stock on its page. “Reaches the minimum around…” is projected from the last 90 days of uses and stocktakes (it needs at least 3).</p>
   </section>
 {/if}

@@ -389,17 +389,44 @@ export interface ItemDetail extends ItemView {
   contents: ItemView[];
   installed_chain: ItemView[];
   history: HistView[];
+  runout: Runout;
 }
 
 export type Projection = { kind: 'not_enough_history' | 'not_decreasing' | 'below' } | { kind: 'days'; days: number; date_ms: number };
+/** STK-16: when a part revision runs out, and the uses and stocktakes it rests on. */
+export type Runout = Projection & { uses: number; counts: number; since_ms: number | null };
+
+/** STK-16: one row of the stock list: a part revision, with its total. */
+export interface StockGroup {
+  part: PartSummary | null;
+  revision_id: string | null;
+  letter: string | null;
+  ipn: string;
+  unit: string | null;
+  tracking: Tracking;
+  total: string;
+  items: number;
+  /** The one item, when there's only one. */
+  item_id: string | null;
+  codes: string[];
+  more_codes: number;
+  location: string[] | null;
+  places: number;
+  installed: number;
+  damaged: number;
+  expiry: string | null;
+  runout: Runout;
+}
 
 export interface PartStock {
   available: string;
   value: string | null;
   min_qty: string | null;
   projection: Projection | null;
+  runout: Runout;
   items: ItemView[];
   next: string | null;
+  unit: string;
 }
 
 export interface LowStockRow {
@@ -503,14 +530,40 @@ export function projectionText(p: Projection | null): string {
   if (!p) return '';
   switch (p.kind) {
     case 'not_enough_history':
-      return 'Not enough history to project (fewer than 3 uses in 90 days)';
+      return 'Not enough history to project (fewer than 3 uses or stocktakes in 90 days)';
     case 'not_decreasing':
       return 'Not being used up';
     case 'below':
       return 'At or below the minimum';
     case 'days':
-      return `Reaches the minimum around ${new Date(p.date_ms).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })} (${Math.max(0, Math.round(p.days))} days)`;
+      return `Reaches the minimum around ${day(p.date_ms)} (${Math.max(0, Math.round(p.days))} days)`;
   }
+}
+
+const day = (ms: number) => new Date(ms).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+
+/** STK-16: when it runs out, in words, with what that rests on. */
+export function runoutText(r: Runout | null | undefined): string {
+  if (!r) return '';
+  const n = (k: number, one: string) => `${k} ${one}${k === 1 ? '' : 's'}`;
+  const basis = [r.uses ? n(r.uses, 'use') : '', r.counts ? n(r.counts, 'stocktake') : ''].filter(Boolean).join(' and ');
+  switch (r.kind) {
+    case 'not_enough_history':
+      return 'Not enough history to project yet: it needs 3 uses or stocktakes in 90 days';
+    case 'not_decreasing':
+      return `Not being used up (${basis} in the last 90 days)`;
+    case 'below':
+      return 'None available now';
+    case 'days': {
+      const since = r.since_ms ? Math.max(1, Math.round((Date.now() - r.since_ms) / 86_400_000)) : 90;
+      return `Runs out around ${day(r.date_ms)} (in ${Math.max(0, Math.round(r.days))} days), from ${basis} over ${n(since, 'day')}`;
+    }
+  }
+}
+
+/** STK-16: the short form for a list row, only when there's a date. */
+export function runoutShort(r: Runout | null | undefined): string {
+  return r?.kind === 'days' ? `runs out ~${new Date(r.date_ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: new Date(r.date_ms).getFullYear() === new Date().getFullYear() ? undefined : 'numeric' })}` : '';
 }
 
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -721,6 +774,12 @@ export function inventory(ws: string) {
       const s = p.toString();
       return call<ItemView[]>(`${base}/stock${s ? `?${s}` : ''}`);
     },
+    /** STK-16: the stock list, one row per part revision. */
+    stockGroups: (q: { location?: string; status?: string; q?: string; sort?: string } = {}) => {
+      const p = new URLSearchParams(Object.entries(q).filter(([, v]) => v) as [string, string][]);
+      p.set('group', '1');
+      return call<StockGroup[]>(`${base}/stock?${p}`);
+    },
     addStock: (b: AddStock) => call<{ items: StockItem[] }>(`${base}/stock`, post(b)),
     item: (id: string) => call<ItemDetail>(`${base}/stock/${enc(id)}`),
     itemHistory: (id: string, op?: string) => call<HistView[]>(`${base}/stock/${enc(id)}/history${op ? `?op=${enc(op)}` : ''}`),
@@ -728,7 +787,10 @@ export function inventory(ws: string) {
       call<{ item: StockItem }>(`${base}/stock/${enc(id)}`, { method: 'PATCH', body: JSON.stringify({ field, value }) }),
     stockOp: (id: string, op: StockOpName, body: StockOpBody) => call<{ items: StockItem[] }>(`${base}/stock/${enc(id)}/${op}`, post(body)),
     moveMany: (item_ids: string[], to_location_id: string) => call<{ items: StockItem[] }>(`${base}/stock/move`, post({ item_ids, to_location_id })),
-    partStock: (id: string) => call<PartStock>(`${part(id)}/stock`),
+    partStock: (id: string, q: { rev?: string; location?: string; status?: string; q?: string; sort?: string } = {}) => {
+      const s = new URLSearchParams(Object.entries(q).filter(([, v]) => v) as [string, string][]).toString();
+      return call<PartStock>(`${part(id)}/stock${s ? `?${s}` : ''}`);
+    },
     partStockHistory: (id: string, op?: string) => call<HistView[]>(`${part(id)}/stock-history${op ? `?op=${enc(op)}` : ''}`),
     /** UI-09: the parts and stock items I edited last, newest first. */
     recent: () => call<({ kind: 'part'; ms: number; part: PartSummary } | { kind: 'item'; ms: number; view: ItemView })[]>(`${base}/recent`),

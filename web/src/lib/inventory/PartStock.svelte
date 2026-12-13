@@ -5,7 +5,7 @@
   import { navigate } from '../router.svelte';
   import { feedback } from '../ui/feedback.svelte';
   import AddStockDialog from './AddStockDialog.svelte';
-  import { inventory, money, projectionText, STATUS_LABEL, type HistView, type Location, type Part, type PartStock } from './api';
+  import { inventory, money, projectionText, runoutText, STATUS_LABEL, type HistView, type Location, type Part, type PartStock } from './api';
   import type { InventoryLive } from './live.svelte';
   import StockHistory from './StockHistory.svelte';
 
@@ -85,6 +85,7 @@
       {#if stock.projection}
         <p class="small" class:low-note={stock.projection.kind === 'below'}>{projectionText(stock.projection)}</p>
       {/if}
+      {#if stock.items.length}<p class="small" data-testid="runout">{runoutText(stock.runout)}</p>{/if}
       {#if stock.items.length}
         <ul class="list card stock-items">
           {#each stock.items as v (v.item.id)}

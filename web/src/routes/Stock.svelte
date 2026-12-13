@@ -6,19 +6,20 @@
   import PageHeader from '../lib/components/PageHeader.svelte';
   import AddStockFlow from '../lib/inventory/AddStockFlow.svelte';
   import ScanMove from '../lib/scan/ScanMove.svelte';
-  import { inventory, locationOptions, STATUS_LABEL, STOCK_SORTS, type ItemView, type Location } from '../lib/inventory/api';
+  import { inventory, locationOptions, runoutShort, STOCK_SORTS, type Location, type StockGroup } from '../lib/inventory/api';
   import InvNav from '../lib/inventory/InvNav.svelte';
   import { InventoryLive } from '../lib/inventory/live.svelte';
   import { navigate, router } from '../lib/router.svelte';
   import { setParam } from '../lib/urlstate';
 
-  // §24: every stock item in the workspace, searchable by part, IPN, MPN, serial or lot, and
-  // filterable by location and status. Live (STK-13).
+  // §24: the workspace's stock, one row per part revision with its total and when it runs out
+  // (STK-16), searchable by part, IPN, MPN, serial or lot, and filterable by location and status.
+  // A row with several items opens the list of its serials or lots. Live (STK-13).
   let { id }: { id: string } = $props();
 
   let ws = $state<WorkspaceDetail | null>(null);
   let locations = $state<Location[]>([]);
-  let items = $state<ItemView[] | null>(null);
+  let items = $state<StockGroup[] | null>(null);
   let error = $state('');
   let noAccess = $state(false);
 
@@ -45,7 +46,7 @@
   async function load() {
     const mine = ++seq;
     try {
-      const r = await api.stock({ q: q.trim(), location, status, sort });
+      const r = await api.stockGroups({ q: q.trim(), location, status, sort });
       if (mine === seq) items = r;
     } catch (e) {
       if (isNoAccess(e)) noAccess = true;
@@ -63,6 +64,18 @@
   const options = $derived(locationOptions(locations, true));
   let scanMove = $state(false);
   let adding = $state(false);
+  // A row of one item opens it; several open the part revision's list, with the same filters.
+  function href(g: StockGroup) {
+    if (g.item_id) return `/w/${id}/stock/${g.item_id}`;
+    const p = new URLSearchParams(Object.entries({ rev: g.revision_id ?? '', location, status, q: q.trim() }).filter(([, v]) => v));
+    const s = p.toString();
+    return `/w/${id}/stock/part/${g.part?.id}${s ? `?${s}` : ''}`;
+  }
+  // Serials or lots: one names itself; several lead with how many ("4 lots: L0001, …").
+  function count(g: StockGroup) {
+    const n = g.codes.length + g.more_codes;
+    return n > 1 ? `${n} ${g.tracking === 'serial' ? 'serials' : 'lots'}` : '';
+  }
   const canEdit = $derived(!!ws && !ws.archived && (ws.role === 'editor' || ws.role === 'admin'));
 </script>
 
@@ -116,17 +129,23 @@
         {/if}
       </div>
     {:else}
-      <ul class="items card" aria-label="Stock items">
-        {#each items as v (v.item.id)}
+      <ul class="items card" aria-label="Stock">
+        {#each items as g (`${g.part?.id}:${g.revision_id}`)}
           <li>
-            <a class="item" href={`/w/${id}/stock/${v.item.id}`} onclick={navigate}>
+            <a class="item" href={href(g)} onclick={navigate}>
               <span class="item-text">
                 <span class="item-title-line">
-                  <span class="item-name">{v.part?.name ?? 'Unknown part'}</span>
-                  {#if v.item.serial || v.item.lot}<span class="mono">{v.item.serial ?? v.item.lot}</span>{/if}
-                  {#if v.item.status !== 'ok'}<span class="tag" class:tag-warn={v.item.status === 'damaged'}>{STATUS_LABEL[v.item.status]}</span>{/if}
+                  <span class="item-name">{g.part?.name ?? 'Unknown part'}</span>
+                  {#if g.letter}<span class="tag">Rev {g.letter}</span>{/if}
+                  {#if g.damaged}<span class="tag tag-warn">{g.items > 1 ? `${g.damaged} damaged` : 'Damaged'}</span>{/if}
+                  {#if g.installed}<span class="tag">{g.items > 1 ? `${g.installed} installed` : 'Installed'}</span>{/if}
                 </span>
-                <span class="item-meta"><span class="mono">{v.ipn}</span>{' · '}{v.item.qty}{v.unit && v.unit !== 'ea' ? ` ${v.unit}` : ''}{#if v.location}{' · '}{v.location.join(' › ')}{/if}</span>
+                <span class="item-meta">
+                  <span class="mono">{g.ipn}</span>{' · '}<strong>{g.total}{g.unit && g.unit !== 'ea' ? ` ${g.unit}` : ''}</strong>
+                  {#if g.codes.length}{' · '}{#if count(g)}{`${count(g)}: `}{/if}<span class="mono">{g.codes.join(', ')}{g.more_codes ? '…' : ''}</span>{/if}
+                  {#if g.location}{' · '}{g.location.join(' › ')}{:else if g.places > 1}{' · '}{g.places} places{/if}
+                  {#if runoutShort(g.runout)}{' · '}<span class="runout">{runoutShort(g.runout)}</span>{/if}
+                </span>
               </span>
             </a>
           </li>

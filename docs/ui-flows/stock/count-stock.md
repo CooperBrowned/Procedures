@@ -16,7 +16,9 @@ Start: a team member's `/` (Home, titled **Personal**, error where the procedure
 2. **⋯** → **Correct the count…** (hidden for serial items). 2 taps.
 3. Dialog **Correct the count: <item>** (`StockOpDialog.svelte`): **Counted quantity**, prefilled with
    the current amount; "There's 24 ea in this item."; **Reason** (required). 2 taps.
-4. **Correct the count**. History shows "Count corrected · 24 → 22 · <reason>". 1 tap.
+4. **Correct the count**. History shows "Count corrected · 24 → 22 · <reason>". 1 tap. The count
+   feeds the runout date (STK-16): 2 short counts as 2 used, more than expected cancels use, and a
+   count that matched still steadies the rate.
 
 Counting a bin: **Workspaces** → workspace → **Stock** → **Locations** → the bin (4–5 taps), then
 for each item: tap it, steps 2–4, Back. About 6 taps per item.

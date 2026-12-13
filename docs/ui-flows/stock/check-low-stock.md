@@ -20,8 +20,9 @@ Start: a team member's `/` (Home, titled **Personal**, error where the procedure
    it's projected to get there>". Then **Watching**: parts with a minimum that are still above it.
    "Nothing is low." when empty.
 3. Tap a row → the part page (`Part.svelte`): stock, suppliers, price. Order from there. 1 tap.
-4. Footer: "Set a part's minimum stock on its page. Projections use the last 90 days of use and need
-   at least 3 uses."
+4. Footer: "Set a part's minimum stock on its page. Projections use the last 90 days of uses and
+   stocktakes and need at least 3." Every part revision also has a runout date (STK-16), on its
+   stock list row, its item pages and its part page.
 
 Setting a minimum: part page → **Edit** → **Minimum stock** → **Done editing**. 3 taps.
 

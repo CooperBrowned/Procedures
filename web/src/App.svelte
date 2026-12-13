@@ -25,6 +25,7 @@
   import LowStock from './routes/LowStock.svelte';
   import Stock from './routes/Stock.svelte';
   import StockItem from './routes/StockItem.svelte';
+  import StockPart from './routes/StockPart.svelte';
   import Procedure from './routes/Procedure.svelte';
   import Revision from './routes/Revision.svelte';
   import Run from './routes/Run.svelte';
@@ -107,6 +108,7 @@
     ['/w/:id/categories', Categories],
     ['/w/:id/stock', Stock],
     ['/w/:id/stock/:itemId', StockItem],
+    ['/w/:id/stock/part/:partId', StockPart],
     ['/w/:id/locations', Locations],
     ['/w/:id/low-stock', LowStock],
     ['/join/:token', Join],

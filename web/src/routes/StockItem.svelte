@@ -5,7 +5,7 @@
   import Menu from '../lib/components/Menu.svelte';
   import LabelDialog from '../lib/labels/LabelDialog.svelte';
   import PageHeader from '../lib/components/PageHeader.svelte';
-  import { inventory, itemName, money, STATUS_LABEL, unitMoney, type ItemDetail, type ItemView, type Location, type StockItem, type StockOpName } from '../lib/inventory/api';
+  import { inventory, itemName, money, runoutText, STATUS_LABEL, unitMoney, type ItemDetail, type ItemView, type Location, type StockItem, type StockOpName } from '../lib/inventory/api';
   import { InventoryLive } from '../lib/inventory/live.svelte';
   import LiveField from '../lib/inventory/LiveField.svelte';
   import PartPhotos from '../lib/inventory/PartPhotos.svelte';
@@ -140,6 +140,13 @@
         {:else}—{/if}
       </dd>
       {#if detail.letter}<dt>Revision</dt><dd>Rev {detail.letter}</dd>{/if}
+      {#if it.status !== 'consumed' && it.status !== 'scrapped'}
+        <!-- STK-16: when this part revision (all of it, not just this item) runs out. -->
+        <dt>Runs out</dt>
+        <dd data-testid="runout">
+          {runoutText(detail.runout)}{#if detail.part}{' · '}<a class="inline-link" href={`/w/${id}/stock/part/${detail.part.id}${it.revision_id ? `?rev=${it.revision_id}` : ''}`} onclick={navigate}>all {detail.letter ? `rev ${detail.letter} ` : ''}stock</a>{/if}
+        </dd>
+      {/if}
       {#if it.unit_price}<dt>Unit price</dt><dd>{unitMoney(it.unit_price)} per {detail.unit ?? 'ea'} · {money(String(Number(it.unit_price) * Number(it.qty)))} in all</dd>{/if}
       {#if it.made_by_run}<dt>Made by</dt><dd><a href={`/r/${it.made_by_run}`} onclick={navigate}>Run</a></dd>{/if}
     </dl>

@@ -4831,6 +4831,11 @@ main:has(> .run-page) {
   margin: 0;
 }
 
+/* A link inside a sentence: underlined, so it doesn't rest on colour alone (axe link-in-text-block). */
+.inline-link {
+  text-decoration: underline;
+}
+
 .low-note {
   color: var(--danger, #b42318);
   font-weight: 600;

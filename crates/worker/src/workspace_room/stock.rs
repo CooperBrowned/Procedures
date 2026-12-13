@@ -198,6 +198,60 @@ pub(super) struct Posted {
     pub seq: u64,
 }
 
+/// INV-06: the positions of `items` in `sort` order (`paths`: each item's location path).
+fn sort_order(items: &[StockItem], paths: &[Vec<String>], sort: StockSort, parts: &BTreeMap<String, Option<(Part, u64)>>) -> Vec<usize> {
+    let key = |n: usize| {
+        let it = &items[n];
+        StockKey {
+            part: parts.get(&it.part_id).and_then(|x| x.as_ref()).map_or("", |(p, _)| p.name.as_str()),
+            location: &paths[n],
+            code: it.serial.as_deref().or(it.lot.as_deref()).unwrap_or(""),
+            qty: it.qty,
+            expiry: it.expiry.as_deref(),
+            created_ms: it.created_ms,
+            id: &it.id,
+        }
+    };
+    let mut order: Vec<usize> = (0..items.len()).collect();
+    order.sort_by(|&a, &b| stock_cmp(sort, &key(a), &key(b)));
+    order
+}
+
+/// §24: the stock list's filters as a clause: part (`part`, or the one given), revision (`rev`),
+/// location, status (in stock or installed unless asked) and a search.
+fn stock_clause(url: &Url, part: Option<&str>) -> (String, Vec<SqlStorageValue>) {
+    let query = |k: &str| url.query_pairs().find(|(n, _)| n == k).map(|(_, v)| v.into_owned()).filter(|v| !v.is_empty());
+    let mut clause = String::from("1 = 1");
+    let mut args: Vec<SqlStorageValue> = Vec::new();
+    if let Some(p) = part.map(str::to_string).or_else(|| query("part")) {
+        clause += " AND part_id = ?";
+        args.push(p.into());
+    }
+    if let Some(r) = query("rev") {
+        clause += " AND revision_id = ?";
+        args.push(r.into());
+    }
+    if let Some(l) = query("location") {
+        clause += " AND location_id = ?";
+        args.push(l.into());
+    }
+    match query("status").as_deref() {
+        Some("all") => {}
+        Some(s) => {
+            clause += " AND status = ?";
+            args.push(s.into());
+        }
+        None => clause += " AND status IN ('ok', 'damaged', 'installed')",
+    }
+    if let Some(q) = query("q") {
+        let like = format!("%{}%", q.trim().to_lowercase().replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
+        clause += " AND (lower(coalesce(serial, '')) LIKE ? ESCAPE '\\' OR lower(coalesce(lot, '')) LIKE ? ESCAPE '\\'
+                     OR part_id IN (SELECT id FROM parts WHERE search LIKE ? ESCAPE '\\'))";
+        args.extend([like.clone().into(), like.clone().into(), like.into()]);
+    }
+    (clause, args)
+}
+
 impl WorkspaceRoom {
     pub(super) fn init_stock_schema(&self) -> Result<()> {
         let sql = self.sql();
@@ -230,6 +284,20 @@ impl WorkspaceRoom {
         // STK-14: amounts used per part (positive), for the projection.
         sql.exec("CREATE TABLE IF NOT EXISTS usage (part_id TEXT NOT NULL, ms INTEGER NOT NULL, qty INTEGER NOT NULL)", None)?;
         sql.exec("CREATE INDEX IF NOT EXISTS usage_part ON usage(part_id, ms)", None)?;
+        // STK-16: which revision, and whether it was a use or a stocktake (`count`). Rows from
+        // before are filled in from the history they came with.
+        if sql.exec("SELECT rev, kind FROM usage LIMIT 0", None).is_err() {
+            sql.exec("ALTER TABLE usage ADD COLUMN rev TEXT", None)?;
+            sql.exec("ALTER TABLE usage ADD COLUMN kind TEXT NOT NULL DEFAULT 'use'", None)?;
+            sql.exec(
+                "UPDATE usage SET
+                   rev = (SELECT i.revision_id FROM stock_hist h JOIN items i ON i.id = h.item_id
+                          WHERE h.part_id = usage.part_id AND h.ms = usage.ms LIMIT 1),
+                   kind = CASE WHEN EXISTS (SELECT 1 FROM stock_hist h WHERE h.part_id = usage.part_id AND h.ms = usage.ms
+                                            AND (',' || h.ops || ',') LIKE '%,adjust,%') THEN 'count' ELSE 'use' END",
+                None,
+            )?;
+        }
         // STK-14: parts with a minimum quantity (derived from the part's JSON on save).
         sql.exec("CREATE TABLE IF NOT EXISTS minimums (part_id TEXT PRIMARY KEY, min INTEGER NOT NULL)", None)?;
         // STK-01: the root location every workspace starts with.
@@ -459,32 +527,46 @@ impl WorkspaceRoom {
                 ],
             )?;
         }
-        // STK-14: what this batch used, per part.
+        // STK-14/16: what this batch used, per part revision. A stocktake (a count correction)
+        // is recorded whatever it found, more or less or the same, so it can steady the rate.
         let (a, b) = (before.available_by_part(), after.available_by_part());
-        let mut per_part: BTreeMap<&str, i128> = BTreeMap::new();
+        let mut per_rev: BTreeMap<(String, Option<String>), i128> = BTreeMap::new();
         for (k, q) in &a {
             let left = b.get(k).copied().unwrap_or_default();
-            *per_part.entry(k.0.as_str()).or_default() += q.micro() - left.micro();
+            *per_rev.entry(k.clone()).or_default() += q.micro() - left.micro();
         }
         for (k, q) in &b {
             if !a.contains_key(k) {
-                *per_part.entry(k.0.as_str()).or_default() -= q.micro();
+                *per_rev.entry(k.clone()).or_default() -= q.micro();
             }
         }
-        let is_use = ops.iter().any(|o| {
-            matches!(
-                o,
-                StockOp::UseUp { .. }
-                    | StockOp::SetStatus { status: Status::Scrapped, .. }
-                    | StockOp::Adjust { .. }
-                    | StockOp::Install { .. }
-            )
-        });
-        if is_use {
-            for (pid, used) in per_part.iter().filter(|(_, u)| **u > 0) {
+        let is_count = ops.iter().any(|o| matches!(o, StockOp::Adjust { .. }));
+        let is_use = ops
+            .iter()
+            .any(|o| matches!(o, StockOp::UseUp { .. } | StockOp::SetStatus { status: Status::Scrapped, .. } | StockOp::Install { .. }));
+        if is_count {
+            // A count that changed nothing has no row in `per_rev`: still a stocktake.
+            for o in &ops {
+                if let StockOp::Adjust { item_id, .. } = o {
+                    if let Some(it) = before.items.get(item_id) {
+                        per_rev.entry((it.part_id.clone(), it.revision_id.clone())).or_default();
+                    }
+                }
+            }
+        }
+        if is_count || is_use {
+            let kind = if is_count { "count" } else { "use" };
+            for ((pid, rev), used) in per_rev.iter().filter(|(_, u)| is_count || **u > 0) {
+                let used = i64::try_from(*used).unwrap_or(if *used > 0 { i64::MAX } else { i64::MIN });
                 self.sql().exec(
-                    "INSERT INTO usage (part_id, ms, qty) VALUES (?, ?, ?)",
-                    vec![(*pid).into(), (t as i64).into(), (i64::try_from(*used).unwrap_or(i64::MAX)).into()],
+                    "INSERT INTO usage (part_id, rev, ms, qty, kind) VALUES (?, ?, ?, ?, ?)",
+                    vec![
+                        pid.as_str().into(),
+                        rev.as_deref().map_or(SqlStorageValue::Null, |r| r.into()),
+                        (t as i64).into(),
+                        used.into(),
+                        kind.into(),
+                    ],
                 )?;
             }
         }
@@ -544,20 +626,7 @@ impl WorkspaceRoom {
         let views: Vec<Value> = items.iter().map(|i| self.item_view(i, locs, &mut parts)).collect::<Result<_>>()?;
         let paths: Vec<Vec<String>> =
             items.iter().map(|i| i.location_id.as_deref().map(|l| location::path(locs, l)).unwrap_or_default()).collect();
-        let key = |n: usize| {
-            let it = &items[n];
-            StockKey {
-                part: parts.get(&it.part_id).and_then(|x| x.as_ref()).map_or("", |(p, _)| p.name.as_str()),
-                location: &paths[n],
-                code: it.serial.as_deref().or(it.lot.as_deref()).unwrap_or(""),
-                qty: it.qty,
-                expiry: it.expiry.as_deref(),
-                created_ms: it.created_ms,
-                id: &it.id,
-            }
-        };
-        let mut order: Vec<usize> = (0..items.len()).collect();
-        order.sort_by(|&a, &b| stock_cmp(sort, &key(a), &key(b)));
+        let mut order = sort_order(items, &paths, sort, &parts);
         order.truncate(ITEM_LIMIT as usize);
         let mut views: Vec<Option<Value>> = views.into_iter().map(Some).collect();
         Ok(order.into_iter().filter_map(|n| views[n].take()).collect())
@@ -612,25 +681,159 @@ impl WorkspaceRoom {
         Ok(out)
     }
 
-    /// STK-14: the projection for one part.
+    /// STK-14: when one part (every revision) reaches its minimum.
     fn projection(&self, part_id: &str, min: Qty, on_hand: Qty) -> Result<Value> {
+        self.fit(part_id, None, min, on_hand)
+    }
+
+    /// STK-16: when one part revision runs out (`None`: every revision). Catalogue parts have
+    /// no revisions: `Some(None)`.
+    pub(super) fn runout(&self, part_id: &str, rev: Option<Option<&str>>) -> Result<Value> {
+        let on_hand = self.available(part_id, rev.flatten())?;
+        self.fit(part_id, rev, Qty::ZERO, on_hand)
+    }
+
+    /// STK-14/16: the line through the last 90 days of uses and stocktakes, and what it rests on.
+    fn fit(&self, part_id: &str, rev: Option<Option<&str>>, min: Qty, on_hand: Qty) -> Result<Value> {
         #[derive(Deserialize)]
         struct U {
             ms: i64,
             qty: i64,
+            kind: String,
         }
         let since = now().saturating_sub(USAGE_WINDOW_MS) as i64;
-        let uses: Vec<U> = self
-            .sql()
-            .exec("SELECT ms, qty FROM usage WHERE part_id = ? AND ms >= ? ORDER BY ms", vec![part_id.into(), since.into()])?
-            .to_array()?;
-        let uses: Vec<(u64, Qty)> = uses.into_iter().map(|u| (u.ms as u64, Qty::from_micro(u.qty as i128))).collect();
-        Ok(match project(&uses, on_hand, min) {
+        let mut args: Vec<SqlStorageValue> = vec![part_id.into(), since.into()];
+        let mut clause = String::from("part_id = ? AND ms >= ?");
+        if let Some(r) = rev {
+            clause += " AND rev IS ?";
+            args.push(r.map_or(SqlStorageValue::Null, |r| r.into()));
+        }
+        let rows: Vec<U> = self.sql().exec(&format!("SELECT ms, qty, kind FROM usage WHERE {clause} ORDER BY ms"), args)?.to_array()?;
+        let counts = rows.iter().filter(|u| u.kind == "count").count();
+        let uses: Vec<(u64, Qty)> = rows.iter().map(|u| (u.ms as u64, Qty::from_micro(u.qty as i128))).collect();
+        let mut v = match project(&uses, now(), on_hand, min) {
             Projection::NotEnoughHistory => json!({ "kind": "not_enough_history" }),
             Projection::NotDecreasing => json!({ "kind": "not_decreasing" }),
             Projection::AlreadyBelow => json!({ "kind": "below" }),
             Projection::Days(d) => json!({ "kind": "days", "days": d, "date_ms": now() as f64 + d * 86_400_000.0 }),
-        })
+        };
+        v["uses"] = json!(rows.len() - counts);
+        v["counts"] = json!(counts);
+        v["since_ms"] = json!(rows.first().map(|u| u.ms));
+        Ok(v)
+    }
+
+    /// STK-16: the stock list as one row per part revision, with its total, in `sort` order: a
+    /// row sits where its first item would (largest quantity first: by the row's total).
+    fn stock_groups(
+        &self,
+        clause: &str,
+        mut args: Vec<SqlStorageValue>,
+        sort: StockSort,
+        user: &str,
+        locs: &BTreeMap<String, Location>,
+    ) -> Result<Vec<Value>> {
+        let items = match sort.sql() {
+            Some(order) => {
+                if sort == StockSort::Mine {
+                    args.push(user.into());
+                }
+                self.items_where(&format!("{clause} ORDER BY {order}"), args, SORT_READ_LIMIT)?
+            }
+            None => self.items_where(&format!("{clause} ORDER BY created_ms DESC"), args, SORT_READ_LIMIT)?,
+        };
+        let mut parts: BTreeMap<String, Option<(Part, u64)>> = BTreeMap::new();
+        for it in &items {
+            if !parts.contains_key(&it.part_id) {
+                parts.insert(it.part_id.clone(), self.load_part(&it.part_id)?);
+            }
+        }
+        let paths: Vec<Vec<String>> =
+            items.iter().map(|i| i.location_id.as_deref().map(|l| location::path(locs, l)).unwrap_or_default()).collect();
+        struct G<'a> {
+            first: &'a StockItem,
+            total: Qty,
+            n: usize,
+            codes: Vec<&'a str>,
+            places: BTreeSet<&'a [String]>,
+            installed: usize,
+            damaged: usize,
+            expiry: Option<&'a str>,
+        }
+        let mut groups: Vec<G> = Vec::new();
+        let mut index: BTreeMap<(&str, Option<&str>), usize> = BTreeMap::new();
+        for n in sort_order(&items, &paths, sort, &parts) {
+            let it = &items[n];
+            let k = (it.part_id.as_str(), it.revision_id.as_deref());
+            let g = match index.get(&k) {
+                Some(&g) => &mut groups[g],
+                None => {
+                    index.insert(k, groups.len());
+                    groups.push(G {
+                        first: it,
+                        total: Qty::ZERO,
+                        n: 0,
+                        codes: vec![],
+                        places: BTreeSet::new(),
+                        installed: 0,
+                        damaged: 0,
+                        expiry: None,
+                    });
+                    groups.last_mut().expect("just pushed")
+                }
+            };
+            g.total = g.total.checked_add(it.qty).unwrap_or(g.total);
+            g.n += 1;
+            if let Some(c) = it.serial.as_deref().or(it.lot.as_deref()) {
+                g.codes.push(c);
+            }
+            if it.location_id.is_some() {
+                g.places.insert(&paths[n]);
+            }
+            match it.status {
+                Status::Installed => g.installed += 1,
+                Status::Damaged => g.damaged += 1,
+                _ => {}
+            }
+            if let Some(e) = it.expiry.as_deref() {
+                if g.expiry.is_none_or(|x| e < x) {
+                    g.expiry = Some(e);
+                }
+            }
+        }
+        if sort == StockSort::QtyDesc {
+            groups.sort_by_key(|g| std::cmp::Reverse(g.total));
+        }
+        groups.truncate(ITEM_LIMIT as usize);
+        let mut out = Vec::with_capacity(groups.len());
+        for mut g in groups {
+            let it = g.first;
+            let p = parts.get(&it.part_id).and_then(|x| x.as_ref());
+            let rev = p.and_then(|(p, _)| it.revision_id.as_deref().and_then(|r| p.revision(r)));
+            g.codes.sort_by(|a, b| natural_cmp(a, b));
+            let more = g.codes.len().saturating_sub(3);
+            g.codes.truncate(3);
+            out.push(json!({
+                "part": p.map(|(p, u)| summary(p, *u)),
+                "revision_id": it.revision_id,
+                "letter": rev.map(|r| r.letter.clone()),
+                "ipn": rev.map_or_else(|| p.map(|(p, _)| p.current_ipn().to_string()).unwrap_or_default(), |r| r.ipn.clone()),
+                "unit": p.map(|(p, _)| p.effective_form().0.canonical_unit()),
+                "tracking": it.tracking,
+                "total": g.total,
+                "items": g.n,
+                "item_id": if g.n == 1 { Some(&it.id) } else { None },
+                "codes": g.codes,
+                "more_codes": more,
+                "location": if g.places.len() == 1 { g.places.first().map(|p| p.to_vec()) } else { None },
+                "places": g.places.len(),
+                "installed": g.installed,
+                "damaged": g.damaged,
+                "expiry": g.expiry,
+                "runout": self.runout(&it.part_id, Some(it.revision_id.as_deref()))?,
+            }));
+        }
+        Ok(out)
     }
 
     /// Stock, locations, low stock and the build check. `None`: not a stock route.
@@ -767,33 +970,14 @@ impl WorkspaceRoom {
 
             // ---- Stock items (STK-02..12) -----------------------------------------------------
             (Method::Get, ["stock"]) => {
-                let mut clause = String::from("1 = 1");
-                let mut args: Vec<SqlStorageValue> = Vec::new();
-                if let Some(p) = query("part") {
-                    clause += " AND part_id = ?";
-                    args.push(p.into());
-                }
-                if let Some(l) = query("location") {
-                    clause += " AND location_id = ?";
-                    args.push(l.into());
-                }
-                match query("status").as_deref() {
-                    Some("all") => {}
-                    Some(s) => {
-                        clause += " AND status = ?";
-                        args.push(s.into());
-                    }
-                    None => clause += " AND status IN ('ok', 'damaged', 'installed')",
-                }
-                if let Some(q) = query("q") {
-                    let like = format!("%{}%", q.trim().to_lowercase().replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
-                    clause += " AND (lower(coalesce(serial, '')) LIKE ? ESCAPE '\\' OR lower(coalesce(lot, '')) LIKE ? ESCAPE '\\'
-                                 OR part_id IN (SELECT id FROM parts WHERE search LIKE ? ESCAPE '\\'))";
-                    args.extend([like.clone().into(), like.clone().into(), like.into()]);
-                }
+                let (clause, args) = stock_clause(url, None);
                 // INV-06: what I changed most recently first, unless asked otherwise.
                 let sort = query("sort").and_then(|s| StockSort::parse(&s)).unwrap_or(StockSort::Mine);
                 let locs = self.locations()?;
+                if query("group").is_some() {
+                    // STK-16: one row per part revision.
+                    return Ok(Some(reply(&self.stock_groups(&clause, args, sort, &caller.user_id, &locs)?, 200)?));
+                }
                 reply(&self.stock_list(&clause, args, sort, &caller.user_id, &locs)?, 200)
             }
             (Method::Post, ["stock"]) => {
@@ -840,6 +1024,8 @@ impl WorkspaceRoom {
                     }
                 }
                 v["installed_chain"] = json!(chain);
+                // STK-16: when this part revision runs out.
+                v["runout"] = self.runout(&it.part_id, Some(it.revision_id.as_deref()))?;
                 let rows = self.hist("item_id = ?", vec![(*iid).into()], 200)?;
                 v["history"] = self.hist_view(rows, None, None)?;
                 reply(&v, 200)
@@ -944,22 +1130,22 @@ impl WorkspaceRoom {
             // ---- Per part: stock, history, low stock, build check -----------------------------
             (Method::Get, ["parts", pid, "stock"]) => {
                 let Some((p, _)) = self.load_part(pid)? else { return Ok(Some(fail(404, "no such part")?)) };
-                let items = self.items_where(
-                    "part_id = ? AND status IN ('ok', 'damaged', 'installed') ORDER BY created_ms DESC",
-                    vec![(*pid).into()],
-                    SORT_READ_LIMIT,
-                )?;
+                // STK-16: one revision (`rev`), and the stock list's filters, from its rows.
+                let rev = query("rev");
+                let mut in_stock = String::from("part_id = ? AND status IN ('ok', 'damaged', 'installed')");
+                let mut in_args: Vec<SqlStorageValue> = vec![(*pid).into()];
+                if let Some(r) = &rev {
+                    in_stock += " AND revision_id = ?";
+                    in_args.push(r.as_str().into());
+                }
+                let items = self.items_where(&format!("{in_stock} ORDER BY created_ms DESC"), in_args, SORT_READ_LIMIT)?;
                 // INV-06: by place, then serial or lot.
                 let sort = query("sort").and_then(|s| StockSort::parse(&s)).unwrap_or(StockSort::Location);
                 let locs = self.locations()?;
-                let views = self.stock_list(
-                    "part_id = ? AND status IN ('ok', 'damaged', 'installed')",
-                    vec![(*pid).into()],
-                    sort,
-                    &caller.user_id,
-                    &locs,
-                )?;
-                let available = self.available(pid, None)?;
+                let (clause, args) = stock_clause(url, Some(pid));
+                let views = self.stock_list(&clause, args, sort, &caller.user_id, &locs)?;
+                let available = self.available(pid, rev.as_deref())?;
+                let runout = self.runout(pid, rev.as_deref().map(Some))?;
                 let value = items.iter().filter(|i| StockState::is_available(i)).try_fold(Qty::ZERO, |a, i| match i.unit_price {
                     Some(u) => u.checked_mul(i.qty).and_then(|v| a.checked_add(v)),
                     None => Some(a),
@@ -974,7 +1160,7 @@ impl WorkspaceRoom {
                     Tracking::None => None,
                 };
                 reply(
-                    &json!({ "available": available, "value": value, "min_qty": p.min_qty, "projection": projection, "items": views, "next": next_serial }),
+                    &json!({ "available": available, "value": value, "min_qty": p.min_qty, "projection": projection, "runout": runout, "items": views, "next": next_serial, "unit": p.effective_form().0.canonical_unit() }),
                     200,
                 )
             }

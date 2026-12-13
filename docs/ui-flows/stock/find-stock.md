@@ -1,7 +1,7 @@
 # Find where something is
 
 **Who:** everyone, including viewers · **How often:** many times a day · **Device:** phone in the
-shop, sometimes desktop · **Requirements:** LBL-05, STK-07, UI-07, STK-01
+shop, sometimes desktop · **Requirements:** LBL-05, STK-07, UI-07, STK-01, STK-16
 
 ## Starting point
 
@@ -22,8 +22,12 @@ Start: a team member's `/` (Home, titled **Personal**, error where the procedure
 
 Other ways:
 - **Workspaces** → workspace → **Stock** (3 taps): search box "Part, part number, serial, lot…",
-  **Location** filter (**Everywhere** or any location) and **Status** filter. One row per item;
-  newest 500.
+  **Location** filter (**Everywhere** or any location) and **Status** filter. One row per part
+  revision (STK-16): name, Rev, part number, **total**, the serials or lots ("3 lots: L0001,
+  L0002, L0003"), the place or "2 places", and "runs out ~Mar 3" when there's a date. A row of
+  one item opens it; a row of several opens **that revision's list** (`StockPart.svelte`): what's
+  available, the runout date and what it rests on, then every serial, lot or place, with the
+  list's filters kept ("Only what matches … **Show all**").
 - At a bin: scan its label → `Locations.svelte` with that location selected, contents listed
   (**Include locations inside** for sub-bins). On a phone the contents sit below the whole tree.
 
@@ -33,8 +37,8 @@ Other ways:
 
 - **New user:** fine. The magnifier is visible and search finds stock with its location.
 - **Veteran:** part rows don't show how many are available; you open the part to find out.
-- **Veteran:** stock rows are per item. Ten lots of a resistor are ten rows; there's no "340 in all,
-  mostly on Shelf B".
+- ~~**Veteran:** stock rows are per item. Ten lots of a resistor are ten rows; there's no "340 in all,
+  mostly on Shelf B".~~ Fixed: one row per part revision with its total (STK-16).
 - Stock results stop at 20 per workspace with no "show all in Stock" link.
 - Search can't find a supplier's lot or serial number, only ours (`stock?q=` matches serial, lot and
   part text).
@@ -48,8 +52,8 @@ Other ways:
    Bin 4 (40)". One line answers the question without opening anything.
 3. **Stock** results grouped by part; **Show all n in Stock** opens the Stock tab with the search
    filled in.
-4. **Stock** tab: the same search box at the top, list grouped by part (expand for items), filters
-   for **Location** and status; **By location** to browse.
+4. **Stock** tab: the same search box at the top, one row per part revision with its total and
+   runout date (done, STK-16), filters for **Location** and status; **By location** to browse.
 5. Scanning a bin opens its view in Stock with the contents first.
 6. Search matches supplier lots and serials too.
 7. Offline: "Parts and stock need a connection" under the procedure results.
