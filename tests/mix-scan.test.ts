@@ -1,0 +1,76 @@
+import { describe, expect, it } from 'vitest';
+import { submit } from './fixtures';
+import { editMake, inv, line, procedure, spec, start, workspace } from './make-fixtures';
+
+// IPN-01: recipes and mixtures have their own letter (M), as designed, catalogue and raw do.
+// MAKE-04: a part check on raw material records pieces in blanks, picked or scanned, and the
+// completion screen starts from them rather than its own plan.
+
+const round = (l: string, d: string) => ({ shape: 'round', l, d });
+
+describe('Mixtures numbered apart (IPN-01)', () => {
+  it('a recipe is numbered with the mixture letter, which is set until the first recipe', async () => {
+    const { c, ws, part } = await workspace();
+    const yy = String((await c.get(inv(ws, 'tree'))).body.tree.year).padStart(2, '0');
+    const resin = await part({ kind: 'catalogue', name: 'Resin', form: 'liquid', tracking: 'none' });
+    expect(resin.filings[0].ipn).toMatch(new RegExp(`^C${yy}EPW_`));
+    let s = (await c.get(inv(ws, 'settings'))).body;
+    expect(s).toMatchObject({ scheme: { mix_letter: 'M' }, mix_parts: 0 });
+    expect((await c.get(inv(ws, 'tree'))).body.info['e-pw'].next_mix).toBe(`M${yy}EPW_00002_A`);
+    // Its own letter: not one of the others, and open while there's no recipe.
+    expect((await c.patch(inv(ws, 'settings'), { mix_letter: 'S' })).status).toBe(400);
+    expect((await c.patch(inv(ws, 'settings'), { mix_letter: 'x' })).status).toBe(200);
+    const mix = await part({ kind: 'designed', name: 'Epoxy mix', form: 'liquid', tracking: 'none', is_mix: true });
+    expect(mix.revisions[0].ipn).toBe(`X${yy}EPW_00002_A`);
+    const plain = await part({ kind: 'designed', name: 'Bracket', tracking: 'serial' });
+    expect(plain.revisions[0].ipn).toBe(`S${yy}EPW_00003_A`);
+    s = (await c.get(inv(ws, 'settings'))).body;
+    expect(s.mix_parts).toBe(1);
+    expect((await c.patch(inv(ws, 'settings'), { mix_letter: 'M' })).body.error).toMatch(/fixed once the first recipe/);
+    // Its number finds it.
+    expect((await c.get(inv(ws, `ipn/${mix.revisions[0].ipn}`))).body.part_id).toBe(mix.id);
+  });
+});
+
+describe('Part checks on raw material (MAKE-04, RAW-10)', () => {
+  it('pieces recorded at the part check, in blanks, are what completion starts from', async () => {
+    const { c, ws, part, lock, add } = await workspace();
+    const rod = await part({ kind: 'raw', name: '6061 round', shape: 'round', tracking: 'lot' });
+    // A bar (LT1) and an offcut (LT2) that the plan would take first, being smaller.
+    expect((await add({ part_id: rod.id, qty: '1', size: round('914.4', '25.4') })).status).toBe(201);
+    expect((await add({ part_id: rod.id, qty: '1', size: round('250', '25.4') })).status).toBe(201);
+    let fin = await part({ kind: 'designed', name: 'Fin', tracking: 'serial' });
+    await c.put(inv(ws, `parts/${fin.id}/revisions/${fin.revisions[0].id}/bom`), { lines: [{ child_part_id: rod.id, qty: '2', blank: round('100', '25') }] });
+    fin = await lock(fin);
+    const good = spec({ outputs: [line(fin, '1')] });
+    const d = await procedure(c, ws, good, { part: rod.id });
+    await editMake(c, d.revisionId, good);
+    const locked = await c.post(`/api/revisions/${d.revisionId}/lock`);
+    expect(locked.status, JSON.stringify(locked.body)).toBe(200);
+    const { dev, runId } = await start(c, d.revisionId, locked.body.hash);
+    const stock = (await c.get(inv(ws, `parts/${rod.id}/stock`))).body.items.map((v: any) => v.item);
+    const bar = stock.find((i: any) => i.lot === 'LT1');
+
+    // Untouched, the plan takes the offcut.
+    let plan = (await c.get(`/api/runs/${runId}/make`)).body;
+    expect(plan.picks[0]).toMatchObject({ source: 'plan', picks: [{ qty: '2' }] });
+    expect(plan.picks[0].picks[0].item_id).not.toBe(bar.id);
+    // The bar's label scanned at the step (its lot number, as the label carries), 2 blanks.
+    const r = await submit(
+      c,
+      dev,
+      runId,
+      { type: 'verify.part_set', payload: { node_id: d.step, verification_id: d.partCheck!, picks: [{ code: 'lt1', qty: '2' }] } },
+      { type: 'node.completed', payload: { node_id: d.step } },
+    );
+    expect(r.results.map((x) => x.status)).toEqual(['accepted', 'accepted']);
+    plan = (await c.get(`/api/runs/${runId}/make`)).body;
+    expect(plan.picks[0]).toMatchObject({ source: 'check', picks: [{ item_id: bar.id, qty: '2' }] });
+    const inputs = plan.inputs.map((i: any, k: number) => ({ key: i.key, picks: plan.picks[k].picks }));
+    const res = await c.post(`/api/runs/${runId}/complete`, { event: dev.make(runId, { type: 'run.completed', payload: {} }), completion: { inputs, outputs: [{ index: 0, good: '1', location_id: 'root' }] } });
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    // The bar was cut down where it is (914.4 − 2 × 103.175); the 250 mm piece is untouched.
+    const after = (await c.get(inv(ws, `parts/${rod.id}/stock`))).body.items.map((v: any) => v.item);
+    expect(Object.fromEntries(after.map((i: any) => [i.lot, i.size.l]))).toEqual({ LT1: '708.05', LT2: '250' });
+  });
+});

@@ -11,7 +11,7 @@
     workspaceId,
     tree,
     source,
-  }: { open: boolean; workspaceId: string; tree: TreeResponse; source: { id: string; name: string; kind: Kind; categoryId: string | null } } = $props();
+  }: { open: boolean; workspaceId: string; tree: TreeResponse; source: { id: string; name: string; kind: Kind; categoryId: string | null; isMix?: boolean } } = $props();
 
   let name = $state('');
   let categoryId = $state('');
@@ -24,7 +24,7 @@
     categoryId = source.categoryId && tree.info[source.categoryId]?.leaf ? source.categoryId : '';
     error = '';
   });
-  const preview = $derived(categoryId ? (source.kind === 'designed' ? tree.info[categoryId]?.next_designed : tree.info[categoryId]?.next_catalogue) : null);
+  const preview = $derived(categoryId ? (source.kind === 'designed' ? (source.isMix ? tree.info[categoryId]?.next_mix : tree.info[categoryId]?.next_designed) : source.kind === 'raw' ? tree.info[categoryId]?.next_raw : tree.info[categoryId]?.next_catalogue) : null);
 
   async function submit(e: SubmitEvent) {
     e.preventDefault();

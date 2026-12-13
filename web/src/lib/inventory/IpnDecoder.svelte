@@ -27,7 +27,7 @@
   type Seg = { text: string; label: string; detail: string; color: string };
   const segments = $derived.by((): Seg[] => {
     const segs: Seg[] = [
-      { text: scheme.designed_letter, label: 'Kind', detail: `${scheme.designed_letter} = designed (has revisions), ${scheme.catalogue_letter} = catalogue (bought as-is), ${scheme.raw_letter ?? 'R'} = raw material`, color: color(0) },
+      { text: scheme.designed_letter, label: 'Kind', detail: `${scheme.designed_letter} = designed (has revisions), ${scheme.catalogue_letter} = catalogue (bought as-is), ${scheme.raw_letter ?? 'R'} = raw material, ${scheme.mix_letter ?? 'M'} = mixture or recipe (never stocked)`, color: color(0) },
       { text: yy, label: 'Year', detail: `the year stamp when it was filed (${yy} = 20${yy})`, color: color(1) },
     ];
     tree.level_widths.forEach((w, i) => {

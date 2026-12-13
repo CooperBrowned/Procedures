@@ -132,11 +132,12 @@ describe('Raw material (RAW-01..08)', () => {
     await c.post(inv(ws, 'parts'), { kind: 'catalogue', name: 'Nut', category_id: 'm-al', form: 'count', tracking: 'none' });
     let s = (await c.get(inv(ws, 'settings'))).body;
     expect(s.scheme.raw_letter).toBe('R');
-    expect((await c.patch(inv(ws, 'settings'), { ...s.scheme, raw_letter: 'M' })).status).toBe(200);
+    expect((await c.patch(inv(ws, 'settings'), { ...s.scheme, raw_letter: 'B' })).status).toBe(200);
     expect((await c.patch(inv(ws, 'settings'), { ...s.scheme, raw_letter: 'S' })).status).toBe(400);
-    expect((await c.patch(inv(ws, 'settings'), { ...s.scheme, designed_letter: 'Q', raw_letter: 'M' })).status).toBe(409);
+    expect((await c.patch(inv(ws, 'settings'), { ...s.scheme, raw_letter: 'M' })).status, 'M is the mixture letter').toBe(400);
+    expect((await c.patch(inv(ws, 'settings'), { ...s.scheme, designed_letter: 'Q', raw_letter: 'B' })).status).toBe(409);
     const p = await raw('Tube', 'tube');
-    expect(p.filings[0].ipn).toMatch(/^M/);
+    expect(p.filings[0].ipn).toMatch(/^B/);
     s = (await c.get(inv(ws, 'settings'))).body;
     expect(s.raw_parts).toBe(1);
     expect((await c.patch(inv(ws, 'settings'), { ...s.scheme, raw_letter: 'R' })).status).toBe(409);

@@ -16,6 +16,8 @@ export interface Scheme {
   designed_letter: string;
   catalogue_letter: string;
   raw_letter: string;
+  /** Recipes and mixtures: designed parts that are never stocked. */
+  mix_letter: string;
   number_width: number;
 }
 
@@ -27,6 +29,7 @@ export interface Settings {
   parts: number;
   /** RAW-01: 1 once a raw part exists (its letter is fixed from then). */
   raw_parts?: number;
+  mix_parts?: number;
   years: { year: number; archived: boolean }[];
 }
 
@@ -58,6 +61,7 @@ export interface CategoryInfo {
   next_designed: string | null;
   next_catalogue: string | null;
   next_raw?: string | null;
+  next_mix?: string | null;
 }
 
 export interface TreeResponse {

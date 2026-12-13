@@ -316,6 +316,38 @@ impl WorkspaceRoom {
             )?;
             sql.exec("INSERT OR REPLACE INTO meta (key, value) VALUES ('edits_v1', '1')", None)?;
         }
+        if sql.exec("SELECT value FROM meta WHERE key = 'mix_letter_v1'", None)?.to_array::<Done>()?.is_empty() {
+            self.renumber_mixes()?;
+            sql.exec("INSERT OR REPLACE INTO meta (key, value) VALUES ('mix_letter_v1', '1')", None)?;
+        }
+        Ok(())
+    }
+
+    /// IPN-01: recipes got their own letter after some were made with the designed one. Each is
+    /// renumbered once (same number, mixture letter), keeping the old numbers so labels still scan.
+    fn renumber_mixes(&self) -> Result<()> {
+        let Some(mut settings) = self.settings()? else { return Ok(()) };
+        let s = &mut settings.scheme;
+        let taken = [s.designed_letter, s.catalogue_letter, s.raw_letter];
+        if taken.contains(&s.mix_letter) {
+            let free = |c: &char| !taken.contains(c);
+            s.mix_letter = ('M'..='Z').find(free).or_else(|| ('A'..='Z').find(free)).unwrap_or('M');
+            self.save_settings(&settings)?;
+        }
+        let (designed, mix) = (settings.scheme.designed_letter, settings.scheme.mix_letter);
+        #[derive(Deserialize)]
+        struct Row {
+            json: String,
+            updated_ms: f64,
+        }
+        let rows =
+            self.sql().exec("SELECT json, updated_ms FROM parts WHERE json_extract(json, '$.is_mix') = 1", None)?.to_array::<Row>()?;
+        for r in rows {
+            let mut p: Part = serde_json::from_str(&r.json)?;
+            if p.renumber_mix(designed, mix) {
+                self.save_part(&p, r.updated_ms as u64)?;
+            }
+        }
         Ok(())
     }
 
@@ -706,6 +738,8 @@ struct SchemeChange {
     catalogue_letter: Option<char>,
     #[serde(default)]
     raw_letter: Option<char>,
+    #[serde(default)]
+    mix_letter: Option<char>,
     number_width: Option<u8>,
 }
 
@@ -874,6 +908,7 @@ impl WorkspaceRoom {
                         "max_number": settings.scheme.max_number(),
                         "parts": settings.next_number - 1,
                         "raw_parts": self.sql().exec("SELECT 1 AS n FROM parts WHERE kind = 'raw' LIMIT 1", None)?.to_array::<Value>()?.len(),
+                        "mix_parts": self.sql().exec("SELECT 1 AS n FROM parts WHERE json_extract(json, '$.is_mix') = 1 LIMIT 1", None)?.to_array::<Value>()?.len(),
                         "years": years.iter().map(|y| json!({ "year": y.year, "archived": y.archived != 0 })).collect::<Vec<_>>(),
                     }),
                     200,
@@ -901,6 +936,19 @@ impl WorkspaceRoom {
                 }
                 if let Some(c) = body.raw_letter {
                     next.scheme.raw_letter = c.to_ascii_uppercase();
+                }
+                // Likewise the mixture letter, until the first recipe.
+                if body.mix_letter.is_some_and(|c| c.to_ascii_uppercase() != settings.scheme.mix_letter)
+                    && !self
+                        .sql()
+                        .exec("SELECT 1 AS n FROM parts WHERE json_extract(json, '$.is_mix') = 1 LIMIT 1", None)?
+                        .to_array::<Value>()?
+                        .is_empty()
+                {
+                    return fail(409, "the mixture letter is fixed once the first recipe exists");
+                }
+                if let Some(c) = body.mix_letter {
+                    next.scheme.mix_letter = c.to_ascii_uppercase();
                 }
                 if let Some(c) = body.designed_letter {
                     next.scheme.designed_letter = c.to_ascii_uppercase();
@@ -947,7 +995,8 @@ impl WorkspaceRoom {
                         let next = |k: Kind| {
                             procedures_core::inv::ipn::format_ipn(&settings.scheme, k, &tree, &c.id, settings.next_number, (k == Kind::Designed).then_some("A")).ok()
                         };
-                        (c.id.as_str(), json!({ "prefix": prefix, "leaf": leaf, "next_designed": if leaf { next(Kind::Designed) } else { None }, "next_catalogue": if leaf { next(Kind::Catalogue) } else { None }, "next_raw": if leaf { next(Kind::Raw) } else { None } }))
+                        let mix = || procedures_core::inv::ipn::format_part_ipn(&settings.scheme, Kind::Designed, true, &tree, &c.id, settings.next_number, Some("A")).ok();
+                        (c.id.as_str(), json!({ "prefix": prefix, "leaf": leaf, "next_designed": if leaf { next(Kind::Designed) } else { None }, "next_catalogue": if leaf { next(Kind::Catalogue) } else { None }, "next_raw": if leaf { next(Kind::Raw) } else { None }, "next_mix": if leaf { mix() } else { None } }))
                     })
                     .collect();
                 reply(

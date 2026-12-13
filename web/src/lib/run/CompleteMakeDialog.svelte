@@ -9,6 +9,9 @@
   import CutDrawing from '../inventory/CutDrawing.svelte';
   import { blankText, sizeShort, type Cut } from '../inventory/raw';
   import { rawCuts } from '../core';
+  import { resolveCode } from '../inventory/api';
+  import { codeFrom } from '../scan/code';
+  import ScanView from '../scan/ScanView.svelte';
 
   // MAKE-07: the completion screen for a run that makes or uses parts. Everything is pre-filled
   // (part checks, linked numbers, then earliest-expiry-first); the server checks it all again and
@@ -81,6 +84,36 @@
   function addRow(k: number) {
     const c = plan?.picks[k]?.candidates.find((x) => !inputs[k]!.some((r) => r.item_id === x.item_id));
     if (c) inputs[k] = [...inputs[k]!, { item_id: c.item_id, qty: plan!.picks[k]!.tracking === 'serial' ? '1' : '', to: 'root' }];
+  }
+
+  // MAKE-04 at completion: scan a stock label to put exactly that item on the input it's one of
+  // the candidates for, with as much as is still to pick (for raw material, in blanks).
+  let scanning = $state(false);
+  let scanNote = $state('');
+  async function scanned(text: string) {
+    scanning = false;
+    scanNote = '';
+    const c = codeFrom(text);
+    if (!c || !plan) return void (scanNote = 'That’s not one of our stock labels.');
+    let id: string;
+    try {
+      const r = await resolveCode(c);
+      if (r.kind !== 'item') return void (scanNote = 'That’s not a stock item label.');
+      id = r.id;
+    } catch {
+      return void (scanNote = 'That label isn’t in this workspace.');
+    }
+    const k = plan.inputs.findIndex((_, x) => plan!.picks[x]?.candidates.some((cd) => cd.item_id === id));
+    if (k < 0) return void (scanNote = 'That item isn’t one this run can use (another part, not enough left, too small, or reserved).');
+    const i = plan.inputs[k]!;
+    const cand = plan.picks[k]!.candidates.find((cd) => cd.item_id === id)!;
+    const rows = inputs[k]!;
+    if (rows.some((r) => r.item_id === id)) return void (scanNote = `${cand.label} is already picked for ${i.name}.`);
+    const left = Math.max(0, Number(i.qty) - sum(rows));
+    const qty = plan.picks[k]!.tracking === 'serial' ? '1' : String(Math.max(1, Math.min(left || Number(cand.qty), Number(cand.qty))));
+    const empty = rows.findIndex((r) => !r.item_id);
+    inputs[k] = empty >= 0 ? rows.map((r, x) => (x === empty ? { ...r, item_id: id, qty } : r)) : [...rows, { item_id: id, qty, to: 'root' }];
+    scanNote = `${cand.label} added to ${i.name}.`;
   }
 
   async function submit(e: SubmitEvent) {
@@ -166,7 +199,12 @@
 
       {#if plan.inputs.length}
         <section class="stack-tight" aria-labelledby="cm-used">
-          <h3 id="cm-used">Used</h3>
+          <div class="row wrap">
+            <h3 id="cm-used" class="grow">Used</h3>
+            <button type="button" class="button small" onclick={() => ((scanning = !scanning), (scanNote = ''))}>{scanning ? 'Stop scanning' : 'Scan a label'}</button>
+          </div>
+          {#if scanning}<ScanView onscan={scanned} prompt="Point the camera at the label of a stock item this run used." />{/if}
+          {#if scanNote}<p class="small" role="status" data-testid="cm-scan-note">{scanNote}</p>{/if}
           {#each plan.inputs as i, k (i.key)}
             {@const serial = plan.picks[k]?.tracking === 'serial'}
             {@const total = sum(inputs[k] ?? [])}

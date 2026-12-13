@@ -47,6 +47,10 @@ pub struct Scheme {
     /// Workspaces made before raw material get the default.
     #[serde(default = "raw_letter")]
     pub raw_letter: char,
+    /// Recipes and mixtures: designed parts that are never stocked, numbered apart so the
+    /// letter says so. Workspaces made before get the default (and their recipes renumbered).
+    #[serde(default = "mix_letter")]
+    pub mix_letter: char,
     pub number_width: u8,
 }
 
@@ -54,9 +58,13 @@ fn raw_letter() -> char {
     'R'
 }
 
+pub fn mix_letter() -> char {
+    'M'
+}
+
 impl Default for Scheme {
     fn default() -> Self {
-        Self { designed_letter: 'S', catalogue_letter: 'C', raw_letter: 'R', number_width: DEFAULT_NUMBER_WIDTH }
+        Self { designed_letter: 'S', catalogue_letter: 'C', raw_letter: 'R', mix_letter: 'M', number_width: DEFAULT_NUMBER_WIDTH }
     }
 }
 
@@ -101,11 +109,14 @@ pub struct Decoded {
     pub category_id: String,
     pub number: u32,
     pub revision: Option<String>,
+    /// A recipe or mixture (designed, numbered with the mixture letter).
+    #[serde(default)]
+    pub mix: bool,
 }
 
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
 pub enum IpnError {
-    #[error("kind letters must be three different capital letters")]
+    #[error("kind letters must be four different capital letters")]
     BadKindLetters,
     #[error("the part number width must be {MIN_NUMBER_WIDTH}–{MAX_NUMBER_WIDTH} digits")]
     BadNumberWidth,
@@ -156,8 +167,8 @@ fn is_code_char(c: char) -> bool {
 impl Scheme {
     pub fn validate(&self) -> Result<(), IpnError> {
         let ok = |c: char| c.is_ascii_uppercase();
-        let (d, c, r) = (self.designed_letter, self.catalogue_letter, self.raw_letter);
-        if !ok(d) || !ok(c) || !ok(r) || d == c || d == r || c == r {
+        let l = [self.designed_letter, self.catalogue_letter, self.raw_letter, self.mix_letter];
+        if !l.iter().all(|&c| ok(c)) || (0..4).any(|i| l[i + 1..].contains(&l[i])) {
             return Err(IpnError::BadKindLetters);
         }
         if !(MIN_NUMBER_WIDTH..=MAX_NUMBER_WIDTH).contains(&self.number_width) {
@@ -171,6 +182,15 @@ impl Scheme {
             Kind::Designed => self.designed_letter,
             Kind::Catalogue => self.catalogue_letter,
             Kind::Raw => self.raw_letter,
+        }
+    }
+
+    /// The letter a part's numbers start with: a recipe's is the mixture letter.
+    pub fn letter_of(&self, kind: Kind, mix: bool) -> char {
+        if mix && kind == Kind::Designed {
+            self.mix_letter
+        } else {
+            self.letter(kind)
         }
     }
 
@@ -373,6 +393,19 @@ pub fn format_ipn(
     number: u32,
     revision: Option<&str>,
 ) -> Result<String, IpnError> {
+    format_part_ipn(scheme, kind, false, tree, category_id, number, revision)
+}
+
+/// IPN-01 for a part that may be a recipe (numbered with the mixture letter).
+pub fn format_part_ipn(
+    scheme: &Scheme,
+    kind: Kind,
+    mix: bool,
+    tree: &YearTree,
+    category_id: &str,
+    number: u32,
+    revision: Option<&str>,
+) -> Result<String, IpnError> {
     scheme.check_number(number)?;
     if tree.get(category_id).is_none() {
         return Err(IpnError::UnknownCategory);
@@ -381,7 +414,7 @@ pub fn format_ipn(
         return Err(IpnError::NotALeaf);
     }
     let prefix = tree.prefix(category_id).ok_or(IpnError::UnknownCategory)?;
-    let mut s = format!("{}{:02}{}_{:0w$}", scheme.letter(kind), tree.year, prefix, number, w = scheme.number_width as usize);
+    let mut s = format!("{}{:02}{}_{:0w$}", scheme.letter_of(kind, mix), tree.year, prefix, number, w = scheme.number_width as usize);
     match (kind, revision) {
         (Kind::Designed, Some(r)) => {
             if revletter::index_for_letter(r).is_none() {
@@ -406,7 +439,8 @@ pub fn decode(scheme: &Scheme, trees: &[YearTree], ipn: &str) -> Result<Decoded,
     }
     let mut chars = s.chars();
     let letter = chars.next().ok_or_else(bad)?;
-    let kind = if letter == scheme.designed_letter {
+    let mix = letter == scheme.mix_letter;
+    let kind = if letter == scheme.designed_letter || mix {
         Kind::Designed
     } else if letter == scheme.catalogue_letter {
         Kind::Catalogue
@@ -455,7 +489,7 @@ pub fn decode(scheme: &Scheme, trees: &[YearTree], ipn: &str) -> Result<Decoded,
         (Kind::Designed, Some(r)) if revletter::index_for_letter(r).is_none() => return Err(bad()),
         _ => {}
     }
-    Ok(Decoded { kind, year, category_id: leaf.id.clone(), number, revision })
+    Ok(Decoded { kind, year, category_id: leaf.id.clone(), number, revision, mix })
 }
 
 /// IPN-03: a search for a bare number ("12", "00012") resolves to that number.
@@ -506,8 +540,10 @@ mod tests {
         assert_eq!(s.check_number(9999), Ok(9999));
         assert_eq!(s.check_number(10_000), Err(IpnError::CounterExhausted(4)));
         assert!(Scheme { number_width: 7, ..Scheme::default() }.validate().is_err());
-        assert!(Scheme { designed_letter: 'S', catalogue_letter: 'S', raw_letter: 'R', number_width: 5 }.validate().is_err());
-        assert!(Scheme { designed_letter: 'S', catalogue_letter: 'C', raw_letter: 'C', number_width: 5 }.validate().is_err());
+        assert!(Scheme { catalogue_letter: 'S', ..Scheme::default() }.validate().is_err());
+        assert!(Scheme { raw_letter: 'C', ..Scheme::default() }.validate().is_err());
+        assert!(Scheme { mix_letter: 'S', ..Scheme::default() }.validate().is_err(), "the mixture letter is its own");
+        assert!(Scheme { mix_letter: 'm', ..Scheme::default() }.validate().is_err());
         // Settings saved before raw material load with R.
         let old: Scheme = serde_json::from_str(r#"{"designed_letter":"S","catalogue_letter":"C","number_width":5}"#).unwrap();
         assert_eq!(old, Scheme::default());
@@ -670,16 +706,19 @@ mod tests {
         proptest! {
             /// IPN-13: generate → decode round-trips for every leaf.
             #[test]
-            fn ipn_13_round_trip(seed in any::<u64>(), number in 1u32..99_999, rev_index in 0u32..800, kind_n in 0u8..3) {
+            fn ipn_13_round_trip(seed in any::<u64>(), number in 1u32..99_999, rev_index in 0u32..800, kind_n in 0u8..4) {
                 let tree = random_tree(seed);
                 prop_assert!(tree.validate().is_ok());
                 let scheme = Scheme::default();
                 let rev = revletter::letter_for_index(rev_index);
                 for leaf in tree.categories.iter().filter(|c| tree.is_leaf(&c.id)) {
-                    let (kind, r) = match kind_n { 0 => (Kind::Designed, Some(rev.as_str())), 1 => (Kind::Catalogue, None), _ => (Kind::Raw, None) };
-                    let ipn = format_ipn(&scheme, kind, &tree, &leaf.id, number, r).unwrap();
+                    let (kind, r) = match kind_n { 0 | 3 => (Kind::Designed, Some(rev.as_str())), 1 => (Kind::Catalogue, None), _ => (Kind::Raw, None) };
+                    let mix = kind_n == 3;
+                    let ipn = format_part_ipn(&scheme, kind, mix, &tree, &leaf.id, number, r).unwrap();
+                    prop_assert_eq!(ipn.starts_with('M'), mix);
                     let d = decode(&scheme, std::slice::from_ref(&tree), &ipn).unwrap();
                     prop_assert_eq!(d.kind, kind);
+                    prop_assert_eq!(d.mix, mix);
                     prop_assert_eq!(d.year, tree.year);
                     prop_assert_eq!(&d.category_id, &leaf.id);
                     prop_assert_eq!(d.number, number);

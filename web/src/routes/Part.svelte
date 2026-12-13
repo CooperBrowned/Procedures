@@ -764,7 +764,7 @@
       bind:open={copying}
       workspaceId={id}
       {tree}
-      source={{ id: part.id, name: part.name, kind: part.kind, categoryId: tree.tree.year === detail.summary.year ? detail.summary.category_id : null }}
+      source={{ id: part.id, name: part.name, kind: part.kind, isMix: part.is_mix, categoryId: tree.tree.year === detail.summary.year ? detail.summary.category_id : null }}
     />
   {/if}
   <SuppliersDialog bind:open={dialogs.suppliers} {part} form={body?.form ?? 'count'} onsave={(list) => save('suppliers')(list)} />

@@ -8,6 +8,7 @@
   import { resolveCode } from '../inventory/api';
   import { codeFrom } from '../scan/code';
   import ScanView from '../scan/ScanView.svelte';
+  import { blankText } from '../inventory/raw';
 
   // MAKE-04: record which stock went in. Online it's picked from what's in stock; offline (or for
   // a label in hand) a scanned or typed serial or lot number is kept and resolved at completion.
@@ -26,6 +27,9 @@
   const input = $derived(index >= 0 ? plan!.inputs[index]! : null);
   const candidates = $derived(index >= 0 ? (plan!.picks[index]?.candidates ?? []) : []);
   const serial = $derived(input?.tracking === 'serial');
+  // RAW-10: raw material is picked in whole blanks of the input's size.
+  const blank = $derived(input?.blank ?? null);
+  const unitText = (n: string | number) => (blank ? (Number(n) === 1 ? 'blank' : 'blanks') : (input?.unit ?? ''));
 
   let choice = $state('');
   let code = $state('');
@@ -62,6 +66,12 @@
       }
     }
     if (serial) await add();
+    // A piece: as many blanks as are still to pick, up to what it gives.
+    else if (blank && choice && !qty) {
+      const left = Math.max(0, Number(input?.qty ?? 0) - picks.reduce((t, p) => t + (Number(p.qty) || 0), 0));
+      const gives = Number(candidates.find((x) => x.item_id === choice)?.qty ?? 0);
+      qty = String(Math.max(1, Math.min(left || gives, gives || left)));
+    }
   }
 
   const describe = (p: PartPick) => {
@@ -77,8 +87,8 @@
     e?.preventDefault();
     error = '';
     const q = serial ? '1' : qty.trim();
-    if (!/^\d*\.?\d+$/.test(q) || Number(q) <= 0) {
-      error = 'How much: a positive number, like 8 or 0.5.';
+    if (blank ? !/^\d+$/.test(q) || Number(q) <= 0 : !/^\d*\.?\d+$/.test(q) || Number(q) <= 0) {
+      error = blank ? 'How many blanks: a whole number, like 2.' : 'How much: a positive number, like 8 or 0.5.';
       return;
     }
     const pick: PartPick | null = choice ? { item_id: choice, qty: q } : code.trim() ? { code: code.trim(), qty: q } : null;
@@ -92,12 +102,13 @@
 </script>
 
 <div class="stack-tight part-check">
-  <span class="vlabel">{label}{#if input} <span class="small muted">· {input.name}, {input.qty} {input.unit ?? ''} planned</span>{/if}{#if def.optional}<span class="tag tag-muted">Optional</span>{/if}</span>
+  <span class="vlabel">{label}{#if def.optional}<span class="tag tag-muted">Optional</span>{/if}</span>
+  {#if input}<span class="small muted" data-testid="part-check-plan">{input.name}, {input.qty} {unitText(input.qty)} planned{blank ? ` · blank ${blankText(blank)}` : ''}</span>{/if}
   {#if picks.length}
     <ul class="list">
       {#each picks as p, i (i)}
         <li class="row">
-          <span class="grow">{describe(p)} <span class="small muted">× {p.qty}{input?.unit ? ` ${input.unit}` : ''}</span></span>
+          <span class="grow">{describe(p)} <span class="small muted">× {p.qty} {unitText(p.qty)}</span></span>
           {#if !disabled}<button class="button icon" aria-label={`Remove ${describe(p)}`} onclick={() => setPicks(picks.filter((_, j) => j !== i))}>✕</button>{/if}
         </li>
       {/each}
@@ -111,7 +122,7 @@
           <select bind:value={choice}>
             <option value="">Choose from stock…</option>
             {#each candidates as c (c.item_id)}
-              <option value={c.item_id}>{c.label} · {c.qty} {input?.unit ?? ''}{c.location ? ` · ${c.location.join(' › ')}` : ''}{c.expiry ? ` · use by ${c.expiry}` : ''}</option>
+              <option value={c.item_id}>{c.label} · {blank ? 'gives ' : ''}{c.qty} {unitText(c.qty)}{c.location ? ` · ${c.location.join(' › ')}` : ''}{c.expiry ? ` · use by ${c.expiry}` : ''}</option>
             {/each}
           </select>
         </label>
@@ -124,8 +135,8 @@
       {/if}
       {#if !serial}
         <label>
-          <span class="sr-only">How much</span>
-          <input class="short" bind:value={qty} inputmode="decimal" placeholder={`qty${input?.unit ? ` (${input.unit})` : ''}`} />
+          <span class="sr-only">{blank ? 'How many blanks' : 'How much'}</span>
+          <input class="short" bind:value={qty} inputmode={blank ? 'numeric' : 'decimal'} placeholder={blank ? 'blanks' : `qty${input?.unit ? ` (${input.unit})` : ''}`} />
         </label>
       {/if}
       <button class="button" type="button" onclick={() => (scanning = true)}>Scan</button>

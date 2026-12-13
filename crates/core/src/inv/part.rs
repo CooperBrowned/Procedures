@@ -3,7 +3,7 @@
 //! appends ledger entries for every change (PART-23).
 
 use super::bom::{check_structure, lock_blockers, BomLine, Catalog, LockBlocker, PartInfo, RevInfo};
-use super::ipn::{format_ipn, IpnError, Kind, Scheme, YearTree};
+use super::ipn::{format_ipn, format_part_ipn, IpnError, Kind, Scheme, YearTree};
 use super::qty::Qty;
 use super::raw::{check_kerf, Shape};
 use super::stock::Tracking;
@@ -349,7 +349,7 @@ pub fn create(
             (vec![Filing { year: tree.year, category_id: new.category_id.clone(), ipn }], vec![])
         }
         Kind::Designed => {
-            let ipn = format_ipn(scheme, Kind::Designed, tree, &new.category_id, number, Some("A"))?;
+            let ipn = format_part_ipn(scheme, Kind::Designed, new.is_mix, tree, &new.category_id, number, Some("A"))?;
             let rev = Revision {
                 id: rev_id,
                 letter: "A".into(),
@@ -529,7 +529,7 @@ impl Part {
             None if base.year == tree.year => base.category_id.clone(),
             None => return Err(PartError::Ipn(IpnError::UnknownCategory)),
         };
-        let ipn = format_ipn(scheme, Kind::Designed, tree, &category, self.number, Some(&letter))?;
+        let ipn = format_part_ipn(scheme, Kind::Designed, self.is_mix, tree, &category, self.number, Some(&letter))?;
         self.revisions.push(Revision {
             id: rev_id,
             letter,
@@ -849,6 +849,28 @@ impl Part {
 
     /// Old numbers: trimmed, 1–64 characters, unique, not one of this app's own numbers for the
     /// part, and tied only to revisions the part has.
+    /// IPN-01: a recipe made before mixtures had their own letter takes it: every revision keeps
+    /// its number with `mix` for `designed`, and the old numbers are kept so labels still scan
+    /// (the oldest dropped past the limit). Whether anything changed.
+    pub fn renumber_mix(&mut self, designed: char, mix: char) -> bool {
+        if !self.is_mix || designed == mix {
+            return false;
+        }
+        let mut former = Vec::new();
+        for rev in self.revisions.iter_mut().filter(|r| r.ipn.starts_with(designed)) {
+            let new = format!("{mix}{}", &rev.ipn[designed.len_utf8()..]);
+            former.push(FormerIpn { ipn: std::mem::replace(&mut rev.ipn, new), revision_id: Some(rev.id.clone()) });
+        }
+        if former.is_empty() {
+            return false;
+        }
+        self.former_ipns.extend(former);
+        if self.former_ipns.len() > MAX_FORMER_IPNS {
+            self.former_ipns.drain(..self.former_ipns.len() - MAX_FORMER_IPNS);
+        }
+        true
+    }
+
     pub fn check_former_ipns(&self, list: Vec<FormerIpn>) -> Result<Vec<FormerIpn>, PartError> {
         let bad = |m: &str| PartError::BadValue(m.to_string());
         if list.len() > MAX_FORMER_IPNS {
@@ -1047,7 +1069,7 @@ mod tests {
     use crate::inv::ipn::Category;
 
     fn scheme() -> Scheme {
-        Scheme { designed_letter: 'S', catalogue_letter: 'C', raw_letter: 'R', number_width: 5 }
+        Scheme::default()
     }
 
     fn tree(year: u8) -> YearTree {
@@ -1222,6 +1244,32 @@ mod tests {
         let mut n = new(Kind::Designed);
         n.is_mix = true;
         assert_eq!(create(&scheme(), &tree(27), 1, n, "p".into(), "r".into()).unwrap_err(), PartError::MixTracking);
+    }
+
+    #[test]
+    fn ipn_01_mixtures_have_their_own_letter() {
+        let mut n = new(Kind::Designed);
+        n.is_mix = true;
+        n.tracking = Tracking::None;
+        let (mut p, _) = create(&scheme(), &tree(27), 12, n, "p".into(), "r".into()).unwrap();
+        assert_eq!(p.revisions[0].ipn, "M27LAV_00012_A");
+        let cat = catalog_of(&[&p]);
+        p.lock(&cat, &tree(27), "r").unwrap();
+        assert_eq!(p.start_revision(&scheme(), &tree(27), None, "r2".into()).unwrap().ipn, "M27LAV_00012_B");
+        // One made before: renumbered once, the S numbers kept as old ones.
+        let old: Vec<String> = p.revisions.iter().map(|r| format!("S{}", &r.ipn[1..])).collect();
+        let now: Vec<String> = p.revisions.iter().map(|r| r.ipn.clone()).collect();
+        for (r, o) in p.revisions.iter_mut().zip(&old) {
+            r.ipn = o.clone();
+        }
+        assert!(p.renumber_mix('S', 'M'));
+        assert_eq!(p.revisions.iter().map(|r| r.ipn.clone()).collect::<Vec<_>>(), now);
+        assert_eq!(p.former_ipns.iter().map(|f| f.ipn.clone()).collect::<Vec<_>>(), old);
+        assert_eq!(p.former_ipns[1].revision_id.as_deref(), Some("r2"));
+        assert!(!p.renumber_mix('S', 'M'), "only once");
+        // Ordinary designed parts keep theirs.
+        let (mut d, _) = create(&scheme(), &tree(27), 13, new(Kind::Designed), "q".into(), "r".into()).unwrap();
+        assert!(d.revisions[0].ipn.starts_with('S') && !d.renumber_mix('S', 'M'));
     }
 
     #[test]

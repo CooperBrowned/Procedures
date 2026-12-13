@@ -40,7 +40,7 @@
 
   const leaves = $derived(tree.tree.categories.filter((c) => tree.info[c.id]?.leaf));
   const preview = $derived(
-    categoryId && kind ? (kind === 'designed' ? tree.info[categoryId]?.next_designed : kind === 'raw' ? tree.info[categoryId]?.next_raw : tree.info[categoryId]?.next_catalogue) : null,
+    categoryId && kind ? (kind === 'designed' ? (isMix ? tree.info[categoryId]?.next_mix : tree.info[categoryId]?.next_designed) : kind === 'raw' ? tree.info[categoryId]?.next_raw : tree.info[categoryId]?.next_catalogue) : null,
   );
   const suggested = $derived(suggestTracking(kind ?? 'catalogue', isMix, expectedQty.trim() ? Number(expectedQty) : null, expires));
 

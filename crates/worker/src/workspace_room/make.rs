@@ -437,6 +437,27 @@ impl WorkspaceRoom {
                 cands.sort_by(rank_for(blank));
                 let mut left = i.qty.micro() / 1_000_000;
                 let mut picks: Vec<(String, Qty)> = Vec::new();
+                let mut source = "plan";
+                // MAKE-04: pieces recorded at a part check (picked or scanned) come first, in blanks.
+                if let Some(pp) = b.part_picks.iter().find(|p| p.input == i.part_id && !p.picks.is_empty()) {
+                    for p in &pp.picks {
+                        let item = p.item_id.clone().or_else(|| p.code.as_deref().and_then(|c| self.resolve_code(&cands, c)));
+                        let n = Qty::parse(&p.qty).map_or(0, |q| q.micro() / 1_000_000);
+                        if let (Some(item), true) = (item, n > 0) {
+                            if let Some(it) = cands.iter().find(|c| c.id == item) {
+                                for _ in 0..n {
+                                    sim_n += 1;
+                                    if sim.cut_one(it, blank, kerf, format!("plan-{sim_n}")).is_none() {
+                                        break;
+                                    }
+                                }
+                                picks.push((item, Qty::whole(n as i64)));
+                            }
+                        }
+                    }
+                    left = 0;
+                    source = "check";
+                }
                 for it in &cands {
                     let mut got = 0i64;
                     while left > 0 {
@@ -453,7 +474,7 @@ impl WorkspaceRoom {
                 }
                 lines.push(json!({
                     "index": idx,
-                    "source": "plan",
+                    "source": source,
                     "tracking": tracking,
                     "picks": picks.iter().map(|(id, q)| json!({ "item_id": id, "qty": q })).collect::<Vec<_>>(),
                     "candidates": cands.iter().map(|it| {
