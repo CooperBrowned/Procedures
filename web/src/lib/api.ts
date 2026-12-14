@@ -266,10 +266,10 @@ export type WsRole = 'admin' | 'editor' | 'viewer';
 
 /** A workspace as the signed-in user sees it; `role` is null when they aren't a member. */
 export interface RecentEdits {
-  procedures: { id: string; title: string; ms: number }[];
-  runs: { id: string; procedure_title: string; letter: string; number: number | null; name: string; state: 'open' | 'completed'; ms: number }[];
+  procedures: { id: string; title: string; code?: string | null; letter?: string | null; ms: number }[];
+  runs: { id: string; procedure_title: string; procedure_code?: string | null; letter: string; number: number | null; name: string; state: 'open' | 'completed'; ms: number }[];
   /** Procedures I opened, on any device. */
-  opened: { id: string; title: string; ms: number }[];
+  opened: { id: string; title: string; code?: string | null; letter?: string | null; ms: number }[];
 }
 
 export interface WsInfo {

@@ -164,12 +164,16 @@ pub async fn recent(req: &Request, env: &Env, id: &str) -> Result<Response, ApiE
     struct Proc {
         id: String,
         title: String,
+        /// PROC-04: its number and latest revision letter, shown as `P00001A`.
+        code: Option<String>,
+        letter: Option<String>,
         ms: f64,
     }
     #[derive(Serialize, Deserialize)]
     struct Run {
         id: String,
         procedure_title: String,
+        procedure_code: Option<String>,
         letter: String,
         number: Option<f64>,
         name: String,
@@ -178,7 +182,7 @@ pub async fn recent(req: &Request, env: &Env, id: &str) -> Result<Response, ApiE
     }
     let procedures: Vec<Proc> = all(
         &db,
-        "SELECT p.id, p.title, e.ms FROM edits e JOIN procedures p ON p.id = e.id
+        "SELECT p.id, p.title, p.code, (SELECT letter FROM revisions WHERE procedure_id = p.id ORDER BY (state = 'locked') DESC, letter_index DESC LIMIT 1) AS letter, e.ms FROM edits e JOIN procedures p ON p.id = e.id
          WHERE e.kind = 'procedure' AND e.user_id = ?2 AND p.workspace_id = ?1 AND p.inactive = 0
          ORDER BY e.ms DESC LIMIT 8",
         &[s(id), s(&user.id)],
@@ -186,7 +190,7 @@ pub async fn recent(req: &Request, env: &Env, id: &str) -> Result<Response, ApiE
     .await?;
     let runs: Vec<Run> = all(
         &db,
-        "SELECT r.id, p.title AS procedure_title, v.letter, r.number, r.name, r.state, e.ms
+        "SELECT r.id, p.title AS procedure_title, p.code AS procedure_code, v.letter, r.number, r.name, r.state, e.ms
          FROM edits e JOIN runs r ON r.id = e.id JOIN revisions v ON v.id = r.revision_id JOIN procedures p ON p.id = r.procedure_id
          WHERE e.kind = 'run' AND e.user_id = ?2 AND p.workspace_id = ?1 AND r.inactive = 0 AND p.inactive = 0
          ORDER BY e.ms DESC LIMIT 8",
@@ -196,7 +200,7 @@ pub async fn recent(req: &Request, env: &Env, id: &str) -> Result<Response, ApiE
     // Opened on any device (migration 0011).
     let opened: Vec<Proc> = all(
         &db,
-        "SELECT p.id, p.title, v.ms FROM views v JOIN procedures p ON p.id = v.id
+        "SELECT p.id, p.title, p.code, (SELECT letter FROM revisions WHERE procedure_id = p.id ORDER BY (state = 'locked') DESC, letter_index DESC LIMIT 1) AS letter, v.ms FROM views v JOIN procedures p ON p.id = v.id
          WHERE v.kind = 'procedure' AND v.user_id = ?2 AND p.workspace_id = ?1 AND p.inactive = 0
          ORDER BY v.ms DESC LIMIT 8",
         &[s(id), s(&user.id)],

@@ -41,7 +41,8 @@ test('ui_09 home shows my recent procedures, parts and stock', async ({ page }) 
   await expect(rows.nth(0)).toContainText(/Stock · .* · Edited just now/);
   await expect(rows.nth(1)).toContainText(`Part · ${part.summary.ipn} · Edited just now`);
   await expect(rows.nth(2)).toContainText('Motor case prep');
-  await expect(rows.nth(2)).toContainText('Procedure · Edited just now');
+  // PROC-04: procedures show their number, as parts do.
+  await expect(rows.nth(2)).toContainText(/Procedure · P\d{5}A · Edited just now/);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await rows.nth(0).getByRole('link').click();
   await expect(page).toHaveURL(new RegExp(`/w/${ws}/stock/${item.id}$`));

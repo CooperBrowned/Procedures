@@ -34,13 +34,18 @@ describe('UI-09 recent', () => {
     expect(mine.body.procedures.map((x: { id: string }) => x.id)).toEqual([other, p.procedureId]);
     expect(mine.body.runs.map((x: { id: string }) => x.id)).toEqual([runId]);
     expect(mine.body.runs[0]).toMatchObject({ procedure_title: 'Recent igniter', letter: 'A', name: 'First', state: 'open' });
+    // PROC-04, RUN-03b: procedures and runs carry their numbers, as parts and stock do (P00001A, P00001A RN1).
+    expect(mine.body.procedures.every((x: { code: string; letter: string }) => /^P\d{5}$/.test(x.code) && x.letter === 'A')).toBe(true);
+    expect(mine.body.runs[0].procedure_code).toMatch(/^P\d{5}$/);
     expect(mine.body.opened).toEqual([]);
 
     // Opening a procedure is recorded on the server, so every device lists it.
     expect((await admin.post(`/api/procedures/${p.procedureId}/viewed`)).status).toBe(200);
     await tick();
     expect((await editor.post(`/api/procedures/${other}/viewed`)).status).toBe(200);
-    expect((await admin.get(`/api/workspaces/${ws}/recent`)).body.opened.map((x: { id: string; title: string }) => [x.id, x.title])).toEqual([[p.procedureId, 'Recent igniter']]);
+    const opened = (await admin.get(`/api/workspaces/${ws}/recent`)).body.opened;
+    expect(opened.map((x: { id: string; title: string }) => [x.id, x.title])).toEqual([[p.procedureId, 'Recent igniter']]);
+    expect(opened[0].code).toMatch(/^P\d{5}$/);
     expect((await editor.get(`/api/workspaces/${ws}/recent`)).body.opened.map((x: { id: string }) => x.id)).toEqual([other]);
     const stuff = (await admin.get(inv(ws, 'recent'))).body as { kind: string; ms: number; part?: { id: string }; view?: { item: { id: string } } }[];
     expect(stuff.map((x) => [x.kind, x.part?.id ?? x.view?.item.id])).toEqual([

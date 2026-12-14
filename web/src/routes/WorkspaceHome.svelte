@@ -13,6 +13,7 @@
   import { current } from '../lib/workspace/current.svelte';
   import { ago, formatTime } from '../lib/time';
   import { runTitle } from '../lib/run/title';
+  import { procedureNumber, runNumber } from '../lib/numbers';
   import { session } from '../lib/session.svelte';
 
   // docs/ui-flows/navigation.md §4: what someone opening the app wants first.
@@ -41,11 +42,15 @@
   const ICON = { procedure: 'procedures', run: 'run', part: 'parts', item: 'stock' } as const;
   const recent = $derived.by(() => {
     const rows: Recent[] = [];
-    for (const p of edited?.procedures ?? []) rows.push({ key: `procedure:${p.id}`, kind: 'procedure', href: `/p/${p.id}`, name: p.title, meta: '', verb: 'Edited', ms: p.ms });
-    const opened = edited?.opened ? edited.opened.map((p) => ({ id: p.id, title: p.title, ms: p.ms })) : viewedProcs.filter((v) => v.workspace_id === id).map((p) => ({ id: p.id, title: p.title, ms: p.usedAt }));
-    for (const p of opened) rows.push({ key: `procedure:${p.id}`, kind: 'procedure', href: `/p/${p.id}`, name: p.title, meta: '', verb: 'Opened', ms: p.ms });
+    // PROC-04, RUN-03b: procedures and runs show their numbers, as parts and stock do.
+    const pcode = (p: { code?: string | null; letter?: string | null }) => procedureNumber(p.code, p.letter) ?? undefined;
+    for (const p of edited?.procedures ?? []) rows.push({ key: `procedure:${p.id}`, kind: 'procedure', href: `/p/${p.id}`, name: p.title, code: pcode(p), meta: '', verb: 'Edited', ms: p.ms });
+    const opened = edited?.opened
+      ? edited.opened.map((p) => ({ id: p.id, title: p.title, code: pcode(p), ms: p.ms }))
+      : viewedProcs.filter((v) => v.workspace_id === id).map((p) => ({ id: p.id, title: p.title, code: undefined, ms: p.usedAt }));
+    for (const p of opened) rows.push({ key: `procedure:${p.id}`, kind: 'procedure', href: `/p/${p.id}`, name: p.title, code: p.code, meta: '', verb: 'Opened', ms: p.ms });
     for (const r of edited?.runs ?? [])
-      rows.push({ key: `run:${r.id}`, kind: 'run', href: `/r/${r.id}`, name: runTitle(r, r.name), meta: r.state === 'completed' ? 'Completed' : '', verb: 'Worked on', ms: r.ms });
+      rows.push({ key: `run:${r.id}`, kind: 'run', href: `/r/${r.id}`, name: runTitle(r, r.name), code: runNumber(r) ?? undefined, meta: r.state === 'completed' ? 'Completed' : '', verb: 'Worked on', ms: r.ms });
     for (const x of invRecent) {
       if (x.kind === 'part') rows.push({ key: `part:${x.part.id}`, kind: 'part', href: `/w/${id}/parts/${x.part.id}`, name: x.part.name, code: x.part.ipn, meta: '', verb: 'Edited', ms: x.ms });
       else {
