@@ -13,7 +13,7 @@ use procedures_core::inv::part::Part;
 use procedures_core::inv::qty::Qty;
 use procedures_core::inv::raw::{Blank, Size};
 use procedures_core::inv::serials::Series;
-use procedures_core::inv::stock::{Status, StockItem, StockOp, Tracking, UsedFor};
+use procedures_core::inv::stock::{NewPiece, Status, StockItem, StockOp, Tracking, UsedFor};
 use procedures_core::inv::units::to_canonical;
 use procedures_core::revision::{MakeLine, MakeSpec};
 use serde::{Deserialize, Serialize};
@@ -79,6 +79,10 @@ struct PlanBody {
     part_picks: Vec<Picked>,
     #[serde(default)]
     linked: Vec<Linked>,
+    /// MAKE-07: how many of each output were made (good + scrapped): what was used is planned
+    /// for that many instead.
+    #[serde(default)]
+    made: Option<Vec<String>>,
 }
 
 #[derive(Deserialize, Serialize, Clone)]
@@ -131,7 +135,50 @@ pub struct Completion {
     pub install_into: Option<String>,
     #[serde(default)]
     pub mixes: Vec<MixWaste>,
+    /// MAKE-07: the person confirmed making more than planned.
+    #[serde(default)]
+    pub over_plan: bool,
 }
+
+/// MAKE-12: stock taken for a run before it's done (picked and cut at the start).
+#[derive(Deserialize)]
+struct TakeBody {
+    take_id: String,
+    run_id: String,
+    title: String,
+    spec: MakeSpec,
+    inputs: Vec<InPicks>,
+}
+
+/// MAKE-13: a cancelled run's stock: each line back to stock (`good`, the default) or scrapped.
+#[derive(Deserialize)]
+struct ReleaseBody {
+    run_id: String,
+    title: String,
+    #[serde(default)]
+    lines: Vec<ReleaseLine>,
+}
+
+#[derive(Deserialize)]
+struct ReleaseLine {
+    id: String,
+    #[serde(rename = "as")]
+    outcome: String,
+}
+
+/// One row of `run_takes`.
+#[derive(Deserialize, Serialize, Clone)]
+struct Taken {
+    id: String,
+    key: String,
+    item_id: String,
+    qty: String,
+    location_id: String,
+    label: String,
+}
+
+/// What one pick does to stock, or why it can't (status, message).
+type PickOps = std::result::Result<(Vec<StockOp>, Vec<(String, Qty)>), (u16, String)>;
 
 #[derive(Deserialize)]
 struct PostBody {
@@ -195,6 +242,20 @@ fn planned(l: &MakeLine) -> PlannedLine {
     PlannedLine { part_id: l.part_id.clone(), revision_id: l.revision_id.clone(), qty: qty_of(l), blank: l.blank.clone() }
 }
 
+/// MAKE-07: the spec as if `made[i]` of output `i` were planned (nothing made: no line), so what
+/// it uses follows what was really made, scrap included.
+fn scaled(spec: &MakeSpec, made: &[Qty]) -> MakeSpec {
+    let mut s = spec.clone();
+    s.outputs = spec
+        .outputs
+        .iter()
+        .zip(made.iter().copied().chain(std::iter::repeat(Qty::ZERO)))
+        .filter(|(_, n)| n.is_positive())
+        .map(|(l, n)| MakeLine { qty: n.to_string(), ..l.clone() })
+        .collect();
+    s
+}
+
 impl WorkspaceRoom {
     pub(super) fn init_make_schema(&self) -> Result<()> {
         let sql = self.sql();
@@ -222,6 +283,14 @@ impl WorkspaceRoom {
             None,
         )?;
         sql.exec("CREATE INDEX IF NOT EXISTS reserved_run ON reserved(run_id)", None)?;
+        // MAKE-12/12: what was taken for a run before it was done, and, when it was cancelled,
+        // whether each went back to stock or was scrapped.
+        sql.exec(
+            "CREATE TABLE IF NOT EXISTS run_takes (id TEXT PRIMARY KEY, take_id TEXT NOT NULL, run_id TEXT NOT NULL, key TEXT NOT NULL,
+               item_id TEXT NOT NULL, qty TEXT NOT NULL, location_id TEXT NOT NULL, label TEXT NOT NULL, released TEXT, created_ms INTEGER NOT NULL)",
+            None,
+        )?;
+        sql.exec("CREATE INDEX IF NOT EXISTS run_takes_run ON run_takes(run_id)", None)?;
         Ok(())
     }
 
@@ -417,18 +486,40 @@ impl WorkspaceRoom {
     fn plan(&self, b: PlanBody) -> Result<Response> {
         let d = self.derive(&b.spec, &[])?;
         let mut view = self.derived_view(&d)?;
+        // MAKE-07: what was used, planned for what was really made.
+        let d_in = match &b.made {
+            Some(m) => self.derive(&scaled(&b.spec, &m.iter().map(|x| Qty::parse(x).unwrap_or_default()).collect::<Vec<_>>()), &[])?,
+            None => self.derive(&b.spec, &[])?,
+        };
+        // MAKE-12: what was taken for this run already; only the rest is still to pick.
+        let taken = match &b.run_id {
+            Some(r) => self.taken_for(r)?,
+            None => Vec::new(),
+        };
+        let mut inputs_view = self.derived_view(&d_in)?["inputs"].clone();
         let mut serial_next: BTreeMap<String, u32> = BTreeMap::new();
         let mut lines = Vec::new();
         // RAW-10: one simulation across the inputs, so two cutting from one piece don't count it twice.
         let mut sim = PieceSim::default();
         let mut sim_n = 0u32;
         let users = self.run_users(&d)?;
-        for (idx, i) in d.inputs.iter().enumerate() {
+        for (idx, i) in d_in.inputs.iter().enumerate() {
+            let key = input_key(i);
+            let mine: Vec<&Taken> = taken.iter().filter(|t| t.key == key).collect();
+            let got = mine.iter().fold(Qty::ZERO, |a, t| a.checked_add(Qty::parse(&t.qty).unwrap_or_default()).unwrap_or(a));
+            let remaining = i.qty.checked_sub(got).filter(|q| q.is_positive()).unwrap_or(Qty::ZERO);
+            if let Some(v) = inputs_view.get_mut(idx) {
+                v["taken"] = json!(mine);
+                v["taken_qty"] = json!(got);
+                v["remaining"] = json!(remaining);
+                // Taken at the start (MAKE-12): only what's used as it is, not via a recipe or fitted.
+                v["takeable"] = json!(i.mode == InputMode::Consume && i.via_mix.is_none());
+            }
             let mut cands = self.candidates(i)?;
-            let tracking = d.parts.get(&i.part_id).map_or(Tracking::None, |p| p.tracking);
+            let tracking = d_in.parts.get(&i.part_id).map_or(Tracking::None, |p| p.tracking);
             // RAW-10: pieces the blank fits, smallest first, picked in blanks.
             if let Some(blank) = &i.blank {
-                let kerf = d.parts.get(&i.part_id).map_or(Qty::ZERO, Part::kerf_mm);
+                let kerf = d_in.parts.get(&i.part_id).map_or(Qty::ZERO, Part::kerf_mm);
                 cands.retain(|it| it.size.as_ref().is_some_and(|s| s.fits(blank)));
                 // RAW-12: not pieces kept for another category.
                 let mut kept = Vec::new();
@@ -438,11 +529,11 @@ impl WorkspaceRoom {
                 let mut k = kept.into_iter();
                 cands.retain(|_| !k.next().unwrap_or(false));
                 cands.sort_by(rank_for(blank));
-                let mut left = i.qty.micro() / 1_000_000;
+                let mut left = remaining.micro() / 1_000_000;
                 let mut picks: Vec<(String, Qty)> = Vec::new();
                 let mut source = "plan";
                 // MAKE-04: pieces recorded at a part check (picked or scanned) come first, in blanks.
-                if let Some(pp) = b.part_picks.iter().find(|p| p.input == i.part_id && !p.picks.is_empty()) {
+                if let Some(pp) = b.part_picks.iter().find(|p| p.input == i.part_id && !p.picks.is_empty()).filter(|_| left > 0) {
                     for p in &pp.picks {
                         let item = p.item_id.clone().or_else(|| p.code.as_deref().and_then(|c| self.resolve_code(&cands, c)));
                         let n = Qty::parse(&p.qty).map_or(0, |q| q.micro() / 1_000_000);
@@ -496,7 +587,8 @@ impl WorkspaceRoom {
             }
             let mut picks: Vec<(String, Qty)> = Vec::new();
             let mut source = "plan";
-            if let Some(pp) = b.part_picks.iter().find(|p| p.input == i.part_id && !p.picks.is_empty()) {
+            if let Some(pp) = b.part_picks.iter().find(|p| p.input == i.part_id && !p.picks.is_empty()).filter(|_| remaining.is_positive())
+            {
                 for p in &pp.picks {
                     let item = p.item_id.clone().or_else(|| p.code.as_deref().and_then(|c| self.resolve_code(&cands, c)));
                     if let (Some(item), Some(q)) = (item, Qty::parse(&p.qty)) {
@@ -505,9 +597,9 @@ impl WorkspaceRoom {
                 }
                 source = "check";
             }
-            if picks.is_empty() {
+            if picks.is_empty() && remaining.is_positive() {
                 let linked = b.linked.iter().find(|l| l.input == i.part_id).and_then(|l| {
-                    let p = d.parts.get(&i.part_id)?;
+                    let p = d_in.parts.get(&i.part_id)?;
                     let (form, factors) = p.effective_form();
                     to_canonical(form, factors, &l.value, l.unit.as_deref().unwrap_or("")).ok().or_else(|| Qty::parse(&l.value))
                 });
@@ -516,7 +608,7 @@ impl WorkspaceRoom {
                         source = "number";
                         q
                     }
-                    None => i.qty,
+                    None => remaining,
                 };
                 let c: Vec<Candidate> = cands
                     .iter()
@@ -567,9 +659,10 @@ impl WorkspaceRoom {
             };
             outs.push(json!({ "tracking": tracking, "next": next }));
         }
+        view["inputs"] = inputs_view;
         view["picks"] = json!(lines);
         view["output_plan"] = json!(outs);
-        view["mixes"] = json!(self.mix_amounts(&d).into_iter().map(|(m, q)| json!({ "part_id": m, "name": d.parts.get(&m).map(|p| p.name.clone()), "mixed": q, "unit": d.parts.get(&m).map(|p| p.effective_form().0.canonical_unit()) })).collect::<Vec<_>>());
+        view["mixes"] = json!(self.mix_amounts(&d_in).into_iter().map(|(m, q)| json!({ "part_id": m, "name": d.parts.get(&m).map(|p| p.name.clone()), "mixed": q, "unit": d.parts.get(&m).map(|p| p.effective_form().0.canonical_unit()) })).collect::<Vec<_>>());
         // Where outputs and removed parts can go.
         let mut locs: Vec<Value> = Vec::new();
         for id in self.location_ids()? {
@@ -656,6 +749,232 @@ impl WorkspaceRoom {
         reply(&json!({ "outputs": out }), 200)
     }
 
+    /// MAKE-12: what's been taken for a run and is still out (not released by a cancel).
+    fn taken_for(&self, run_id: &str) -> Result<Vec<Taken>> {
+        self.sql()
+            .exec(
+                "SELECT id, key, item_id, qty, location_id, label FROM run_takes WHERE run_id = ? AND released IS NULL ORDER BY created_ms, rowid",
+                vec![run_id.into()],
+            )?
+            .to_array()
+    }
+
+    /// The next piece number of a piece's lot, counting those given earlier in this posting.
+    fn alloc_piece(&self, it: &StockItem, next: &mut BTreeMap<(String, Option<String>), u32>) -> Result<u32> {
+        let key = (it.part_id.clone(), it.lot.clone());
+        let n = match next.get(&key) {
+            Some(p) => *p,
+            None => self.next_piece(&it.part_id, it.lot.as_deref())?,
+        };
+        next.insert(key, n + 1);
+        Ok(n)
+    }
+
+    /// One pick of a consumed input (MAKE-07/11): the stock operations, and which items were used
+    /// how much. `own_pieces`: each blank cut becomes a piece of its own (the lot's next number)
+    /// that the run uses, so a cancelled run can give it back (MAKE-13).
+    #[allow(clippy::too_many_arguments)]
+    fn consume_ops(
+        &self,
+        d: &Derived,
+        i: &Input,
+        it: &StockItem,
+        qty: Option<&str>,
+        used_for: UsedFor,
+        users: &[Vec<String>],
+        sim: &mut PieceSim,
+        piece_next: &mut BTreeMap<(String, Option<String>), u32>,
+        own_pieces: bool,
+    ) -> Result<PickOps> {
+        let name = d.parts.get(&i.part_id).map_or(String::new(), |p| p.name.clone());
+        let Some(blank) = &i.blank else {
+            let Some(q) = qty.and_then(Qty::parse).filter(|q| q.is_positive()) else {
+                return Ok(Err((400, format!("{name}: enter how much was used"))));
+            };
+            return Ok(Ok((
+                vec![StockOp::UseUp { item_id: it.id.clone(), qty: q, reason: None, used_for: Some(used_for) }],
+                vec![(it.id.clone(), q)],
+            )));
+        };
+        let Some(n) = qty.and_then(Qty::parse).filter(|q| q.is_positive() && q.is_whole()) else {
+            return Ok(Err((400, format!("{name}: enter how many blanks are cut from each piece"))));
+        };
+        let kerf = d.parts.get(&i.part_id).map_or(Qty::ZERO, Part::kerf_mm);
+        let code = it.code().unwrap_or_default();
+        // RAW-12: the server decides, not the pick panel.
+        if self.kept_from(it, users)? {
+            let to = it.filed.as_ref().map(|f| self.filing_names(f)).transpose()?.unwrap_or_default().join(" › ");
+            return Ok(Err((409, format!("{name}: {code} is reserved for parts in {to}"))));
+        }
+        let (mut ops, mut used) = (Vec::new(), Vec::new());
+        for k in 0..n.micro() / 1_000_000 {
+            let Some(step) = sim.cut_one(it, blank, kerf, id()?) else {
+                return Ok(Err((400, format!("{name}: {code} gives only {k} of these blanks"))));
+            };
+            // An offcut split from identical pieces gets the lot's next piece number.
+            let piece = match &step.offcut_id {
+                Some(_) => Some(self.alloc_piece(it, piece_next)?),
+                None => None,
+            };
+            // The blank as a piece of its own, unless it's all that was left of the piece.
+            let kept = if own_pieces && !(step.alone && !step.rest) {
+                Some(NewPiece { id: id()?, piece: Some(self.alloc_piece(it, piece_next)?) })
+            } else {
+                None
+            };
+            let blank_item = kept.as_ref().map_or_else(|| step.item_id.clone(), |k| k.id.clone());
+            ops.push(StockOp::Cut {
+                item_id: step.item_id,
+                blank: blank.clone(),
+                at: Some(step.at),
+                kerf,
+                offcut_id: step.offcut_id,
+                piece,
+                scrap_rest: false,
+                reason: None,
+                used_for: if kept.is_some() { None } else { Some(used_for.clone()) },
+                kept: kept.clone(),
+            });
+            if kept.is_some() {
+                ops.push(StockOp::UseUp {
+                    item_id: blank_item.clone(),
+                    qty: Qty::whole(1),
+                    reason: None,
+                    used_for: Some(used_for.clone()),
+                });
+            }
+            used.push((blank_item, Qty::whole(1)));
+        }
+        Ok(Ok((ops, used)))
+    }
+
+    /// MAKE-12: take stock for a run before it's done: picked, cut and used now, so it's ready
+    /// at the bench and the offcuts can be labelled. Idempotent on `take_id`.
+    fn take(&self, settings: &Settings, actor: &str, b: TakeBody) -> Result<Response> {
+        let done: Vec<Taken> = self
+            .sql()
+            .exec("SELECT id, key, item_id, qty, location_id, label FROM run_takes WHERE take_id = ?", vec![b.take_id.as_str().into()])?
+            .to_array()?;
+        if !done.is_empty() {
+            return reply(&json!({ "taken": self.taken_for(&b.run_id)?, "offcuts": [], "replayed": true }), 200);
+        }
+        if !self
+            .sql()
+            .exec("SELECT 1 AS x FROM run_posts WHERE run_id = ?", vec![b.run_id.as_str().into()])?
+            .to_array::<Value>()?
+            .is_empty()
+        {
+            return fail(409, "this run is complete");
+        }
+        let d = self.derive(&b.spec, &[])?;
+        if !d.problems.is_empty() {
+            return fail(409, d.problems.join(" "));
+        }
+        let users = self.run_users(&d)?;
+        let (mut sim, mut piece_next) = (PieceSim::default(), BTreeMap::new());
+        let mut ops = Vec::new();
+        let mut rows: Vec<Taken> = Vec::new();
+        for p in &b.inputs {
+            if p.picks.is_empty() {
+                continue;
+            }
+            let Some(i) = d.inputs.iter().find(|i| input_key(i) == p.key) else { return fail(400, "that isn't something this run uses") };
+            let name = d.parts.get(&i.part_id).map_or(String::new(), |p| p.name.clone());
+            if i.mode != InputMode::Consume || i.via_mix.is_some() {
+                return fail(400, format!("{name} is picked when the run is completed"));
+            }
+            for pk in &p.picks {
+                let Some(it) = self.load_item(&pk.item_id)? else { return fail(404, format!("{name}: no such stock item")) };
+                if it.part_id != i.part_id || (i.revision_id.is_some() && it.revision_id != i.revision_id) {
+                    return fail(400, format!("{name}: that stock item is a different part or revision"));
+                }
+                let from = it.location_id.clone().unwrap_or_else(|| super::stock::ROOT.to_string());
+                match self.consume_ops(
+                    &d,
+                    i,
+                    &it,
+                    pk.qty.as_deref(),
+                    UsedFor::Run(b.run_id.clone()),
+                    &users,
+                    &mut sim,
+                    &mut piece_next,
+                    true,
+                )? {
+                    Ok((more, used)) => {
+                        ops.extend(more);
+                        for (item_id, q) in used {
+                            rows.push(Taken {
+                                id: id()?,
+                                key: p.key.clone(),
+                                item_id,
+                                qty: q.to_string(),
+                                location_id: from.clone(),
+                                label: String::new(),
+                            });
+                        }
+                    }
+                    Err((status, msg)) => return fail(status, msg),
+                }
+            }
+        }
+        if ops.is_empty() {
+            return fail(400, "pick the stock to take");
+        }
+        if let Err(r) = self.post(settings, actor, ops, Some(b.run_id.clone()), Some(b.title.chars().take(200).collect()))? {
+            return Ok(r);
+        }
+        let t = now() as i64;
+        for r in &mut rows {
+            r.label = self.load_item(&r.item_id)?.and_then(|it| it.code()).unwrap_or_default();
+            self.sql().exec(
+                "INSERT INTO run_takes (id, take_id, run_id, key, item_id, qty, location_id, label, created_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                vec![
+                    r.id.as_str().into(),
+                    b.take_id.as_str().into(),
+                    b.run_id.as_str().into(),
+                    r.key.as_str().into(),
+                    r.item_id.as_str().into(),
+                    r.qty.as_str().into(),
+                    r.location_id.as_str().into(),
+                    r.label.as_str().into(),
+                    t.into(),
+                ],
+            )?;
+        }
+        reply(&json!({ "taken": self.taken_for(&b.run_id)?, "offcuts": sim.leftovers(), "replayed": false }), 200)
+    }
+
+    /// MAKE-13: a cancelled run's stock goes back (or is recorded scrapped). Each line once:
+    /// a retry, or a second cancel after un-cancelling, finds nothing more to give back.
+    fn release(&self, settings: &Settings, actor: &str, b: ReleaseBody) -> Result<Response> {
+        let taken = self.taken_for(&b.run_id)?;
+        let locs = self.locations()?;
+        let mut ops = Vec::new();
+        let mut marks: Vec<(String, &str)> = Vec::new();
+        for t in &taken {
+            let scrap = b.lines.iter().find(|l| l.id == t.id).is_some_and(|l| l.outcome == "scrap");
+            if !scrap {
+                let to = Some(t.location_id.as_str()).filter(|l| locs.get(*l).is_some_and(|x| !x.inactive)).unwrap_or(super::stock::ROOT);
+                ops.push(StockOp::Return {
+                    item_id: t.item_id.clone(),
+                    qty: Qty::parse(&t.qty).unwrap_or_default(),
+                    location_id: to.to_string(),
+                    run_id: b.run_id.clone(),
+                });
+            }
+            marks.push((t.id.clone(), if scrap { "scrap" } else { "good" }));
+        }
+        if !ops.is_empty() {
+            if let Err(r) = self.post(settings, actor, ops, Some(b.run_id.clone()), Some(b.title.chars().take(200).collect()))? {
+                return Ok(r);
+            }
+        }
+        for (id, how) in &marks {
+            self.sql().exec("UPDATE run_takes SET released = ? WHERE id = ?", vec![(*how).into(), id.as_str().into()])?;
+        }
+        reply(&json!({ "released": marks.len() }), 200)
+    }
+
     fn next_serial(&self, part_id: &str, next: &mut BTreeMap<String, u32>) -> Result<u32> {
         let n = match next.get(part_id) {
             Some(n) => *n,
@@ -713,16 +1032,50 @@ impl WorkspaceRoom {
             Some(held.remove(i).number)
         };
 
+        // MAKE-07: what was made (good + scrapped) of each output; more than planned is confirmed.
+        let mut made_n: Vec<Qty> = Vec::new();
+        for (idx, o) in d.outputs.iter().enumerate() {
+            let name = d.parts.get(&o.part_id).map_or(String::new(), |p| p.name.clone());
+            let pick = c.outputs.iter().find(|x| x.index == idx);
+            let good = match pick.map(|x| Qty::parse(x.good.trim())) {
+                None => o.qty,
+                Some(Some(g)) if !g.is_negative() => g,
+                Some(_) => return fail(400, format!("{name}: the good quantity is a number, 0 or more")),
+            };
+            let scrap = match pick.and_then(|x| x.scrapped.as_deref()).map(str::trim).filter(|s| !s.is_empty()).map(Qty::parse) {
+                None => Qty::ZERO,
+                Some(Some(s)) if !s.is_negative() => s,
+                Some(_) => return fail(400, format!("{name}: scrapped is a quantity")),
+            };
+            let n = good.checked_add(scrap).unwrap_or(good);
+            if n > o.qty && !c.over_plan {
+                return fail(
+                    409,
+                    format!(
+                        "{name}: {n} made, good and scrapped, is more than the {} planned. Check it, and confirm to complete anyway.",
+                        o.qty
+                    ),
+                );
+            }
+            made_n.push(n);
+        }
+        let d_in = self.derive(&scaled(&b.spec, &made_n), &[])?;
+        if !d_in.problems.is_empty() {
+            return fail(409, d_in.problems.join(" "));
+        }
+        // MAKE-12: what was taken for the run at the start counts as used.
+        let taken = self.taken_for(&b.run_id)?;
+
         // MAKE-09: a batch per mix used.
         let mut batches: Vec<(String, String, Value)> = Vec::new();
-        for (mix, mixed) in self.mix_amounts(&d) {
+        for (mix, mixed) in self.mix_amounts(&d_in) {
             let waste = c.mixes.iter().find(|m| m.part_id == mix).and_then(|m| Qty::parse(&m.waste)).unwrap_or(Qty::ZERO);
             if waste.is_negative() || waste > mixed {
                 return fail(400, "waste can't be negative or more than was made");
             }
             let bid = id()?;
             let number = self.next_batch(&mix, batches.iter().filter(|(_, p, _)| p == &mix).count())?;
-            let ingredients: Vec<Value> = d
+            let ingredients: Vec<Value> = d_in
                 .inputs
                 .iter()
                 .filter(|i| i.via_mix.as_deref() == Some(mix.as_str()))
@@ -744,10 +1097,7 @@ impl WorkspaceRoom {
             let p = &d.parts[&o.part_id];
             let pick = c.outputs.iter().find(|x| x.index == idx);
             let good = match pick {
-                Some(x) => match Qty::parse(x.good.trim()) {
-                    Some(g) if !g.is_negative() && g <= o.qty => g,
-                    _ => return fail(400, format!("{}: the good quantity is 0 to {}", p.name, o.qty)),
-                },
+                Some(x) => Qty::parse(x.good.trim()).unwrap_or_default(),
                 None => o.qty,
             };
             let scrap = pick.and_then(|x| x.scrapped.as_deref()).map(str::trim).filter(|s| !s.is_empty());
@@ -839,11 +1189,18 @@ impl WorkspaceRoom {
         let mut sim = PieceSim::default();
         let mut piece_next: BTreeMap<(String, Option<String>), u32> = BTreeMap::new();
         let users = self.run_users(&d)?;
-        for i in &d.inputs {
-            let name = d.parts.get(&i.part_id).map_or(String::new(), |p| p.name.clone());
+        for i in &d_in.inputs {
+            let name = d_in.parts.get(&i.part_id).map_or(String::new(), |p| p.name.clone());
             let picks: Vec<&ItemPick> = c.inputs.iter().filter(|p| p.key == input_key(i)).flat_map(|p| p.picks.iter()).collect();
             if picks.is_empty() {
-                missing.push(name);
+                // Taken at the start (MAKE-12), or nothing needed after all.
+                let got = taken
+                    .iter()
+                    .filter(|t| t.key == input_key(i))
+                    .fold(Qty::ZERO, |a, t| a.checked_add(Qty::parse(&t.qty).unwrap_or_default()).unwrap_or(a));
+                if got < i.qty {
+                    missing.push(name);
+                }
                 continue;
             }
             for pk in picks {
@@ -851,65 +1208,25 @@ impl WorkspaceRoom {
                 if it.part_id != i.part_id || (i.revision_id.is_some() && it.revision_id != i.revision_id) {
                     return fail(400, format!("{name}: that stock item is a different part or revision"));
                 }
-                match (i.mode, &i.blank) {
-                    (InputMode::Consume, Some(blank)) => {
-                        let n = pk.qty.as_deref().and_then(Qty::parse).filter(|q| q.is_positive() && q.is_whole());
-                        let Some(n) = n else { return fail(400, format!("{name}: enter how many blanks are cut from each piece")) };
-                        let kerf = d.parts.get(&i.part_id).map_or(Qty::ZERO, Part::kerf_mm);
-                        let code = it.code().unwrap_or_default();
-                        // RAW-12: the server decides, not the pick panel.
-                        if self.kept_from(&it, &users)? {
-                            let to = it.filed.as_ref().map(|f| self.filing_names(f)).transpose()?.unwrap_or_default().join(" › ");
-                            return fail(409, format!("{name}: {code} is reserved for parts in {to}"));
-                        }
-                        for k in 0..n.micro() / 1_000_000 {
-                            let Some(step) = sim.cut_one(&it, blank, kerf, id()?) else {
-                                return fail(400, format!("{name}: {code} gives only {k} of these blanks"));
-                            };
-                            // An offcut split from identical pieces gets the lot's next piece number.
-                            let piece = match &step.offcut_id {
-                                Some(_) => {
-                                    let key = (it.part_id.clone(), it.lot.clone());
-                                    let next = match piece_next.get(&key) {
-                                        Some(p) => *p,
-                                        None => self.next_piece(&it.part_id, it.lot.as_deref())?,
-                                    };
-                                    piece_next.insert(key, next + 1);
-                                    Some(next)
-                                }
-                                None => None,
-                            };
-                            ops.push(StockOp::Cut {
-                                item_id: step.item_id,
-                                blank: blank.clone(),
-                                at: Some(step.at),
-                                kerf,
-                                offcut_id: step.offcut_id,
-                                piece,
-                                scrap_rest: false,
-                                reason: None,
-                                used_for: Some(UsedFor::Run(b.run_id.clone())),
-                                kept: None,
-                            });
-                        }
-                    }
-                    (InputMode::Consume, None) => {
-                        let q = pk.qty.as_deref().and_then(Qty::parse).filter(|q| q.is_positive());
-                        let Some(q) = q else { return fail(400, format!("{name}: enter how much was used")) };
+                match i.mode {
+                    InputMode::Consume => {
                         let used_for = match &i.via_mix {
                             Some(m) => UsedFor::Batch(batches.iter().find(|b| &b.1 == m).map(|b| b.0.clone()).unwrap_or_default()),
                             None => UsedFor::Run(b.run_id.clone()),
                         };
-                        ops.push(StockOp::UseUp { item_id: it.id.clone(), qty: q, reason: None, used_for: Some(used_for) });
+                        match self.consume_ops(&d_in, i, &it, pk.qty.as_deref(), used_for, &users, &mut sim, &mut piece_next, false)? {
+                            Ok((more, _)) => ops.extend(more),
+                            Err((status, msg)) => return fail(status, msg),
+                        }
                     }
-                    (InputMode::Install, _) => {
+                    InputMode::Install => {
                         let parent = first_serial.clone().or(c.install_into.clone());
                         let Some(parent) = parent else {
                             return fail(400, "choose the serial item the parts are installed into");
                         };
                         ops.push(StockOp::Install { item_id: it.id.clone(), parent_id: parent });
                     }
-                    (InputMode::Uninstall, _) => {
+                    InputMode::Uninstall => {
                         let to = pk.to_location_id.clone().unwrap_or_else(|| super::stock::ROOT.to_string());
                         ops.push(StockOp::Uninstall { item_id: it.id.clone(), to_location_id: to });
                     }
@@ -1043,6 +1360,14 @@ impl WorkspaceRoom {
                 "post" => match req.json::<PostBody>().await {
                     Ok(b) => self.post_run(settings, &caller.user_id, b),
                     Err(e) => fail(400, format!("bad completion: {e}")),
+                },
+                "take" => match req.json::<TakeBody>().await {
+                    Ok(b) => self.take(settings, &caller.user_id, b),
+                    Err(e) => fail(400, format!("bad take: {e}")),
+                },
+                "release" => match req.json::<ReleaseBody>().await {
+                    Ok(b) => self.release(settings, &caller.user_id, b),
+                    Err(e) => fail(400, format!("bad release: {e}")),
                 },
                 "reserve" => match req.json::<ReserveBody>().await {
                     Ok(b) => self.reserve(b),

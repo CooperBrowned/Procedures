@@ -10,6 +10,9 @@
   import { blankFrom, blankText, DEFAULT_KERF_MM, fmtLen, fmtLenShort, labelDetail, labelExtra, pieceCode, sizeText, type Blank, type Cut } from './raw';
   import { recentReasons, useReason } from './remember';
   import SizeFields from './SizeFields.svelte';
+  import RunPick, { type ForRun } from './RunPick.svelte';
+  import { runsApi } from '../run/api';
+  import { uuidv7 } from '../ids';
 
   // RAW-05/06: cut a piece off one piece of raw material and use it. Bar, rod and tube are cut
   // across, so it's one length (a block: across the side picked, the longest to start with), and
@@ -48,18 +51,27 @@
   let reason = $state('');
   let scrapRest = $state(false);
   let keep = $state(false);
+  // MAKE-12: cutting the run's own blanks for an open run that uses this material.
+  let forRun = $state<ForRun | null>(null);
+  let runBlanks = $state('1');
+  const runBlank = $derived(forRun?.blank ?? null);
+  $effect(() => {
+    if (forRun) untrack(() => (runBlanks = String(Math.max(1, Number(forRun!.remaining) || 1))));
+  });
   let error = $state('');
   let busy = $state(false);
   let reasons = $state<string[]>([]);
   let resets = $state(0);
-  let done = $state<{ items: StockItem[]; offcut: StockItem | null; self: StockItem | null } | null>(null);
+  let done = $state<{ items: StockItem[]; offcut: StockItem | null; self: StockItem | null; run?: string } | null>(null);
   let labelOpen = $state(false);
+  let planning = $state(false);
 
   $effect(() => {
     if (open)
       untrack(() => {
         reason = error = '';
         scrapRest = keep = false;
+        forRun = null;
         cuts = [];
         choice = 0;
         done = null;
@@ -70,6 +82,7 @@
   });
 
   const blank = $derived.by((): Blank | null => {
+    if (runBlank) return runBlank;
     const s = it.size;
     const len = blankMm.l;
     if (!across || !s) return blankFrom(shape, blankMm);
@@ -100,19 +113,22 @@
       return;
     }
     let stale = false;
+    // Until the cuts are back, nothing is said about whether it fits.
+    planning = true;
     rawCuts(size, b, kk)
       .then((r) => {
         if (stale) return;
+        planning = false;
         cuts = r.cuts;
         fitsN = r.yield;
         exact = r.exact;
         choice = 0;
       })
-      .catch((e) => !stale && ((cuts = []), (error = e instanceof Error ? e.message : String(e))));
+      .catch((e) => !stale && ((planning = false), (cuts = []), (error = e instanceof Error ? e.message : String(e))));
     return () => (stale = true);
   });
   // A block is cut across the side picked; plate and sheet offer the other corners.
-  const offered = $derived(shape === 'block' ? cuts.filter((c) => c.at.at === 'axis' && c.at.axis === axis) : cuts);
+  const offered = $derived(shape === 'block' && !runBlank ? cuts.filter((c) => c.at.at === 'axis' && c.at.axis === axis) : cuts);
   const cut = $derived(offered[choice] ?? null);
   const several = $derived(Number(it.qty) > 1);
 
@@ -122,6 +138,18 @@
     busy = true;
     error = '';
     try {
+      if (forRun) {
+        // Taken for the run: its blanks, cut where the run would cut them.
+        const n = Number(runBlanks);
+        if (!Number.isInteger(n) || n < 1) throw new Error('Give a whole number of blanks.');
+        const r = await runsApi.take(forRun.runId, uuidv7(), [{ key: forRun.key, picks: [{ item_id: it.id, qty: String(n) }] }]);
+        const offId = r.offcuts.find((x) => x !== it.id);
+        const offcut = offId ? (await inventory(workspaceId).item(offId)).item : null;
+        if (offcut) open = false;
+        else done = { items: [], offcut: null, self: (await inventory(workspaceId).item(it.id)).item, run: forRun.title };
+        ondone([], { kept: null, offcut });
+        return;
+      }
       const kept_ = keep;
       const r = await inventory(workspaceId).stockOp(it.id, 'cut', {
         blank,
@@ -154,7 +182,7 @@
     <div class="stack" data-testid="cut-done">
       {#if leftover?.size}
         <p role="status">
-          Cut, and the piece cut off used. {done.offcut ? 'The offcut is a new piece,' : 'What’s left is still'} <strong class="mono">{pieceCode(leftover)}</strong>: {sizeText(leftover.size)}.
+          {done.run ? `Cut, and the blank taken for ${done.run}.` : 'Cut, and the piece cut off used.'} {done.offcut ? 'The offcut is a new piece,' : 'What’s left is still'} <strong class="mono">{pieceCode(leftover)}</strong>: {sizeText(leftover.size)}.
         </p>
         {#if done.offcut}<p class="small">It can’t go back in the bin with the others, so give it its own label.</p>{/if}
       {:else}
@@ -174,6 +202,11 @@
       <p class="small">
         {several ? `One of ${it.qty} pieces` : 'This piece'}: <strong>{sizeText(it.size)}</strong>. Kerf {fmtLen(k)}.
       </p>
+      <RunPick {workspaceId} partId={view.part?.id ?? it.part_id} bind:value={forRun} />
+      {#if forRun && runBlank}
+        <p class="small" data-testid="run-blank">The run’s blank: <strong>{blankText(runBlank)}</strong>, used by the run.</p>
+        <label>Blanks to cut <input class="short" inputmode="numeric" bind:value={runBlanks} required /></label>
+      {:else}
       <div class="seg" role="group" aria-label="The piece cut off">
         <button type="button" class="seg-btn" aria-pressed={!keep} onclick={() => (keep = false)}>Use it</button>
         <button type="button" class="seg-btn" aria-pressed={keep} onclick={() => (keep = true)}>Keep both pieces</button>
@@ -192,7 +225,8 @@
         </div>
       {/if}
       {#key resets}<SizeFields {shape} bind:values={blankMm} legend={across ? 'Cut off' : 'Size to cut'} initial={exactDims} only={across ? LENGTH : undefined} />{/key}
-      {#if blank && !offered.length}
+      {/if}
+      {#if blank && !offered.length && !planning}
         <p class="error" role="alert">{across ? 'That’s longer than the piece.' : `${blankText(blank)} doesn’t fit this piece.`}</p>
       {:else if cut}
         <CutDrawing piece={it.size} {cut} kerf={k} />
@@ -210,12 +244,12 @@
             <button type="button" class="button small" onclick={() => (choice = (choice + 1) % offered.length)}>Another way</button>
           </div>
         {/if}
-        {#if cut.rest && !keep}<label class="row"><input type="checkbox" bind:checked={scrapRest} /> Throw away what’s left</label>{/if}
+        {#if cut.rest && !keep && !forRun}<label class="row"><input type="checkbox" bind:checked={scrapRest} /> Throw away what’s left</label>{/if}
       {/if}
-      {#if !keep}
+      {#if !keep && !forRun}
         <label>What it’s for <input bind:value={reason} maxlength="2000" required /></label>
       {/if}
-      {#if reasons.length && !keep}
+      {#if reasons.length && !keep && !forRun}
         <div class="pick-chips" role="group" aria-label="Recent reasons">
           {#each reasons as r (r)}<button type="button" class="pick-chip" aria-pressed={reason === r} onclick={() => (reason = r)}>{r}</button>{/each}
         </div>
@@ -223,7 +257,7 @@
       {#if error}<p class="error" role="alert">{error}</p>{/if}
       <div class="row dialog-actions">
         <button type="button" class="button" onclick={() => (open = false)}>Cancel</button>
-        <button class="button primary" disabled={!connection.online || busy || !cut}>{connection.online ? (keep ? 'Cut in two' : 'Cut and use') : 'Needs a connection'}</button>
+        <button class="button primary" disabled={!connection.online || busy || !cut}>{connection.online ? (forRun ? 'Cut for the run' : keep ? 'Cut in two' : 'Cut and use') : 'Needs a connection'}</button>
       </div>
     </form>
   {/if}

@@ -16,6 +16,8 @@
   import { deviceTimezone } from '../lib/ids';
   import { flatNodes, runsApi, type Issue, type MakePlan, type Remaining } from '../lib/run/api';
   import CompleteMakeDialog from '../lib/run/CompleteMakeDialog.svelte';
+  import RunStock from '../lib/run/RunStock.svelte';
+  import CancelRunDialog from '../lib/run/CancelRunDialog.svelte';
   import { inventory, itemName, type ItemView } from '../lib/inventory/api';
   import LabelDialog from '../lib/labels/LabelDialog.svelte';
   import type { LabelRecord } from '../lib/labels/layout';
@@ -62,9 +64,11 @@
   const stockRun = $derived(!!run && !preview && touchesStock(run.content));
   let plan = $state<MakePlan | null>(null);
   let planFor = '';
+  // MAKE-12: taking stock (or cancelling) changes what's still to get: load the plan again.
+  let planBump = $state(0);
   $effect(() => {
     if (!stockRun || conn.status !== 'online') return;
-    const key = `${id}:${completed}`;
+    const key = `${id}:${completed}:${planBump}`;
     if (planFor === key) return;
     planFor = key;
     runsApi
@@ -117,7 +121,7 @@
       toast(e instanceof Error ? e.message : String(e), 'error');
     }
   }
-  const shortages = $derived(!completed && plan ? plan.inputs.filter((i) => i.short !== '0') : []);
+  const shortages = $derived(!completed && plan ? plan.inputs.filter((i) => i.short !== '0' && Number(i.remaining) > 0) : []);
 
   // Breadcrumb from the procedure's real place in the library (it may be shared, or in a folder).
   let proc = $state<ProcedureDetail | null>(null);
@@ -238,7 +242,7 @@
   function advanceFrom(at: string) {
     const next = nextUnresolved(at);
     if (next && next !== at) go(next);
-    else if (run && run.remaining.length === 0) toast('All steps are done. Complete the run when you’re ready.');
+    else if (run && run.remaining.length === 0 && !run.state.inactive) toast('All steps are done. Complete the run when you’re ready.');
   }
 
   function complete() {
@@ -291,9 +295,11 @@
   let remainingOpen = $state(false);
 
   let completeMakeOpen = $state(false);
+  let cancelOpen = $state(false);
 
   async function completeRun() {
     if (!run) return;
+    if (run.state.inactive) return toast('This run is cancelled. Un-cancel it from the menu to complete it.', 'info');
     if (run.remaining.length) {
       remainingOpen = true;
       return;
@@ -380,13 +386,32 @@
   async function toggleInactive() {
     if (!run) return;
     const next = !run.state.inactive;
-    const ok = await confirmAction({
-      title: next ? 'Mark this run inactive?' : 'Reactivate this run?',
-      message: next ? 'It will be hidden from run lists. Nothing is deleted and its history stays.' : 'It will show in run lists again.',
-      confirmLabel: next ? 'Mark inactive' : 'Reactivate',
-      danger: next,
-    });
-    if (ok) await conn.submit({ type: 'run.inactive_set', payload: { inactive: next } });
+    // MAKE-13: an unfinished run that uses stock is cancelled online, giving its stock back.
+    if (next && stockRun && !completed) {
+      if (conn.status !== 'online') return toast('Cancelling a run that uses stock needs a connection: its stock goes back.', 'info');
+      cancelOpen = true;
+      return;
+    }
+    const ok = await confirmAction(
+      completed
+        ? {
+            title: next ? 'Mark this run inactive?' : 'Reactivate this run?',
+            message: next ? 'It will be hidden from run lists. Nothing is deleted and its history stays.' : 'It will show in run lists again.',
+            confirmLabel: next ? 'Mark inactive' : 'Reactivate',
+            danger: next,
+          }
+        : {
+            title: next ? 'Cancel this run?' : 'Un-cancel this run?',
+            message: next
+              ? 'It’s hidden from run lists and can’t be completed. Nothing is deleted; its history stays, and it can be un-cancelled.'
+              : stockRun
+                ? 'It shows in run lists and can be completed again. Its stock went back when it was cancelled, so get it again before starting.'
+                : 'It shows in run lists and can be completed again.',
+            confirmLabel: next ? 'Cancel run' : 'Un-cancel',
+            danger: next,
+          },
+    );
+    if (ok && (await conn.submit({ type: 'run.inactive_set', payload: { inactive: next } }))[0]?.status === 'accepted') planBump++;
   }
 
   const menu = $derived.by((): MenuItem[] => [
@@ -409,7 +434,12 @@
     { label: 'Export…', hidden: !conn.detail || !!preview, onselect: () => (exportOpen = true) },
     ...(preview ? [] : [keepOffline.item('runs', run ? id : undefined)]),
     { label: 'Keyboard shortcuts', onselect: () => (shortcutsOpen = true) },
-    { label: run?.state.inactive ? 'Reactivate run' : 'Mark run inactive', hidden: !conn.canEdit || !!preview, danger: !run?.state.inactive, onselect: toggleInactive },
+    {
+      label: completed ? (run?.state.inactive ? 'Reactivate run' : 'Mark run inactive') : run?.state.inactive ? 'Un-cancel run' : 'Cancel run',
+      hidden: !conn.canEdit || !!preview,
+      danger: !run?.state.inactive,
+      onselect: toggleInactive,
+    },
   ]);
 
   // Desktop shortcuts (UI-05), ignored while typing in a field or with a dialog open.
@@ -497,8 +527,8 @@
         <Breadcrumb crumbs={proc?.breadcrumb ?? []} workspace={proc?.workspace ?? null} trail={[{ href: `/p/${summary.procedure_id}`, label: summary.procedure_title }, { href: `/p/${summary.procedure_id}/rev/${summary.letter}`, label: `Rev ${summary.letter}` }]} />
       {/snippet}
       {#snippet status()}
-        {#if completed}<span class="tag tag-ok">Completed</span>{:else}<span class="tag tag-draft">Open</span>{/if}
-        {#if run!.state.inactive}<span class="tag">Inactive</span>{/if}
+        {#if completed}<span class="tag tag-ok">Completed</span>{:else if !run!.state.inactive}<span class="tag tag-draft">Open</span>{/if}
+        {#if run!.state.inactive}<span class="tag">{completed ? 'Inactive' : 'Cancelled'}</span>{/if}
       {/snippet}
       {#snippet meta()}
         {#if runExtraName(summary!, run!.state.name)}<strong>{runExtraName(summary!, run!.state.name)}</strong>&nbsp;·&nbsp;{/if}Started {formatTime(summary!.created_ms)} by {summary!.creator_name}
@@ -507,7 +537,7 @@
       {/snippet}
       {#snippet actions()}
         <!-- On phones the bottom bar has it; the header stays one line. -->
-        {#if canAct && run!.remaining.length === 0}<button class="button primary hide-phone" onclick={completeRun}>Complete run</button>{/if}
+        {#if canAct && !run!.state.inactive && run!.remaining.length === 0}<button class="button primary hide-phone" onclick={completeRun}>Complete run</button>{/if}
         <Menu items={menu} />
       {/snippet}
     </PageHeader>
@@ -537,6 +567,9 @@
           </p>
         {/each}
       </div>
+    {/if}
+    {#if !completed && !preview && !run.state.inactive && plan && proc?.workspace}
+      <RunStock runId={id} workspaceId={proc.workspace.id} {plan} canAct={canAct} online={conn.status === 'online'} onchange={() => planBump++} />
     {/if}
     {#if shortages.length}
       <p class="banner banner-warn" role="status">
@@ -693,7 +726,7 @@
         {#if canAct && run.remaining.length === 0}
           <!-- Everything is resolved: finishing the run is the next thing to do. -->
           {#if current && resolved(current.node.id)}<button class="button" disabled={busy} onclick={undo}>Undo</button>{/if}
-          <button class="button primary" disabled={busy} onclick={completeRun}>Complete run</button>
+          {#if !run.state.inactive}<button class="button primary" disabled={busy} onclick={completeRun}>Complete run</button>{/if}
         {:else if current && canAct}
           {#if resolved(current.node.id)}
             <button class="button" disabled={busy} onclick={undo}>Undo</button>
@@ -761,6 +794,7 @@
   </Dialog>
 
   <CompleteMakeDialog bind:open={completeMakeOpen} {conn} issues={run.issues.length} workspaceId={proc?.workspace?.id ?? null} />
+  <CancelRunDialog bind:open={cancelOpen} runId={id} {plan} ondone={() => (conn.load(), planBump++)} />
 
   <Dialog bind:open={issuesOpen} title={`Issues (${run.issues.length})`}>
     <ul class="list">

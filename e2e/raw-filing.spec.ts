@@ -44,8 +44,8 @@ test('raw_12 pieces filed in a category and reserved for its parts', async ({ pa
   await size.getByLabel('Length').fill('36');
   await size.getByLabel('Diameter').fill('1');
   const filed = add.getByRole('group', { name: 'Filed under' });
-  // A material has no category, so nothing is chosen to start with.
-  await expect(filed.getByLabel('Filed under', { exact: true })).toHaveValue('');
+  // RAW-13: pieces start filed where the material's pieces go (here, where it was created).
+  await expect(filed.getByLabel('Filed under', { exact: true })).toHaveValue('r');
   await filed.getByLabel('Filed under', { exact: true }).selectOption('m');
   await filed.getByLabel('Filed under, level 2').selectOption('m-fn');
   await add.getByLabel('Reserved for parts in this category').check();

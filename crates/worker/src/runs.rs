@@ -274,7 +274,66 @@ pub async fn make(req: &Request, env: &Env, id: &str) -> Result<Response, ApiErr
     headers.set("X-Workspace-Id", &ws)?;
     let mut init = RequestInit::new();
     init.with_method(Method::Get).with_headers(headers);
-    relay(stub(env, id)?.fetch_with_request(Request::new_with_init("https://run/make", &init)?).await?).await
+    // MAKE-07: `?made=2,1` plans what was used for what was made.
+    let made: String = req
+        .url()?
+        .query_pairs()
+        .find(|(k, _)| k == "made")
+        .map(|(_, v)| v.chars().filter(|c| c.is_ascii_digit() || *c == '.' || *c == ',').take(400).collect())
+        .unwrap_or_default();
+    let url = if made.is_empty() { "https://run/make".to_string() } else { format!("https://run/make?made={made}") };
+    relay(stub(env, id)?.fetch_with_request(Request::new_with_init(&url, &init)?).await?).await
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Take {
+    take_id: String,
+    inputs: serde_json::Value,
+}
+
+/// POST /api/runs/{id}/take — MAKE-12: pick and cut a run's stock before it's done.
+pub async fn take(req: Request, env: &Env, id: &str) -> Result<Response, ApiError> {
+    let user = require_user(&req, env).await?;
+    let body: Take = http::read_json(req).await?;
+    let db = d1(env)?;
+    let (row, role) = require_run(&db, &user, id, Role::Editor).await?;
+    let (ws, title) = crate::inventory::procedure_workspace(&db, &row.procedure_id).await?;
+    let payload = serde_json::json!({ "take_id": body.take_id, "workspace_id": ws, "title": title, "inputs": body.inputs });
+    forward(env, id, &user, role, "take", &payload).await
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Cancel {
+    event: EventDraft,
+    #[serde(default)]
+    lines: serde_json::Value,
+}
+
+/// POST /api/runs/{id}/cancel — MAKE-13: give a run's stock back (or scrap it) and cancel it.
+pub async fn cancel(req: Request, env: &Env, id: &str) -> Result<Response, ApiError> {
+    let user = require_user(&req, env).await?;
+    let body: Cancel = http::read_json(req).await?;
+    let db = d1(env)?;
+    let (row, role) = require_run(&db, &user, id, Role::Editor).await?;
+    if body.event.run_id != id {
+        return Err(ApiError::bad_request("event is for another run"));
+    }
+    let (ws, title) = crate::inventory::procedure_workspace(&db, &row.procedure_id).await?;
+    let payload = serde_json::json!({ "event": body.event, "workspace_id": ws, "title": title, "lines": body.lines });
+    forward(env, id, &user, role, "cancel", &payload).await
+}
+
+async fn forward(env: &Env, id: &str, user: &User, role: Role, route: &str, payload: &serde_json::Value) -> Result<Response, ApiError> {
+    let headers = Headers::new();
+    headers.set("X-Session-User", &user.id)?;
+    headers.set("X-Session-Name", &user.display_name)?;
+    headers.set("X-Session-Role", role.as_str())?;
+    headers.set("Content-Type", "application/json")?;
+    let mut init = RequestInit::new();
+    init.with_method(Method::Post).with_headers(headers).with_body(Some(JsValue::from_str(&payload.to_string())));
+    relay(stub(env, id)?.fetch_with_request(Request::new_with_init(&format!("https://run/{route}"), &init)?).await?).await
 }
 
 #[derive(Deserialize)]

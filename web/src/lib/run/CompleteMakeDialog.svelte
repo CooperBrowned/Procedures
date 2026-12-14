@@ -6,16 +6,12 @@
   import type { RunConnection } from './connection.svelte';
   import { events as device } from './device';
   import { recentLocations, useLocation } from '../inventory/remember';
-  import CutDrawing from '../inventory/CutDrawing.svelte';
-  import { blankText, sizeShort, type Cut } from '../inventory/raw';
-  import { rawCuts } from '../core';
-  import { resolveCode } from '../inventory/api';
-  import { codeFrom } from '../scan/code';
-  import ScanView from '../scan/ScanView.svelte';
+  import StockPicks, { type Row } from './StockPicks.svelte';
 
-  // MAKE-07: the completion screen for a run that makes or uses parts. Everything is pre-filled
-  // (part checks, linked numbers, then earliest-expiry-first); the server checks it all again and
-  // posts the stock and completes the run together, or does neither (MAKE-08, INV-02).
+  // MAKE-07: the completion screen for a run that makes or uses parts. What was taken at the start
+  // (MAKE-12) is listed; the rest is pre-filled (part checks, linked numbers, then
+  // earliest-expiry-first) for what was really made, good and scrapped. The server checks it all
+  // again and posts the stock and completes the run together, or does neither (MAKE-08, INV-02).
   let {
     open = $bindable(false),
     conn,
@@ -26,27 +22,33 @@
   let plan = $state<MakePlan | null>(null);
   let error = $state('');
   let busy = $state(false);
-  type Row = { item_id: string; qty: string; to: string };
   let inputs = $state<Row[][]>([]);
   let outputs = $state<{ good: string; scrapped: string; reason: string; location: string }[]>([]);
   let waste = $state<string[]>([]);
   let installInto = $state('');
+  let confirmed = $state(false);
+  // What the plan was made for (good + scrapped of each output), so a change re-plans the inputs.
+  let plannedFor = $state('');
   // The completion event is made once per opening, so a retry after a lost reply is the same event.
   let event = $state<ReturnType<typeof device.make> | null>(null);
+
+  const fill = (p: MakePlan) => (inputs = p.inputs.map((_, k) => (p.picks[k]?.picks ?? []).map((x) => ({ item_id: x.item_id, qty: x.qty, to: 'root' }))));
 
   $effect(() => {
     if (!open) return;
     untrack(async () => {
       plan = null;
       error = '';
+      confirmed = false;
       event = device.make(conn.runId, { type: 'run.completed', payload: {} });
       try {
         const p = await runsApi.make(conn.runId);
         plan = p;
-        inputs = p.inputs.map((_, k) => (p.picks[k]?.picks ?? []).map((x) => ({ item_id: x.item_id, qty: x.qty, to: 'root' })));
+        fill(p);
         // What's made goes where stock last went on this device (remembered defaults).
         const last = workspaceId ? recentLocations(workspaceId).find((id) => p.locations.some((l) => l.id === id)) : undefined;
         outputs = p.outputs.map((o) => ({ good: o.qty, scrapped: '', reason: '', location: last ?? 'root' }));
+        plannedFor = p.outputs.map((o) => Number(o.qty)).join(',');
         waste = p.mixes.map(() => '0');
         installInto = '';
       } catch (e) {
@@ -55,66 +57,43 @@
     });
   });
 
-  const sum = (rows: Row[]) => rows.reduce((t, r) => t + (Number(r.qty) || 0), 0);
-  const blanks = (n: string | number) => (Number(n) === 1 ? 'blank' : 'blanks');
-  // RAW-10: a piece already the blank's size is preferred; the rest say how many cuts each blank takes.
-  const cutsText = (n: number | null | undefined) => (n === 0 ? 'preferred' : n == null ? '' : `${n} ${n === 1 ? 'cut' : 'cuts'}`);
-
-  // RAW-10: the first cut from each picked piece, drawn (red: the blank, green: what's left).
-  let drawings = $state<Record<string, Cut | null>>({});
+  // MAKE-07: 2 good and 1 scrapped used 3 runs' worth: what was used is planned again for that.
+  const made = $derived(outputs.map((o) => (Number(o.good) || 0) + (Number(o.scrapped) || 0)));
   $effect(() => {
-    if (!plan) return;
-    plan.inputs.forEach((i, k) => {
-      const b = i.blank;
-      if (!b) return;
-      for (const r of inputs[k] ?? []) {
-        const key = `${k}:${r.item_id}`;
-        const c = plan!.picks[k]?.candidates.find((x) => x.item_id === r.item_id);
-        if (!c?.size || key in untrack(() => drawings)) continue;
-        drawings[key] = null;
-        rawCuts(c.size, b, plan!.picks[k]?.kerf ?? '3.175')
-          .then((x) => (drawings[key] = x.cuts[0] ?? null))
-          .catch(() => {});
+    const key = made.join(',');
+    if (!plan || !open || key === untrack(() => plannedFor) || made.some((n) => !Number.isFinite(n) || n < 0)) return;
+    const t = setTimeout(async () => {
+      try {
+        const p = await runsApi.make(conn.runId, made.map(String));
+        if (made.join(',') !== key) return;
+        plan = p;
+        plannedFor = key;
+        fill(p);
+      } catch {
+        // Keep the last plan; the server checks again on completing.
       }
-    });
+    }, 350);
+    return () => clearTimeout(t);
   });
-  const label = (k: number, id: string) => plan?.picks[k]?.candidates.find((c) => c.item_id === id)?.label ?? 'Stock item';
-  const locName = (id: string) => plan?.locations.find((l) => l.id === id)?.path.join(' › ') ?? 'Storage';
 
-  function addRow(k: number) {
-    const c = plan?.picks[k]?.candidates.find((x) => !inputs[k]!.some((r) => r.item_id === x.item_id));
-    if (c) inputs[k] = [...inputs[k]!, { item_id: c.item_id, qty: plan!.picks[k]!.tracking === 'serial' ? '1' : '', to: 'root' }];
-  }
-
-  // MAKE-04 at completion: scan a stock label to put exactly that item on the input it's one of
-  // the candidates for, with as much as is still to pick (for raw material, in blanks).
-  let scanning = $state(false);
-  let scanNote = $state('');
-  async function scanned(text: string) {
-    scanning = false;
-    scanNote = '';
-    const c = codeFrom(text);
-    if (!c || !plan) return void (scanNote = 'That’s not one of our stock labels.');
-    let id: string;
-    try {
-      const r = await resolveCode(c);
-      if (r.kind !== 'item') return void (scanNote = 'That’s not a stock item label.');
-      id = r.id;
-    } catch {
-      return void (scanNote = 'That label isn’t in this workspace.');
-    }
-    const k = plan.inputs.findIndex((_, x) => plan!.picks[x]?.candidates.some((cd) => cd.item_id === id));
-    if (k < 0) return void (scanNote = 'That item isn’t one this run can use (another part, not enough left, too small, or reserved).');
-    const i = plan.inputs[k]!;
-    const cand = plan.picks[k]!.candidates.find((cd) => cd.item_id === id)!;
-    const rows = inputs[k]!;
-    if (rows.some((r) => r.item_id === id)) return void (scanNote = `${cand.label} is already picked for ${i.name}.`);
-    const left = Math.max(0, Number(i.qty) - sum(rows));
-    const qty = plan.picks[k]!.tracking === 'serial' ? '1' : String(Math.max(1, Math.min(left || Number(cand.qty), Number(cand.qty))));
-    const empty = rows.findIndex((r) => !r.item_id);
-    inputs[k] = empty >= 0 ? rows.map((r, x) => (x === empty ? { ...r, item_id: id, qty } : r)) : [...rows, { item_id: id, qty, to: 'root' }];
-    scanNote = `${cand.label} added to ${i.name}.`;
-  }
+  // Told before completing (and confirmed): more made than planned, or picks that don't add up.
+  const warnings = $derived.by((): string[] => {
+    if (!plan) return [];
+    const out: string[] = [];
+    plan.outputs.forEach((o, k) => {
+      if ((made[k] ?? 0) > Number(o.qty)) out.push(`${o.name}: ${made[k]} made (good and scrapped), but the run planned ${o.qty}.`);
+    });
+    plan.inputs.forEach((i, k) => {
+      if (plan!.picks[k]?.tracking === 'serial' || i.mode !== 'consume') return;
+      const picked = (inputs[k] ?? []).filter((r) => r.item_id).reduce((t, r) => t + (Number(r.qty) || 0), 0);
+      const want = Number(i.remaining);
+      const u = i.blank ? (want === 1 ? 'blank' : 'blanks') : (i.unit ?? '');
+      if (picked !== want) out.push(`${i.name}: ${picked} picked, but ${want} ${u} ${Number(i.taken_qty) > 0 ? 'more are' : 'are'} needed for what was made.`);
+    });
+    return out;
+  });
+  const overPlan = $derived(!!plan && plan.outputs.some((o, k) => (made[k] ?? 0) > Number(o.qty)));
+  const replanning = $derived(!!plan && made.join(',') !== plannedFor);
 
   async function submit(e: SubmitEvent) {
     e.preventDefault();
@@ -142,6 +121,7 @@
       })),
       ...(installInto ? { install_into: installInto } : {}),
       mixes: plan.mixes.map((m, k) => ({ part_id: m.part_id, waste: waste[k]?.trim() || '0' })),
+      ...(overPlan && confirmed ? { over_plan: true } : {}),
     };
     try {
       const r = await runsApi.complete(conn.runId, event, completion);
@@ -198,59 +178,14 @@
       {/if}
 
       {#if plan.inputs.length}
-        <section class="stack-tight" aria-labelledby="cm-used">
-          <div class="row wrap">
-            <h3 id="cm-used" class="grow">Used</h3>
-            <button type="button" class="button small" onclick={() => ((scanning = !scanning), (scanNote = ''))}>{scanning ? 'Stop scanning' : 'Scan a label'}</button>
-          </div>
-          {#if scanning}<ScanView onscan={scanned} prompt="Point the camera at the label of a stock item this run used." />{/if}
-          {#if scanNote}<p class="small" role="status" data-testid="cm-scan-note">{scanNote}</p>{/if}
-          {#each plan.inputs as i, k (i.key)}
-            {@const serial = plan.picks[k]?.tracking === 'serial'}
-            {@const total = sum(inputs[k] ?? [])}
-            <fieldset class="card stack-tight">
-              <legend>
-                {i.mode === 'install' ? 'Installs' : i.mode === 'uninstall' ? 'Removes' : ''}
-                {i.name} <span class="small muted">{i.qty} {i.blank ? blanks(i.qty) : (i.unit ?? '')} planned{i.via_mix ? ` · in ${i.via_mix}` : ''}{plan.picks[k]?.source === 'check' ? ' · from the part check' : plan.picks[k]?.source === 'number' ? ' · from the measured amount' : ''}</span>
-              </legend>
-              {#if i.blank}
-                <p class="small" data-testid="cm-blank">
-                  Blank {blankText(i.blank)}{Number(i.have_preferred) > 0 ? ` · ${i.have_preferred} of ${i.have} from pieces already this size` : ''}. Pieces already this size come first, then those needing the fewest cuts (per blank); offcuts get their own number.
-                </p>
-              {/if}
-              {#each inputs[k] ?? [] as r, j (j)}
-                <div class="row wrap">
-                  <label class="grow">
-                    <span class="sr-only">Stock item for {i.name}</span>
-                    <select bind:value={r.item_id}>
-                      <option value="">—</option>
-                      {#each plan.picks[k]?.candidates ?? [] as c (c.item_id)}<option value={c.item_id}>{c.label}{c.name ? ` · ${c.name}` : ''} · {#if i.blank && c.size}{sizeShort(c.size)}{Number(c.pieces) > 1 ? ` × ${c.pieces}` : ''} · {c.exact === false ? '~' : ''}{c.qty} {blanks(c.qty)}{c.cuts != null ? ` · ${cutsText(c.cuts)}` : ''}{:else}{c.qty} {i.unit ?? ''}{/if}{c.location ? ` · ${c.location.join(' › ')}` : ''}</option>{/each}
-                      {#if r.item_id && !(plan.picks[k]?.candidates ?? []).some((c) => c.item_id === r.item_id)}<option value={r.item_id}>{label(k, r.item_id)}</option>{/if}
-                    </select>
-                  </label>
-                  {#if i.blank}<label class="small">Blanks <input class="short" inputmode="numeric" bind:value={r.qty} aria-label={`Blanks cut from this piece of ${i.name}`} /></label>
-                  {:else if !serial}<label><span class="sr-only">How much of {i.name}</span><input class="short" inputmode="decimal" bind:value={r.qty} /></label>{/if}
-                  {#if i.mode === 'uninstall'}
-                    <label>
-                      <span class="sr-only">Put the removed {i.name} in</span>
-                      <select bind:value={r.to}>{#each plan.locations as l (l.id)}<option value={l.id}>{l.path.join(' › ')}</option>{/each}</select>
-                    </label>
-                  {/if}
-                  <button type="button" class="button icon" aria-label={`Remove this ${i.name} line`} onclick={() => (inputs[k] = inputs[k]!.filter((_, x) => x !== j))}>✕</button>
-                </div>
-                {@const piece = i.blank ? plan.picks[k]?.candidates.find((c) => c.item_id === r.item_id) : undefined}
-                {@const cut = drawings[`${k}:${r.item_id}`]}
-                {#if piece?.size && cut}<CutDrawing piece={piece.size} {cut} kerf={plan.picks[k]?.kerf ?? '3.175'} />{/if}
-              {/each}
-              <div class="row wrap small">
-                {#if (plan.picks[k]?.candidates.length ?? 0) > (inputs[k]?.length ?? 0)}<button type="button" class="button small" onclick={() => addRow(k)}>+ Another</button>{/if}
-                {#if !serial}<span class="muted">Picked {total} of {i.qty} {i.blank ? blanks(i.qty) : (i.unit ?? '')}</span>{/if}
-                {#if i.short !== '0'}<span class="range-out">Only {i.have} {i.blank ? `${blanks(i.have)} in the pieces that fit` : `${i.unit ?? ''} in stock`}</span>{/if}
-                {#if i.mode === 'uninstall'}<span class="muted">Goes back to {locName(inputs[k]?.[0]?.to ?? 'root')}</span>{/if}
-              </div>
-            </fieldset>
-          {/each}
-        </section>
+        <StockPicks
+          {plan}
+          bind:rows={inputs}
+          shown={() => true}
+          heading="Used"
+          headingId="cm-used"
+          note={replanning ? 'Planning what was used for what was made…' : made.some((n, k) => n !== Number(plan!.outputs[k]?.qty)) ? `What was used is planned for ${made.join(' + ')} made (good and scrapped).` : ''}
+        />
       {/if}
 
       {#if plan.install_targets.length}
@@ -276,11 +211,18 @@
         </section>
       {/if}
 
+      {#if warnings.length}
+        <div class="banner banner-warn small stack-tight" role="alert" data-testid="cm-warnings">
+          <strong>Check before completing:</strong>
+          <ul class="stack-tight">{#each warnings as w (w)}<li>{w}</li>{/each}</ul>
+          <label class="row"><input type="checkbox" bind:checked={confirmed} /> I’ve checked it: complete anyway</label>
+        </div>
+      {/if}
       {#if error}<p class="field-error" role="alert">{error}</p>{/if}
       <div class="row">
         <span class="grow"></span>
         <button type="button" class="button" onclick={() => (open = false)}>Cancel</button>
-        <button class="button danger-solid" disabled={busy || !navigator.onLine}>{busy ? 'Completing…' : 'Complete run'}</button>
+        <button class="button danger-solid" disabled={busy || !navigator.onLine || replanning || (warnings.length > 0 && !confirmed)}>{busy ? 'Completing…' : 'Complete run'}</button>
       </div>
       {#if !navigator.onLine}<p class="small muted">You’re offline. This run updates stock, so it can only be completed online.</p>{/if}
     </form>

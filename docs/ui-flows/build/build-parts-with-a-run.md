@@ -1,7 +1,7 @@
 # Build parts from stock with a run
 
 **Who:** team member (lead on desktop sometimes) · **How often:** daily to weekly ·
-**Device:** phone in the shop · **Requirements:** MAKE-04 to MAKE-10, RUN-07, STK-06, LBL-02
+**Device:** phone in the shop · **Requirements:** MAKE-04 to MAKE-10, MAKE-12, MAKE-13, RUN-07, STK-06, LBL-02
 
 ## Starting point
 
@@ -15,6 +15,13 @@ shelf; at the end there should be a labelled battery pack in stock. Taps are cou
    ([start a run](../runs/start-a-run.md)).
 2. Run page (`Run.svelte`): if stock is short, a banner "Not enough in stock for this run: …
    You can still work through it."
+   **Get the stock first** (MAKE-12, `lib/run/RunStock.svelte`): a banner "Get the stock before
+   you start: 2 blanks of 6061 round, 4 of 18650 cell." with **Get stock** opens **Get stock for
+   this run**: the same pickers as completion (`lib/run/StockPicks.svelte`), blanks cut from the
+   bar shown on a drawing. **Take stock** takes it; the banner becomes "✓ Taken for this run: 6061
+   round 2 blanks (LT1-2, LT1-3)", and what's left of the bar gets "Cut from raw material, one
+   piece is left: … Print label". From a bar's own page, **Cut** or **Use** with **For a run**
+   does the same for one run (`lib/inventory/RunPick.svelte`).
 3. A step with a **Part used** check (`lib/run/PartCheck.svelte`): "Cells · 18650 cell, 4 ea
    planned". Pick from **Choose from stock…** ("LT1 · 10 ea · Shelf A · use by …"), or type in
    "or type or scan a serial / lot number". Type the quantity ("qty (ea)", not shown for serial
@@ -24,9 +31,13 @@ shelf; at the end there should be a labelled battery pack in stock. Taps are cou
    Completing updates stock and can't be reopened."
    - **Made**: per output, **Good** (the planned amount), **Scrapped** (needs "Why it was
      scrapped"), **Put in** (a location; always starts at the top level), and "serial from SN1".
-   - **Used**: per input, prefilled from the part check, then a measured number, then
-     earliest-expiring stock. Lot, quantity, **✕**, **+ Another**, "Picked 4 of 4", "Only 2 ea in
-     stock".
+   - **Used**: "✓ Taken at the start: …" for what Get stock took; for the rest, prefilled from
+     the part check, then a measured number, then earliest-expiring stock. Lot, quantity, **✕**,
+     **+ Another**, "Picked 4 of 4", "Only 2 ea in stock". What's needed follows **Good** +
+     **Scrapped**: 2 good and 1 scrapped needs 3 blanks, and the pickers refill as the numbers
+     change.
+   - Made more than planned, or picked other than what's needed: a warning lists it, and
+     **Complete run** waits for "I’ve checked it: complete anyway" (MAKE-07).
    - **Install into** (installs), **Mixed** ("Left over or wasted").
    - **Complete run** (red). If anything's short, the error shows here and nothing is posted
      (MAKE-08).
@@ -73,7 +84,11 @@ Using the model in [navigation.md](../navigation.md).
 - **Offline:** every step works; part checks take a typed or scanned code. Completing waits for a
   connection ([offline](../runs/work-on-a-run-offline.md)).
 - **Scrap:** counts as a run issue (MAKE-07, RUN-23).
-- **Lost reply:** a retry is the same completion event, so stock is posted once (INV-02).
+- **Lost reply:** a retry is the same completion event, so stock is posted once (INV-02). The
+  same for Get stock (its `take_id`) and Cancel.
+- **Cancel the run** (MAKE-13): ⋯ → **Cancel run** lists what was taken, each **Back to stock**
+  (default) or **Scrapped**. **Un-cancel run** opens it again with nothing taken: Get stock again.
+  A cancelled run can't be completed.
 
 ## Changes needed
 

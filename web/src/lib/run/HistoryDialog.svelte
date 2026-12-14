@@ -41,7 +41,7 @@
     'comment.edited': (p) => `edited a comment: “${p.text}”`,
     'comment.hidden': () => 'hid a comment',
     'run.completed': () => 'completed the run',
-    'run.inactive_set': (p) => (p.inactive ? 'marked the run inactive' : 'reactivated the run'),
+    'run.inactive_set': (p) => (p.inactive ? 'cancelled the run, or marked it inactive' : 'un-cancelled the run, or reactivated it'),
   };
 
   const labelText: Record<Label | 'rejected', string> = {

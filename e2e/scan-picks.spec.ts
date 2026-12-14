@@ -157,7 +157,7 @@ test('ipn_01 a recipe is numbered with the recipe letter, a material is M_', asy
   await dlg.getByRole('button', { name: 'Raw material' }).click();
   await expect(dlg.getByRole('combobox', { name: 'Category', exact: true })).toHaveCount(0);
   await expect(dlg.getByText('Will be M_00002', { exact: true })).toBeVisible();
-  await expect(dlg).toContainText('Each lot of pieces is filed when it’s added');
+  await expect(dlg).toContainText('each lot of pieces is filed when it’s added');
   await shot(page, '25-new-material-number');
   await dlg.getByRole('button', { name: 'Cancel' }).click();
   // The format settings show the letters; the recipe letter is fixed now a recipe exists.

@@ -6,6 +6,9 @@
   import LocationSelect from './LocationSelect.svelte';
   import PartPicker from './PartPicker.svelte';
   import { recentLocations, recentReasons, useLocation, useReason } from './remember';
+  import RunPick, { type ForRun } from './RunPick.svelte';
+  import { runsApi } from '../run/api';
+  import { uuidv7 } from '../ids';
 
   // STK-05: one operation on one stock item. The server checks everything again and refuses
   // anything that would go below zero (STK-06), with the shortfall.
@@ -28,6 +31,8 @@
   let busy = $state(false);
   let recentLocs = $state<string[]>([]);
   let reasons = $state<string[]>([]);
+  // MAKE-12: a use can be for an open run, which then counts it (no reason needed).
+  let forRun = $state<ForRun | null>(null);
   // One-tap reasons: the usual ones for a count, plus the last few typed here.
   const reasonChips = $derived([...new Set([...(op === 'adjust' ? ['Spot check', 'Cycle count'] : []), ...reasons])].slice(0, 5));
 
@@ -44,6 +49,7 @@
         // A count starts empty, so the old number isn't typed over by accident (count-stock.md).
         qty = '';
         to = reason = error = '';
+        forRun = null;
         unit = u;
         recentLocs = recentLocations(workspaceId);
         reasons = recentReasons(workspaceId);
@@ -81,6 +87,13 @@
           res = await api.stockOp(it.id, op, { ...q, reason: r });
           break;
         case 'use-up':
+          if (forRun) {
+            const canon = view.unit ?? '';
+            if (unit.trim() && unit.trim() !== canon) throw new Error(`For a run, give it in ${canon || 'its own unit'}.`);
+            await runsApi.take(forRun.runId, uuidv7(), [{ key: forRun.key, picks: [{ item_id: it.id, qty: serial ? '1' : qty.trim() }] }]);
+            res = { items: [await api.item(it.id).then((v) => v.item)] };
+            break;
+          }
           res = await api.stockOp(it.id, 'use-up', { ...(serial ? {} : q), reason: r });
           break;
         case 'install':
@@ -152,7 +165,8 @@
         {/if}
         <p class="small muted">Installed items stay on record and can be removed later. Lot and untracked stock is used up instead.</p>
       {/if}
-      {#if op === 'adjust' || op === 'use-up' || op === 'scrap' || op === 'damaged'}
+      {#if op === 'use-up' && view.part}<RunPick {workspaceId} partId={view.part.id} bind:value={forRun} />{/if}
+      {#if op === 'adjust' || (op === 'use-up' && !forRun) || op === 'scrap' || op === 'damaged'}
         <label>Reason{op === 'damaged' ? ' (optional)' : ' (what it was for)'} <input bind:value={reason} maxlength="2000" required={op !== 'damaged'} /></label>
         {#if reasonChips.length}
           <div class="pick-chips" role="group" aria-label="Recent reasons">

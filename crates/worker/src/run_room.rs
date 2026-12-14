@@ -441,6 +441,12 @@ impl RunRoom {
                 measurements,
             )
         };
+        if !self.is_stored(&event.id)?
+            && self.loaded.borrow().as_ref().is_some_and(|l| l.index.state.inactive && !l.index.state.is_completed())
+        {
+            // MAKE-13: its stock went back when it was cancelled.
+            return json_response(&serde_json::json!({ "error": "this run is cancelled: un-cancel it to complete it" }), 409);
+        }
         if stock && !self.is_stored(&event.id)? {
             if self.loaded.borrow().as_ref().is_some_and(|l| l.index.state.is_completed()) {
                 return json_response(&serde_json::json!({ "error": "this run is already complete" }), 409);
@@ -695,6 +701,25 @@ struct SubmitBody {
     connect_wall_ms: Option<u64>,
 }
 
+/// MAKE-12: stock taken for this run before it's done.
+#[derive(Deserialize)]
+struct TakeBody {
+    take_id: String,
+    workspace_id: String,
+    title: String,
+    inputs: serde_json::Value,
+}
+
+/// MAKE-13: cancel a run: its stock goes back (or is scrapped, line by line), then it's inactive.
+#[derive(Deserialize)]
+struct CancelBody {
+    event: EventDraft,
+    workspace_id: String,
+    title: String,
+    #[serde(default)]
+    lines: serde_json::Value,
+}
+
 impl DurableObject for RunRoom {
     fn new(state: State, env: Env) -> Self {
         Self { state, env, loaded: RefCell::new(None) }
@@ -745,6 +770,19 @@ impl DurableObject for RunRoom {
             }
             (Method::Post, "/events") => {
                 let body: SubmitBody = req.json().await?;
+                // MAKE-13: a run that touches stock is cancelled through /cancel, which gives its
+                // stock back first; never by a bare event (nor one queued offline).
+                let open_stock = self
+                    .loaded
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(|l| l.content.make.as_ref().is_some_and(|m| m.touches_stock()) && !l.index.state.is_completed());
+                if open_stock && body.events.iter().any(|e| matches!(e.body, EventBody::RunInactiveSet { inactive: true })) {
+                    return json_response(
+                        &serde_json::json!({ "error": "cancel this run from its menu, online: its stock goes back first" }),
+                        409,
+                    );
+                }
                 let (results, changed) = self.submit(body.events, &actor, role, body.connect_wall_ms, false, false).await?;
                 if changed {
                     self.broadcast(&self.payload_json()?);
@@ -756,9 +794,64 @@ impl DurableObject for RunRoom {
                 let count = self.index_comments(&db).await?;
                 json_response(&serde_json::json!({ "comments": count }), 200)
             }
+            (Method::Post, "/take") => {
+                let body: TakeBody = req.json().await?;
+                if role.is_none_or(|r| !r.can_edit()) {
+                    return json_response(&serde_json::json!({ "error": "no_access" }), 403);
+                }
+                let (spec, run_id, refusal) = {
+                    let guard = self.loaded.borrow();
+                    let l = guard.as_ref().ok_or_else(|| Error::RustError("run not created".into()))?;
+                    let refusal = if l.index.state.is_completed() {
+                        Some("this run is complete")
+                    } else if l.index.state.inactive {
+                        Some("this run is cancelled: un-cancel it first")
+                    } else if !l.content.make.as_ref().is_some_and(|m| m.touches_stock()) {
+                        Some("this run doesn't use stock")
+                    } else {
+                        None
+                    };
+                    (l.content.make.clone().unwrap_or_default(), l.meta.run_id.clone(), refusal)
+                };
+                if let Some(e) = refusal {
+                    return json_response(&serde_json::json!({ "error": e }), 409);
+                }
+                let post = serde_json::json!({ "take_id": body.take_id, "run_id": run_id, "title": body.title, "spec": spec, "inputs": body.inputs });
+                self.workspace_call(&body.workspace_id, &actor, &header(&req, "X-Session-Name"), "take", post).await
+            }
+            (Method::Post, "/cancel") => {
+                let body: CancelBody = req.json().await?;
+                if role.is_none_or(|r| !r.can_edit()) {
+                    return json_response(&serde_json::json!({ "error": "no_access" }), 403);
+                }
+                if !matches!(body.event.body, EventBody::RunInactiveSet { inactive: true }) {
+                    return json_response(&serde_json::json!({ "error": "expected a run.inactive_set event" }), 400);
+                }
+                let (stock, run_id) = {
+                    let guard = self.loaded.borrow();
+                    let l = guard.as_ref().ok_or_else(|| Error::RustError("run not created".into()))?;
+                    (l.content.make.as_ref().is_some_and(|m| m.touches_stock()) && !l.index.state.is_completed(), l.meta.run_id.clone())
+                };
+                if stock {
+                    let post = serde_json::json!({ "run_id": run_id, "title": body.title, "lines": body.lines });
+                    let resp = self.workspace_call(&body.workspace_id, &actor, &header(&req, "X-Session-Name"), "release", post).await?;
+                    if resp.status_code() != 200 {
+                        return Ok(resp);
+                    }
+                }
+                let (results, changed) = self.submit(vec![body.event], &actor, role, None, false, false).await?;
+                if changed {
+                    self.broadcast(&self.payload_json()?);
+                }
+                json_response(&serde_json::json!({ "results": results }), 200)
+            }
             (Method::Get, "/make") => {
                 let ws = header(&req, "X-Workspace-Id");
                 let mut body = self.plan_body()?;
+                // MAKE-07: what was made, so what was used is planned for that.
+                if let Some(made) = req.url()?.query_pairs().find(|(k, _)| k == "made").map(|(_, v)| v.to_string()) {
+                    body["made"] = serde_json::json!(made.split(',').take(20).map(str::to_string).collect::<Vec<_>>());
+                }
                 let db = d1(&self.env).map_err(api_err)?;
                 crate::labels::resolve_pick_codes(&db, &ws, &mut body).await.map_err(api_err)?;
                 let resp = self.workspace_call(&ws, &actor, &header(&req, "X-Session-Name"), "plan", body).await?;

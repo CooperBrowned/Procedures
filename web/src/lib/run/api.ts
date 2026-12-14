@@ -5,7 +5,7 @@ import { api, type Role } from '../api';
 import type { NodeDef, RevisionContent } from '../editor/content';
 import type { Hlc } from '../ids';
 import type { EventDraft, ImageAttachment, Label, MakeOutcome, PartPick, StoredEvent } from './events';
-import type { MakeDerived, Tracking } from '../inventory/api';
+import type { MakeDerived, MakeInput, Tracking } from '../inventory/api';
 
 export interface RunSummary {
   id: string;
@@ -138,7 +138,21 @@ export interface PickLine {
   kerf?: string;
 }
 
-export interface MakePlan extends MakeDerived {
+/** MAKE-12: one thing taken for a run at the start (a blank is its own piece). */
+export interface RunTaken {
+  id: string;
+  key: string;
+  item_id: string;
+  qty: string;
+  location_id: string;
+  label: string;
+}
+
+/** A run's input, with what's been taken for it already (MAKE-12). */
+export type PlanInput = MakeInput & { taken: RunTaken[]; taken_qty: string; remaining: string; takeable: boolean };
+
+export interface MakePlan extends Omit<MakeDerived, 'inputs'> {
+  inputs: PlanInput[];
   picks: PickLine[];
   output_plan: { tracking: Tracking; next: string | null }[];
   mixes: { part_id: string; name: string | null; mixed: string; unit: string | null }[];
@@ -151,6 +165,8 @@ export interface MakeCompletion {
   outputs: { index: number; good: string; scrapped?: string; reason?: string; location_id: string }[];
   install_into?: string;
   mixes?: { part_id: string; waste: string }[];
+  /** MAKE-07: more was made (good + scrapped) than planned, and the person confirmed it. */
+  over_plan?: boolean;
 }
 
 export interface RunFilters {
@@ -225,7 +241,13 @@ export const runsApi = {
   /** UI-07: runs by serial ("Seal check Rev A Run 3") or name. */
   search: (q: string) => api<RunSummary[]>(`/api/runs/search?q=${encodeURIComponent(q)}`),
   /** MAKE-06/07: the build check and the pre-filled pick panel. */
-  make: (id: string) => api<MakePlan>(`/api/runs/${seg(id)}/make`),
+  make: (id: string, made?: string[]) => api<MakePlan>(`/api/runs/${seg(id)}/make${made ? `?made=${made.map((m) => encodeURIComponent(m)).join(',')}` : ''}`),
+  /** MAKE-12: take (pick, cut, use) a run's stock before it's done. Idempotent on `take_id`. */
+  take: (id: string, take_id: string, inputs: MakeCompletion['inputs']) =>
+    api<{ taken: RunTaken[]; offcuts: string[]; replayed: boolean }>(`/api/runs/${seg(id)}/take`, { method: 'POST', body: JSON.stringify({ take_id, inputs }) }),
+  /** MAKE-13: cancel a run that uses stock: each line taken back to stock, or scrapped. */
+  cancel: (id: string, event: EventDraft, lines: { id: string; as: 'good' | 'scrap' }[]) =>
+    api<{ results: EventResult[] }>(`/api/runs/${seg(id)}/cancel`, { method: 'POST', body: JSON.stringify({ event, lines }) }),
   /** MAKE-07/08: online-only completion; stock posting and completion together or not at all. */
   complete: (id: string, event: EventDraft, completion: MakeCompletion | null) =>
     api<{ results: EventResult[]; outcome?: MakeOutcome }>(`/api/runs/${seg(id)}/complete`, { method: 'POST', body: JSON.stringify({ event, completion }) }),

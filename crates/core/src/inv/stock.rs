@@ -263,7 +263,7 @@ pub enum StockOp {
         reason: Option<String>,
         used_for: Option<UsedFor>,
     },
-    /// MAKE-12: stock taken for a run that was cancelled goes back: what was used of an item is
+    /// MAKE-13: stock taken for a run that was cancelled goes back: what was used of an item is
     /// added back to it, and an item used up is back in stock at `location_id`.
     Return {
         item_id: String,
@@ -1074,10 +1074,16 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn make_12_stock_taken_for_a_cancelled_run_goes_back() {
+    fn make_13_stock_taken_for_a_cancelled_run_goes_back() {
         let s = state(vec![item("cells", "p-cell", Tracking::Lot, "10")]);
-        let used = |q: &str| StockOp::UseUp { item_id: "cells".into(), qty: super::tests::q(q), reason: None, used_for: Some(UsedFor::Run("r".into())) };
-        let back = |q: &str| StockOp::Return { item_id: "cells".into(), qty: super::tests::q(q), location_id: "bench".into(), run_id: "r".into() };
+        let used = |q: &str| StockOp::UseUp {
+            item_id: "cells".into(),
+            qty: super::tests::q(q),
+            reason: None,
+            used_for: Some(UsedFor::Run("r".into())),
+        };
+        let back =
+            |q: &str| StockOp::Return { item_id: "cells".into(), qty: super::tests::q(q), location_id: "bench".into(), run_id: "r".into() };
         // Some used: added back where it is.
         let s = apply_batch(&s, &[used("4")]).unwrap();
         let s2 = apply_batch(&s, &[back("4")]).unwrap();
@@ -1090,7 +1096,9 @@ pub(crate) mod tests {
         assert_eq!((it.qty, it.status, it.location_id.as_deref()), (q("6"), Status::Ok, Some("bench")));
         // Never nothing; never into a scrapped item.
         assert_eq!(apply_batch(&s, &[back("0")]).unwrap_err().1, StockError::NotPositive);
-        let scrapped = apply_batch(&s, &[StockOp::SetStatus { item_id: "cells".into(), status: Status::Scrapped, reason: Some("dropped".into()) }]).unwrap();
+        let scrapped =
+            apply_batch(&s, &[StockOp::SetStatus { item_id: "cells".into(), status: Status::Scrapped, reason: Some("dropped".into()) }])
+                .unwrap();
         assert_eq!(apply_batch(&scrapped, &[back("1")]).unwrap_err().1, StockError::WrongStatus(Status::Scrapped));
     }
 
