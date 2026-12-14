@@ -469,6 +469,15 @@ fn run_14_events_record_who_when_where() {
     assert_eq!(e.tz, "America/New_York");
     assert!(e.received_ms > 0);
     assert_eq!(crate::event::verify_chain(&h.events).unwrap(), e.hash);
+    // HIST-03: the stored log checks as written; a changed byte is caught at its event.
+    let mut texts: Vec<String> = h.events.iter().map(|e| serde_json::to_string(e).unwrap()).collect();
+    fn refs(t: &[String]) -> Vec<&str> {
+        t.iter().map(String::as_str).collect()
+    }
+    assert_eq!(crate::event::verify_stored(&refs(&texts)).unwrap(), e.hash);
+    let last = texts.len() - 1;
+    texts[last] = texts[last].replace("America/New_York", "America/Chicago");
+    assert_eq!(crate::event::verify_stored(&refs(&texts)), Err(texts.len() as u64));
 }
 
 #[test]

@@ -3,7 +3,7 @@
 //! run's completion postings) is a single entry, so it is atomic in history as well as state.
 
 use super::stock::StockOp;
-use crate::hash::sha256_tagged;
+use crate::hash::{hash_as_written, sha256_tagged};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -141,14 +141,39 @@ impl LedgerEntry {
 
 /// STK-11: check a run of consecutive entries. Returns the `seq` of the first bad entry.
 /// `before` is the hash the first entry should chain from (`GENESIS` for a full log).
+/// Each entry is hashed as it's encoded now, so this suits entries made by this build; stored
+/// entries are checked as they were written, with [`verify_stored`].
 pub fn verify_chain(entries: &[LedgerEntry], before: &str) -> Result<(), u64> {
+    check(entries.iter().map(|e| (e, e.compute_hash())), before)
+}
+
+/// STK-11: check stored entries (the text each was written as, in order) against the hash each
+/// was sealed with. An entry's hash covers its text up to its own `hash`, exactly as written, so
+/// a field added to an op later (RAW-14's `kept`) doesn't make older entries look altered, and any
+/// change to a stored entry still does. Text that won't parse is reported as the entry after the
+/// last good one.
+pub fn verify_stored(rows: &[&str], before: &str) -> Result<(), u64> {
+    let mut entries = Vec::with_capacity(rows.len());
+    for (n, raw) in rows.iter().enumerate() {
+        let Ok(e) = serde_json::from_str::<LedgerEntry>(raw) else {
+            return Err(entries.last().map_or(n as u64 + 1, |(e, _): &(LedgerEntry, String)| e.seq + 1));
+        };
+        let hashed = hash_as_written(raw, &e.hash).unwrap_or_else(|| e.compute_hash());
+        entries.push((e, hashed));
+    }
+    check(entries.iter().map(|(e, h)| (e, h.clone())), before)
+}
+
+fn check<'a>(entries: impl Iterator<Item = (&'a LedgerEntry, String)>, before: &str) -> Result<(), u64> {
     let mut prev = before.to_string();
-    let first = entries.first().map_or(1, |e| e.seq);
-    for (expected_seq, e) in (first..).zip(entries) {
-        if e.seq != expected_seq || e.prev_hash != prev || e.hash != e.compute_hash() {
+    let mut expected_seq = None;
+    for (e, hashed) in entries {
+        let want = *expected_seq.get_or_insert(e.seq);
+        if e.seq != want || e.prev_hash != prev || e.hash != hashed {
             return Err(e.seq);
         }
         prev = e.hash.clone();
+        expected_seq = Some(want + 1);
     }
     Ok(())
 }
@@ -200,6 +225,41 @@ mod tests {
         let mut c = chain(5);
         c.remove(1);
         assert_eq!(verify_chain(&c, GENESIS), Err(3), "a removed entry breaks the sequence");
+    }
+
+    /// STK-11: stored entries are checked as written. A cut stored before RAW-14 has no `kept`;
+    /// one stored by the first RAW-14 build has `"kept":null`; both still verify. Any change to
+    /// the stored text breaks the chain.
+    #[test]
+    fn stk_11_stored_entries_verify_as_written() {
+        let c = chain(4);
+        let mut rows: Vec<String> = c.iter().map(|e| serde_json::to_string(e).unwrap()).collect();
+        assert_eq!(verify_stored(&rows.iter().map(String::as_str).collect::<Vec<_>>(), GENESIS), Ok(()));
+
+        // Seal a cut over text in each older shape, as those builds wrote it.
+        let cut = |kept: &str| {
+            format!(
+                r#"{{"seq":5,"id":"e4","workspace_id":"w1","actor_user_id":"u1","at_ms":2000,"type":"stock.batch","payload":{{"ops":[{{"op":"cut","item_id":"bar","blank":{{"shape":"round","l":"101.6","d":"25.4"}},"at":{{"at":"end"}},"kerf":"3.175","offcut_id":null,"piece":null,"scrap_rest":false,"reason":"fin","used_for":null{kept}}}],"run_id":null,"note":null}},"prev_hash":"{}""#,
+                c[3].hash
+            )
+        };
+        for kept in ["", r#","kept":null"#] {
+            let text = cut(kept);
+            let parsed = serde_json::from_str::<LedgerEntry>(&format!("{text},\"hash\":\"x\"}}"));
+            assert!(parsed.is_ok(), "the older cut must still read: {parsed:?}");
+            let sealed = format!("{text},\"hash\":\"{}\"}}", sha256_tagged(format!("{text}}}").as_bytes()));
+            let mut all = rows.clone();
+            all.push(sealed.clone());
+            let refs: Vec<&str> = all.iter().map(String::as_str).collect();
+            assert_eq!(verify_stored(&refs, GENESIS), Ok(()), "kept as {kept:?}");
+            // The same text with its reason changed is caught.
+            all[4] = sealed.replace(r#""reason":"fin""#, r#""reason":"fun""#);
+            let refs: Vec<&str> = all.iter().map(String::as_str).collect();
+            assert_eq!(verify_stored(&refs, GENESIS), Err(5));
+        }
+
+        rows[1] = rows[1].replace("\"u1\"", "\"u2\"");
+        assert_eq!(verify_stored(&rows.iter().map(String::as_str).collect::<Vec<_>>(), GENESIS), Err(2));
     }
 
     #[test]

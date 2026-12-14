@@ -298,7 +298,8 @@ pub enum StockOp {
         reason: Option<String>,
         used_for: Option<UsedFor>,
         /// RAW-14: the piece cut off is kept, as a new piece of the lot, instead of used.
-        #[serde(default)]
+        /// Left out when there's none, so a cut is written as it was before RAW-14.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         kept: Option<NewPiece>,
     },
 }

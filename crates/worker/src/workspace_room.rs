@@ -25,7 +25,7 @@ use procedures_core::inv::bom::{line_flags, rollup, BomLine, Catalog, Key, MemCa
 use procedures_core::inv::export::{self, Label};
 use procedures_core::inv::ipn::{parse_bare_number, IpnError, Kind, Scheme, YearTree};
 use procedures_core::inv::kicad::{self, KicadLine};
-use procedures_core::inv::ledger::{verify_chain, LedgerBody, LedgerEntry, GENESIS};
+use procedures_core::inv::ledger::{verify_stored, LedgerBody, LedgerEntry, GENESIS};
 use procedures_core::inv::order::{natural_cmp, PartSort};
 use procedures_core::inv::part::{check_required, create, missing_required, param_matches, NewPart, Part, PartError, Source};
 use procedures_core::inv::qty::Qty;
@@ -1430,10 +1430,16 @@ impl WorkspaceRoom {
                     json: String,
                 }
                 let rows: Vec<Row> = self.sql().exec("SELECT json FROM ledger ORDER BY seq", None)?.to_array()?;
-                let entries: Vec<LedgerEntry> =
-                    rows.iter().map(|r| serde_json::from_str(&r.json)).collect::<std::result::Result<_, _>>()?;
-                match verify_chain(&entries, GENESIS) {
-                    Ok(()) => reply(&json!({ "ok": true, "entries": entries.len(), "head": entries.last().map(|e| e.hash.clone()) }), 200),
+                // Each entry is checked as it was written, not as this build would write it.
+                let texts: Vec<&str> = rows.iter().map(|r| r.json.as_str()).collect();
+                match verify_stored(&texts, GENESIS) {
+                    Ok(()) => {
+                        let head = match texts.last() {
+                            Some(t) => Some(serde_json::from_str::<LedgerEntry>(t)?.hash),
+                            None => None,
+                        };
+                        reply(&json!({ "ok": true, "entries": texts.len(), "head": head }), 200)
+                    }
                     Err(seq) => reply(&json!({ "ok": false, "broken_at": seq }), 200),
                 }
             }

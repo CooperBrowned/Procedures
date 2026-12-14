@@ -13,7 +13,7 @@
 
 use crate::db::{audit, d1, first, n, opt, s, stmt, User, USER_COLUMNS};
 use procedures_core::access::Role;
-use procedures_core::event::{verify_chain, Event, EventBody, EventDraft, EventStatus, MakeOutcome};
+use procedures_core::event::{verify_stored, Event, EventBody, EventDraft, EventStatus, MakeOutcome};
 use procedures_core::revision::{RevisionContent, VerificationKind};
 use procedures_core::run::{ingest_indexed, Decision, IngestContext, Issue, Progress, Remaining, RunIndex, RunState};
 use serde::{Deserialize, Serialize};
@@ -198,12 +198,17 @@ impl RunRoom {
 
     /// The whole log, oldest first. Only for history and the rare out-of-order event.
     fn read_log(&self) -> Result<Vec<Event>> {
+        Ok(self.read_log_text()?.iter().map(|t| serde_json::from_str(t)).collect::<serde_json::Result<Vec<Event>>>()?)
+    }
+
+    /// The log as stored, each event's text as it was written (HIST-03 checks these).
+    fn read_log_text(&self) -> Result<Vec<String>> {
         #[derive(Deserialize)]
         struct E {
             json: String,
         }
         let rows: Vec<E> = self.sql().exec("SELECT json FROM events ORDER BY seq", None)?.to_array()?;
-        Ok(rows.into_iter().map(|e| serde_json::from_str(&e.json)).collect::<serde_json::Result<Vec<Event>>>()?)
+        Ok(rows.into_iter().map(|e| e.json).collect())
     }
 
     fn save_index(&self, index: &RunIndex) -> Result<()> {
@@ -754,11 +759,12 @@ impl DurableObject for RunRoom {
                 Ok(Response::ok(self.payload_json()?)?.with_headers(headers))
             }
             (Method::Get, "/events") => {
-                let events = self.read_log()?;
+                let texts = self.read_log_text()?;
+                let events = texts.iter().map(|t| serde_json::from_str(t)).collect::<serde_json::Result<Vec<Event>>>()?;
                 let guard = self.loaded.borrow();
                 let l = guard.as_ref().expect("loaded");
-                // HIST-03: verify the whole chain on every history read.
-                let verified = verify_chain(&events);
+                // HIST-03: verify the whole chain, as written, on every history read.
+                let verified = verify_stored(&texts.iter().map(String::as_str).collect::<Vec<_>>());
                 json_response(
                     &serde_json::json!({
                         "events": events,

@@ -326,9 +326,26 @@ impl Event {
 /// Verify a run's chain in server order. Returns the head hash, or the `seq` of the first
 /// event that doesn't verify (HIST-03).
 pub fn verify_chain(events: &[Event]) -> Result<String, u64> {
+    check_chain(events.iter().map(|e| (e, e.compute_hash())))
+}
+
+/// HIST-03: check a run's stored log (each event's text, in order) as it was written, so an
+/// event type that gains a field later doesn't make older events look altered. Returns the head
+/// hash, or the `seq` of the first bad event (text that won't parse counts as the next one).
+pub fn verify_stored(rows: &[&str]) -> Result<String, u64> {
+    let mut events: Vec<(Event, String)> = Vec::with_capacity(rows.len());
+    for (n, raw) in rows.iter().enumerate() {
+        let Ok(e) = serde_json::from_str::<Event>(raw) else { return Err(n as u64 + 1) };
+        let hashed = crate::hash::hash_as_written(raw, &e.hash).unwrap_or_else(|| e.compute_hash());
+        events.push((e, hashed));
+    }
+    check_chain(events.iter().map(|(e, h)| (e, h.clone())))
+}
+
+fn check_chain<'a>(events: impl Iterator<Item = (&'a Event, String)>) -> Result<String, u64> {
     let mut prev = String::new();
-    for (i, e) in events.iter().enumerate() {
-        if e.seq != i as u64 + 1 || e.prev_hash != prev || e.compute_hash() != e.hash {
+    for (i, (e, hashed)) in events.enumerate() {
+        if e.seq != i as u64 + 1 || e.prev_hash != prev || hashed != e.hash {
             return Err(e.seq);
         }
         prev = e.hash.clone();
