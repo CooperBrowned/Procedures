@@ -17,7 +17,7 @@ describe('UI-09 recent', () => {
     expect((await editor.post(`/api/invites/${token}/accept`)).status).toBe(200);
 
     const p = await lockedProcedure(admin, 'Recent igniter');
-    expect((await admin.post(`/api/procedures/${p.procedureId}/move`, { folder_id: null, workspace_id: ws })).status).toBe(200);
+    expect((await admin.post(`/api/procedures/${p.procedureId}/move`, { workspace_id: ws })).status).toBe(200);
     await tick();
     const other = (await admin.post('/api/procedures', { title: 'Recent other', workspace_id: ws })).body.id as string;
     await tick();

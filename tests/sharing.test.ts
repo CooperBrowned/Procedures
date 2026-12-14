@@ -1,14 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { Client, email, ROOT_ADMIN, sql } from './client';
 
-async function newProcedure(c: Client, title: string, folder_id?: string): Promise<string> {
-  const res = await c.post('/api/procedures', { title, folder_id });
-  expect(res.status).toBe(201);
-  return res.body.id;
-}
-
-async function newFolder(c: Client, name: string, parent_id?: string): Promise<string> {
-  const res = await c.post('/api/folders', { name, parent_id });
+async function newProcedure(c: Client, title: string): Promise<string> {
+  const res = await c.post('/api/procedures', { title });
   expect(res.status).toBe(201);
   return res.body.id;
 }
@@ -70,19 +64,18 @@ describe('share modes (SHR-02)', () => {
 });
 
 describe('access rules', () => {
-  it('SHR-01 folder grants reach nested procedures; highest role wins across paths', async () => {
+  it('SHR-01 a share on the procedure gives that role; changing it changes the role', async () => {
     const owner = await Client.login(email('example.test'));
     const memberEmail = email('example.test');
     const member = await Client.login(memberEmail);
-    const top = await newFolder(owner, 'Top');
-    const sub = await newFolder(owner, 'Sub', top);
-    const id = await newProcedure(owner, 'Deep', sub);
+    const id = await newProcedure(owner, 'Shared directly');
     expect(await roleOn(member, id)).toBe(403);
-
-    await owner.post(`/api/folders/${top}/shares`, { kind: 'email', email: memberEmail, role: 'viewer' });
+    await owner.post(`/api/procedures/${id}/shares`, { kind: 'email', email: memberEmail, role: 'viewer' });
     expect(await roleOn(member, id)).toBe('viewer');
     await owner.post(`/api/procedures/${id}/shares`, { kind: 'email', email: memberEmail, role: 'editor' });
     expect(await roleOn(member, id)).toBe('editor');
+    // Folders are retired (0012): a leftover folder grant gives nothing.
+    expect((await owner.post('/api/folders/x/shares', { kind: 'email', email: memberEmail, role: 'editor' })).status).toBe(404);
   });
 
   it('SHR-03 sharing with an email that has no account activates on first sign-in', async () => {
@@ -102,12 +95,10 @@ describe('access rules', () => {
     const friendEmail = email('example.test');
     const friend = await Client.login(friendEmail);
     const id = await newProcedure(owner, 'Shared proc');
-    const f = await newFolder(owner, 'Shared folder');
     await owner.post(`/api/procedures/${id}/shares`, { kind: 'email', email: friendEmail, role: 'viewer' });
-    await owner.post(`/api/folders/${f}/shares`, { kind: 'email', email: friendEmail, role: 'viewer' });
     const shared = (await friend.get('/api/shared')).body;
     expect(shared.procedures.map((p: { id: string }) => p.id)).toContain(id);
-    expect(shared.folders.map((p: { id: string }) => p.id)).toContain(f);
+    expect(shared.folders).toBeUndefined();
   });
 
   it('SHR-08 revoking access takes effect immediately', async () => {

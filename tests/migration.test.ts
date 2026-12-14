@@ -83,8 +83,8 @@ describe('Production upgrade (M19)', () => {
     expect(later[0]).toBe('0004_workspaces.sql');
     for (const f of later) run(db, f);
 
-    // Nothing lost.
-    for (const [t, n] of Object.entries(before)) expect(count(db, t), t).toBe(n);
+    // Nothing lost (0012 adds grants: what folders gave, now on their procedures).
+    for (const [t, n] of Object.entries(before)) expect(count(db, t), t).toBe(t === 'grants' ? n + 2 : n);
     // WS-03: a personal workspace, with its owner as the only member and an admin, for each
     // user with something of their own at the top level. Cy has nothing, so gets none.
     const personal = db.prepare('SELECT w.personal_owner_id AS owner, m.user_id AS member, m.role FROM workspaces w JOIN workspace_members m ON m.workspace_id = w.id ORDER BY owner').all();
@@ -107,12 +107,25 @@ describe('Production upgrade (M19)', () => {
     expect(where('procedures', 'p-ben')).toBe(ws('u2'));
     expect(where('procedures', 'p-root-a')).toBe(ws('u1'));
     expect(where('procedures', 'p-ben-root')).toBe(ws('u2'));
-    // Grants, revisions and runs are untouched; the later tables exist.
-    expect(db.prepare('SELECT id, subject_kind, subject_id FROM grants ORDER BY id').all()).toEqual([
+    // Grants, revisions and runs are kept; the later tables exist.
+    expect(db.prepare("SELECT id, subject_kind, subject_id FROM grants WHERE id LIKE 'g_' ORDER BY id").all()).toEqual([
       { id: 'g1', subject_kind: 'user', subject_id: 'u2' },
       { id: 'g2', subject_kind: 'org', subject_id: 'org1' },
       { id: 'g3', subject_kind: 'email', subject_id: 'pending@example.test' },
     ]);
+    // PROC-11 (0012): folders are retired, unused and kept. What they gave is now on each
+    // procedure: Ada's share of her tree with Ben reaches p-deep, and Ada (owner of the folders
+    // around Ben's p-ben-in-a) edits it. Nobody gets a share of their own procedure.
+    expect(count(db, 'procedures WHERE folder_id IS NOT NULL')).toBe(0);
+    expect(count(db, 'folders WHERE inactive = 0')).toBe(0);
+    expect(
+      db.prepare("SELECT resource_id, subject_kind, subject_id, role FROM grants WHERE resource_type = 'procedure' AND id NOT LIKE 'g_' ORDER BY resource_id").all(),
+    ).toEqual([
+      { resource_id: 'p-ben-in-a', subject_kind: 'user', subject_id: 'u1', role: 'editor' },
+      { resource_id: 'p-deep', subject_kind: 'user', subject_id: 'u2', role: 'editor' },
+    ]);
+    expect(count(db, 'procedures WHERE category_id IS NOT NULL')).toBe(0);
+    expect(count(db, 'runs WHERE category_id IS NOT NULL')).toBe(0);
     expect(count(db, 'image_ws_refs')).toBe(0);
     expect(count(db, 'qr_codes')).toBe(0);
     expect(count(db, 'views')).toBe(0);

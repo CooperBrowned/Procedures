@@ -111,29 +111,25 @@ async fn route(req: Request, env: &Env) -> std::result::Result<Response, ApiErro
         (Method::Post, ["api", "workspaces", id, "qr"]) => labels::codes(req, env, id).await,
         (Method::Get, ["api", "q", code]) => labels::resolve(&req, env, code).await,
         (Method::Get, ["api", "offline", "manifest"]) => library::offline_manifest(&req, env).await,
-        (Method::Post, ["api", "folders"]) => library::create_folder(req, env).await,
-        (Method::Get, ["api", "folders", id]) => library::folder(&req, env, id).await,
         (Method::Post, ["api", "procedures"]) => library::create_procedure(req, env).await,
         (Method::Get, ["api", "procedures", id]) => library::procedure(&req, env, id).await,
         (Method::Get, ["api", "procedures", id, "activity"]) => library::activity(&req, env, id).await,
         (Method::Post, ["api", "procedures", id, "viewed"]) => library::viewed(&req, env, id).await,
-        (Method::Patch, ["api", plural @ ("procedures" | "folders"), id]) => {
-            library::update_item(req, env, library::kind_from_plural(plural)?, id).await
-        }
-        (Method::Post, ["api", plural @ ("procedures" | "folders"), id, "move"]) => {
+        (Method::Patch, ["api", plural @ "procedures", id]) => library::update_item(req, env, library::kind_from_plural(plural)?, id).await,
+        (Method::Post, ["api", plural @ "procedures", id, "move"]) => {
             library::move_item(req, env, library::kind_from_plural(plural)?, id).await
         }
 
-        (Method::Get, ["api", plural @ ("procedures" | "folders"), id, "shares"]) => {
+        (Method::Get, ["api", plural @ "procedures", id, "shares"]) => {
             sharing::list(&req, env, library::kind_from_plural(plural)?, id).await
         }
-        (Method::Post, ["api", plural @ ("procedures" | "folders"), id, "shares"]) => {
+        (Method::Post, ["api", plural @ "procedures", id, "shares"]) => {
             sharing::add(req, env, library::kind_from_plural(plural)?, id).await
         }
-        (Method::Delete, ["api", plural @ ("procedures" | "folders"), id, "shares", grant]) => {
+        (Method::Delete, ["api", plural @ "procedures", id, "shares", grant]) => {
             sharing::remove(req, env, library::kind_from_plural(plural)?, id, grant).await
         }
-        (Method::Post, ["api", plural @ ("procedures" | "folders"), id, "owner"]) => {
+        (Method::Post, ["api", plural @ "procedures", id, "owner"]) => {
             sharing::transfer(req, env, library::kind_from_plural(plural)?, id).await
         }
         (Method::Post, ["api", "access-requests"]) => sharing::request_access(req, env).await,
@@ -153,6 +149,7 @@ async fn route(req: Request, env: &Env) -> std::result::Result<Response, ApiErro
 
         (Method::Post, ["api", "runs"]) => runs::create(req, env).await,
         (Method::Get, ["api", "runs", id]) => runs::get(&req, env, id).await,
+        (Method::Patch, ["api", "runs", id]) => runs::file(req, env, id).await,
         (Method::Get, ["api", "runs", id, "events"]) => runs::events(&req, env, id).await,
         (Method::Post, ["api", "runs", id, "events"]) => runs::submit(req, env, id).await,
         (Method::Get, ["api", "runs", id, "make"]) => runs::make(&req, env, id).await,

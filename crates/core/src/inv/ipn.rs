@@ -153,7 +153,7 @@ pub enum IpnError {
     RevisionMismatch,
     #[error("\"{0}\" isn't a part number in this workspace")]
     Undecodable(String),
-    #[error("{0} has parts or pieces filed in it, so it stays (and parts stay in a category with no subcategories): move them first")]
+    #[error("{0} has parts, pieces, procedures or runs filed in it, so it stays (and parts stay in a category with no subcategories): move them first")]
     InUse(String),
 }
 

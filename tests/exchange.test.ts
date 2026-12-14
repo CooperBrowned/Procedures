@@ -28,7 +28,7 @@ function render(content: unknown, meta: Record<string, unknown> = {}, extras: un
   );
 }
 
-const importMd = (c: Client, md: string, folder?: string) => c.req('POST', `/api/import${folder ? `?folder_id=${folder}` : ''}`, md);
+const importMd = (c: Client, md: string, query = '') => c.req('POST', `/api/import${query}`, md);
 
 async function draftContent(c: Client, procedureId: string) {
   const rev = (await c.get(`/api/procedures/${procedureId}`)).body.revisions[0];
@@ -59,15 +59,17 @@ describe('export and import (M8)', () => {
     expect(audit).toEqual(expect.arrayContaining(['procedure.imported', 'revision.created']));
   });
 
-  it('EXP-04 imports land in the chosen folder and only where the importer can edit', async () => {
-    const folder = (await owner.post('/api/folders', { name: 'Imports' })).body.id;
+  it('EXP-04 imports land in the chosen workspace and category, only where the importer can edit', async () => {
+    const ws = (await owner.post('/api/workspaces', { name: 'Imports' })).body.id as string;
+    await owner.put(`/api/workspaces/${ws}/inv/tree`, { level_widths: [1], categories: [{ id: 'imp', parent_id: null, code: 'I', name: 'Imported' }] });
     const md = render({ steps: [] });
-    const res = await importMd(owner, md, folder);
+    const res = await importMd(owner, md, `?workspace_id=${ws}&category_id=imp`);
     expect(res.status).toBe(201);
-    expect((await owner.get(`/api/procedures/${res.body.id}`)).body.breadcrumb.at(-1).id).toBe(folder);
+    expect((await owner.get(`/api/procedures/${res.body.id}`)).body).toMatchObject({ category_id: 'imp', workspace: { id: ws } });
+    expect((await importMd(owner, md, `?workspace_id=${ws}&category_id=nope`)).status).toBe(400);
 
     const stranger = await Client.login(email('example.org', 'importer'));
-    expect([403, 404]).toContain((await importMd(stranger, md, folder)).status);
+    expect([403, 404]).toContain((await importMd(stranger, md, `?workspace_id=${ws}`)).status);
   });
 
   it('EXP-04 run exports are refused', async () => {

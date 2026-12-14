@@ -209,7 +209,7 @@ describe('parts (PART-01..24)', () => {
     // It can't go, or get sub-categories.
     const gone = await admin.put(inv(ws, 'tree'), { level_widths: t.level_widths, categories: recoded.filter((c: any) => c.id !== 'cat-av') });
     expect(gone.status).toBe(400);
-    expect(gone.body.error).toMatch(/Avionics has parts or pieces filed in it/);
+    expect(gone.body.error).toMatch(/Avionics has parts, pieces, procedures or runs filed in it/);
     const sub = [...recoded, { id: 'cat-av-x', parent_id: 'cat-av', code: 'XX', name: 'Sub' }];
     expect((await admin.put(inv(ws, 'tree'), { level_widths: [...t.level_widths, 2], categories: sub })).status).toBe(400);
   });

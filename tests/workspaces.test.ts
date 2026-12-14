@@ -71,8 +71,7 @@ describe('workspaces (WS-01..04)', () => {
     const ws = await newWorkspace(admin);
     expect((await admin.get('/api/workspaces')).body.find((w: any) => w.id === ws)).toMatchObject({ role: 'admin', personal: false });
 
-    const folder = (await admin.post('/api/folders', { name: 'Recovery', workspace_id: ws })).body.id;
-    const pid = (await admin.post('/api/procedures', { title: 'Pack chute', folder_id: folder })).body.id;
+    const pid = (await admin.post('/api/procedures', { title: 'Pack chute', workspace_id: ws })).body.id;
     await admin.post(`/api/workspaces/${ws}/members`, { email: editorEmail, role: 'editor' });
     await admin.post(`/api/workspaces/${ws}/members`, { email: viewerEmail, role: 'viewer' });
 
@@ -251,24 +250,22 @@ describe('archive and moves (WS-09, WS-10)', () => {
     expect((await admin.del(`/api/workspaces/${ws}`)).status).toBe(404);
   });
 
-  it('moving a folder to another workspace takes its contents along; needs editor in both', async () => {
+  it('WS-10 moving a procedure to another workspace needs editor in both', async () => {
     const admin = await Client.login(email('umd.edu'));
     const personal = (await admin.get('/api/workspaces')).body.find((w: any) => w.personal).id;
     const team = await newWorkspace(admin);
-    const folder = (await admin.post('/api/folders', { name: 'Avionics' })).body.id;
-    const sub = (await admin.post('/api/folders', { name: 'Bench tests', parent_id: folder })).body.id;
-    const pid = (await admin.post('/api/procedures', { title: 'Continuity', folder_id: sub })).body.id;
-    expect((await admin.post(`/api/folders/${folder}/move`, { folder_id: null, workspace_id: team })).status).toBe(200);
+    const pid = (await admin.post('/api/procedures', { title: 'Continuity' })).body.id;
+    expect((await admin.post(`/api/procedures/${pid}/move`, { workspace_id: team })).status).toBe(200);
     expect((await admin.get(`/api/procedures/${pid}`)).body.workspace.id).toBe(team);
-    expect((await admin.get(`/api/workspaces/${team}`)).body.folders.map((f: any) => f.id)).toContain(folder);
-    expect((await admin.get(`/api/workspaces/${personal}`)).body.folders.map((f: any) => f.id)).not.toContain(folder);
+    expect((await admin.get(`/api/workspaces/${team}`)).body.procedures.map((f: any) => f.id)).toContain(pid);
+    expect((await admin.get(`/api/workspaces/${personal}`)).body.procedures.map((f: any) => f.id)).not.toContain(pid);
 
     // A viewer of the team can't pull it out.
     const vEmail = email('umd.edu');
     const v = await Client.login(vEmail);
     await admin.post(`/api/workspaces/${team}/members`, { email: vEmail, role: 'viewer' });
     const vPersonal = (await v.get('/api/workspaces')).body.find((w: any) => w.personal).id;
-    expect((await v.post(`/api/procedures/${pid}/move`, { folder_id: null, workspace_id: vPersonal })).status).toBe(403);
+    expect((await v.post(`/api/procedures/${pid}/move`, { workspace_id: vPersonal })).status).toBe(403);
   });
 });
 

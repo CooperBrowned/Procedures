@@ -79,6 +79,8 @@ pub struct RunRow {
     /// The numbers reserved when the run started (JSON); `get` sends it parsed.
     #[serde(skip_serializing)]
     reserved: Option<String>,
+    /// RUN-15: the category it's filed under (its procedure's when it started), if any.
+    category_id: Option<String>,
 }
 
 /// Runs a serial-ordered list reads before sorting them here (the newest this many).
@@ -121,7 +123,7 @@ async fn sorted_runs(
 const RUN_COLS: &str =
     "SELECT r.id, r.procedure_id, r.revision_id, v.letter, p.title AS procedure_title, r.name, r.number, r.state, r.inactive,
        r.created_by, u.display_name AS creator_name, r.created_ms, r.deadline_ms, r.deadline_tz, r.completed_ms,
-       r.progress_total, r.progress_completed, r.progress_skipped, r.issue_count, r.updated_ms, r.reserved
+       r.progress_total, r.progress_completed, r.progress_skipped, r.issue_count, r.updated_ms, r.reserved, r.category_id
      FROM runs r JOIN revisions v ON v.id = r.revision_id JOIN procedures p ON p.id = r.procedure_id JOIN users u ON u.id = r.created_by";
 
 async fn run_row(db: &D1Database, id: &str) -> Result<Option<RunRow>, ApiError> {
@@ -202,8 +204,10 @@ pub async fn create(req: Request, env: &Env) -> Result<Response, ApiError> {
         &db,
         // RUN-03a: the next number in this procedure, assigned in the same statement so two runs
         // created at once can't get the same one (and a retried create keeps its number).
-        "INSERT OR IGNORE INTO runs (id, procedure_id, revision_id, content_hash, name, state, created_by, created_ms, updated_ms, number, comments_indexed)
-         VALUES (?1, ?2, ?3, ?4, ?5, 'open', ?6, ?7, ?7, (SELECT COALESCE(MAX(number), 0) + 1 FROM runs WHERE procedure_id = ?2), 1)",
+        // RUN-15: filed where its procedure is.
+        "INSERT OR IGNORE INTO runs (id, procedure_id, revision_id, content_hash, name, state, created_by, created_ms, updated_ms, number, comments_indexed, category_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, 'open', ?6, ?7, ?7, (SELECT COALESCE(MAX(number), 0) + 1 FROM runs WHERE procedure_id = ?2), 1,
+                 (SELECT category_id FROM procedures WHERE id = ?2))",
         &[s(&run_id), s(&rev.procedure_id), s(&rev.id), s(&hash), s(&name), s(&user.id), n(now)],
     )?, crate::db::touched(&db, "run", &run_id, &user.id, now)?])
     .await?;
@@ -629,7 +633,7 @@ pub async fn past_comments(req: &Request, env: &Env, procedure_id: &str) -> Resu
 
 /// GET /api/assigned — RUN-04: open runs assigned to me that I can open.
 /// GET /api/workspaces/{id}/runs?state=open|completed|all&assignee=me|none|{user}&overdue=1&issues=1
-/// &procedure={id}&sort= — the Runs view (docs/ui-flows/runs/check-on-the-teams-runs.md). Members
+/// &procedure={id}&q=&category=&sort= — the Runs view (docs/ui-flows/runs/check-on-the-teams-runs.md). Members
 /// see every run in the workspace (WS-04). In the order asked for (UI-08); at most 200.
 pub async fn workspace_runs(req: &Request, env: &Env, ws_id: &str) -> Result<Response, ApiError> {
     let user = require_user(req, env).await?;
@@ -663,6 +667,13 @@ pub async fn workspace_runs(req: &Request, env: &Env, ws_id: &str) -> Result<Res
         args.push(s(&pid));
         sql += &format!(" AND r.procedure_id = ?{}", args.len());
     }
+    // UI-07: by serial ("Seal check Rev A Run 3") or the run's own name.
+    if let Some(text) = q("q").map(|t| t.trim().to_string()).filter(|t| !t.is_empty()) {
+        args.push(s(&crate::library::like_pattern(&text)?));
+        sql += &format!(" AND {}", serial_like(args.len()));
+    }
+    // RUN-15
+    sql += &crate::library::CategoryFilter::parse(req)?.sql("r.category_id", &mut args)?;
     let runs = sorted_runs(&db, sql, args, q("sort").as_deref(), &user.id, 200).await?;
     #[derive(Deserialize, Serialize)]
     struct Assignee {
@@ -683,6 +694,48 @@ pub async fn workspace_runs(req: &Request, env: &Env, ws_id: &str) -> Result<Res
     http::json(&serde_json::json!({ "runs": runs, "assignees": assignees }))
 }
 
+/// UI-07: a run's serial ("Seal check Rev A Run 3") or own name matches the `LIKE` pattern ?i.
+fn serial_like(i: usize) -> String {
+    format!("(r.name LIKE ?{i} ESCAPE '\\' OR (p.title || ' Rev ' || v.letter || ' Run ' || COALESCE(r.number, '')) LIKE ?{i} ESCAPE '\\')")
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FileRun {
+    /// The category to file it under; `""` takes it out of its category.
+    category_id: String,
+}
+
+/// PATCH /api/runs/{id} — RUN-15: file a run under one of its workspace's categories. Filing is
+/// how runs are found, not part of the run's record, so a completed run can be filed too. Needs
+/// editor on the procedure.
+pub async fn file(req: Request, env: &Env, id: &str) -> Result<Response, ApiError> {
+    let user = require_user(&req, env).await?;
+    let body: FileRun = http::read_json(req).await?;
+    let db = d1(env)?;
+    let (row, _) = require_run(&db, &user, id, Role::Editor).await?;
+    let (ws, _) = crate::inventory::procedure_workspace(&db, &row.procedure_id).await?;
+    let category = crate::library::checked_category(env, &user, &ws, Some(&body.category_id)).await?;
+    if category != row.category_id {
+        let now = now_ms();
+        db.batch(vec![
+            stmt(&db, "UPDATE runs SET category_id = ?2 WHERE id = ?1", &[s(id), crate::db::opt(category.as_deref())])?,
+            crate::db::audit(
+                &db,
+                now,
+                Some(&user.id),
+                "run.filed",
+                "run",
+                id,
+                Some(&row.procedure_id),
+                serde_json::json!({ "from": row.category_id, "to": category }),
+            )?,
+        ])
+        .await?;
+    }
+    http::json(&serde_json::json!({ "ok": true, "category_id": category }))
+}
+
 /// GET /api/runs/search?q= — UI-07: runs I can see whose serial ("Seal check Rev A Run 3") or own
 /// name contains the text. Newest first, at most 20.
 pub async fn search(req: &Request, env: &Env) -> Result<Response, ApiError> {
@@ -692,18 +745,11 @@ pub async fn search(req: &Request, env: &Env) -> Result<Response, ApiError> {
     if q.is_empty() {
         return http::json(&Vec::<RunRow>::new());
     }
-    if q.chars().count() > 200 {
-        return Err(ApiError::bad_request("search is too long"));
-    }
-    let like = format!("%{}%", q.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
+    let like = crate::library::like_pattern(&q)?;
     let db = d1(env)?;
     let rows: Vec<RunRow> = all(
         &db,
-        &format!(
-            "{RUN_COLS} WHERE r.inactive = 0 AND p.inactive = 0
-               AND (r.name LIKE ?1 ESCAPE '\\' OR (p.title || ' Rev ' || v.letter || ' Run ' || COALESCE(r.number, '')) LIKE ?1 ESCAPE '\\')
-             ORDER BY r.created_ms DESC LIMIT 200"
-        ),
+        &format!("{RUN_COLS} WHERE r.inactive = 0 AND p.inactive = 0 AND {} ORDER BY r.created_ms DESC LIMIT 200", serial_like(1)),
         &[s(&like)],
     )
     .await?;

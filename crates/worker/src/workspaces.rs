@@ -4,7 +4,6 @@ use crate::acl::{require_ws, workspace_for, WsInfo};
 use crate::auth::require_user;
 use crate::db::{all, audit, d1, first, n, opt, rate_limit, s, stmt, User};
 use crate::http::{self, ApiError};
-use crate::library::root_listing;
 use crate::util::{new_id, now_ms, random_token};
 use procedures_core::auth::session_token_hash as hash_token;
 use procedures_core::workspace::{check_admin_change, InviteLink, WsRole, MAX_NAME_CHARS};
@@ -110,18 +109,18 @@ pub async fn create_personal(req: &Request, env: &Env) -> Result<Response, ApiEr
 struct WsDetail {
     #[serde(flatten)]
     ws: WsInfo,
-    folders: Vec<crate::library::ListItem>,
-    procedures: Vec<crate::library::ListItem>,
+    #[serde(flatten)]
+    listing: crate::library::Listing,
 }
 
-/// GET /api/workspaces/{id} — the workspace and its root (members only).
+/// GET /api/workspaces/{id}?q=&category=&show_inactive=1&sort= — the workspace and its
+/// procedures (members only; `workspace_listing`).
 pub async fn get(req: &Request, env: &Env, id: &str) -> Result<Response, ApiError> {
     let user = require_user(req, env).await?;
     let db = d1(env)?;
     let ws = require_ws(&db, &user, id, WsRole::Viewer).await?;
-    let show_inactive = req.url()?.query_pairs().any(|(k, v)| k == "show_inactive" && v == "1");
-    let listing = root_listing(&db, id, show_inactive, crate::library::sort_param(req)?, &user.id).await?;
-    http::json(&WsDetail { ws, folders: listing.folders, procedures: listing.procedures })
+    let listing = crate::library::workspace_listing(&db, req, id, &user.id).await?;
+    http::json(&WsDetail { ws, listing })
 }
 
 /// GET /api/workspaces/{id}/drafts — the drafts being written in this workspace, for Home's "Drafts

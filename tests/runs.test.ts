@@ -163,7 +163,7 @@ describe('access and assignment', () => {
     const colleagueId = (await colleague.get('/api/me')).body.id;
     const outsiderId = (await (await Client.login(email('umd.edu'))).get('/api/me')).body.id;
     await owner.post(`/api/workspaces/${ws}/members`, { email: colleagueEmail, role: 'viewer' });
-    expect((await owner.post(`/api/procedures/${p.procedureId}/move`, { folder_id: null, workspace_id: ws })).status).toBe(200);
+    expect((await owner.post(`/api/procedures/${p.procedureId}/move`, { workspace_id: ws })).status).toBe(200);
 
     const picker = (await owner.get(`/api/workspaces/${ws}/people?q=Colleague`)).body;
     expect(picker.map((u: { id: string }) => u.id)).toEqual([colleagueId]);

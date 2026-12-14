@@ -254,7 +254,6 @@ pub async fn transfer(req: Request, env: &Env, kind: Kind, id: &str) -> Result<R
     }
     let table = match kind {
         Kind::Procedure => "procedures",
-        Kind::Folder => "folders",
     };
     let now = now_ms();
     db.batch(vec![
@@ -344,15 +343,14 @@ pub async fn notices(req: &Request, env: &Env) -> Result<Response, ApiError> {
     let db = d1(env)?;
     let rows: Vec<Notice> = all(
         &db,
-        "SELECT r.id, r.resource_type, r.resource_id, COALESCE(p.title, f.name) AS title,
+        "SELECT r.id, r.resource_type, r.resource_id, p.title,
                 r.requester_id, u.display_name AS requester_name, u.email AS requester_email, r.created_ms
          FROM access_requests r
          JOIN users u ON u.id = r.requester_id
-         LEFT JOIN procedures p ON r.resource_type = 'procedure' AND p.id = r.resource_id
-         LEFT JOIN folders f ON r.resource_type = 'folder' AND f.id = r.resource_id
+         JOIN procedures p ON r.resource_type = 'procedure' AND p.id = r.resource_id
          WHERE r.resolved_ms IS NULL AND r.requester_id <> ?1
-           AND (COALESCE(p.owner_id, f.owner_id) = ?1
-                OR COALESCE(p.workspace_id, f.workspace_id) IN
+           AND (p.owner_id = ?1
+                OR p.workspace_id IN
                    (SELECT workspace_id FROM workspace_members WHERE user_id = ?1 AND role IN ('editor', 'admin')))
          ORDER BY r.created_ms DESC LIMIT 100",
         &[s(&user.id)],

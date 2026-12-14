@@ -13,14 +13,14 @@ use procedures_core::access::Role;
 use procedures_core::markdown::{self, MAX_IMPORT_BYTES};
 use worker::{Env, Request, Response};
 
-/// POST /api/import?folder_id=&workspace_id= — body is the `.md` file's text. A `.zip` is unpacked on the
+/// POST /api/import?workspace_id=&category_id= — body is the `.md` file's text. A `.zip` is unpacked on the
 /// client, which sends the Markdown here and then uploads any images the server doesn't have.
 pub async fn import(mut req: Request, env: &Env) -> Result<Response, ApiError> {
     let user = require_user(&req, env).await?;
     let param = |name: &str| {
         req.url().ok().and_then(|u| u.query_pairs().find(|(k, _)| k == name).map(|(_, v)| v.into_owned())).filter(|v| !v.is_empty())
     };
-    let folder_id = param("folder_id");
+    let category_id = param("category_id");
     let workspace_id = param("workspace_id");
     if let Some(len) = req.headers().get("Content-Length")? {
         if len.parse::<usize>().map_or(true, |n| n > MAX_IMPORT_BYTES) {
@@ -33,7 +33,9 @@ pub async fn import(mut req: Request, env: &Env) -> Result<Response, ApiError> {
     }
     let text = String::from_utf8(bytes).map_err(|_| ApiError::bad_request("the file isn't UTF-8 text"))?;
     let db = d1(env)?;
-    let ws = crate::library::target_workspace(&db, &user, folder_id.as_deref(), workspace_id.as_deref()).await?;
+    let ws = crate::library::target_workspace(&db, &user, workspace_id.as_deref()).await?;
+    // PROC-11: filed where the list it was imported from is showing.
+    let category = crate::library::checked_category(env, &user, &ws, category_id.as_deref()).await?;
 
     let imported = match markdown::parse(&text, || new_id().unwrap_or_default()) {
         Ok(i) => i,
@@ -61,8 +63,8 @@ pub async fn import(mut req: Request, env: &Env) -> Result<Response, ApiError> {
     let mut batch = vec![
         stmt(
             &db,
-            "INSERT INTO procedures (id, title, description, folder_id, owner_id, created_ms, updated_ms, workspace_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6, ?7)",
-            &[s(&id), s(&imported.title), s(&imported.description), opt(folder_id.as_deref()), s(&user.id), n(now), s(&ws)],
+            "INSERT INTO procedures (id, title, description, category_id, owner_id, created_ms, updated_ms, workspace_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6, ?7)",
+            &[s(&id), s(&imported.title), s(&imported.description), opt(category.as_deref()), s(&user.id), n(now), s(&ws)],
         )?,
         stmt(
             &db,
@@ -77,7 +79,7 @@ pub async fn import(mut req: Request, env: &Env) -> Result<Response, ApiError> {
             "procedure",
             &id,
             Some(&id),
-            serde_json::json!({ "title": imported.title, "folder_id": folder_id, "nodes": imported.content.all_nodes().count(), "images": imported.images.len() }),
+            serde_json::json!({ "title": imported.title, "category_id": category, "nodes": imported.content.all_nodes().count(), "images": imported.images.len() }),
         )?,
         audit(&db, now, Some(&user.id), "revision.created", "revision", &rev_id, Some(&id), serde_json::json!({ "letter": "A" }))?,
         crate::db::touched(&db, "procedure", &id, &user.id, now)?,

@@ -134,7 +134,7 @@ describe('Make (MAKE-01..11)', () => {
 
     // WS-10: a procedure that references parts stays in its workspace.
     const other = (await c.post('/api/workspaces', { name: 'Elsewhere' })).body.id as string;
-    const moved = await c.post(`/api/procedures/${d.procedureId}/move`, { folder_id: null, workspace_id: other });
+    const moved = await c.post(`/api/procedures/${d.procedureId}/move`, { workspace_id: other });
     expect(moved.status).toBe(409);
   });
 

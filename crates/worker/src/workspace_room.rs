@@ -19,7 +19,7 @@ mod exchange;
 mod make;
 mod stock;
 
-use crate::db::{audit, d1, first, s, User, USER_COLUMNS};
+use crate::db::{all, audit, d1, first, s, stmt, User, USER_COLUMNS};
 use crate::util::new_id;
 use procedures_core::inv::bom::{line_flags, rollup, BomLine, Catalog, Key, MemCatalog, MAX_LINES};
 use procedures_core::inv::export::{self, Label};
@@ -839,6 +839,48 @@ impl WorkspaceRoom {
         Ok(session.role)
     }
 
+    /// PROC-11, RUN-15: the categories this workspace's procedures and runs are filed under (they
+    /// live in D1, not here).
+    async fn filed_in_d1(&self, workspace_id: &str) -> Result<BTreeSet<String>> {
+        #[derive(Deserialize)]
+        struct R {
+            category_id: String,
+        }
+        let db = d1(&self.env).map_err(|e| Error::RustError(e.message))?;
+        let rows: Vec<R> = all(
+            &db,
+            "SELECT category_id FROM procedures WHERE workspace_id = ?1 AND category_id IS NOT NULL
+             UNION SELECT r.category_id FROM runs r JOIN procedures p ON p.id = r.procedure_id WHERE p.workspace_id = ?1 AND r.category_id IS NOT NULL",
+            &[s(workspace_id)],
+        )
+        .await
+        .map_err(|e| Error::RustError(e.message))?;
+        Ok(rows.into_iter().map(|r| r.category_id).collect())
+    }
+
+    /// IPN-07: a new year's tree has fresh ids; procedures and runs filed under a category move to
+    /// its copy (they carry no codes, so nothing of theirs changes).
+    async fn refile_in_d1(&self, workspace_id: &str, map: &BTreeMap<String, String>) -> Result<()> {
+        let used = self.filed_in_d1(workspace_id).await?;
+        let db = d1(&self.env).map_err(|e| Error::RustError(e.message))?;
+        let mut batch = Vec::new();
+        for (old, new) in map.iter().filter(|(old, _)| used.contains(*old)) {
+            let args = [s(old), s(new), s(workspace_id)];
+            batch.push(
+                stmt(&db, "UPDATE procedures SET category_id = ?2 WHERE workspace_id = ?3 AND category_id = ?1", &args)
+                    .map_err(|e| Error::RustError(e.message))?,
+            );
+            batch.push(
+                stmt(&db, "UPDATE runs SET category_id = ?2 WHERE category_id = ?1 AND procedure_id IN (SELECT id FROM procedures WHERE workspace_id = ?3)", &args)
+                    .map_err(|e| Error::RustError(e.message))?,
+            );
+        }
+        if !batch.is_empty() {
+            db.batch(batch).await?;
+        }
+        Ok(())
+    }
+
     async fn audit(&self, actor: &str, action: &str, part_id: &str, details: Value) {
         self.audit_on(actor, action, "part", part_id, details).await;
     }
@@ -1150,7 +1192,9 @@ impl WorkspaceRoom {
                 let next = YearTree { year: settings.year, level_widths: body.level_widths, categories: body.categories };
                 let parts: BTreeSet<String> = self.used(settings.year)?.into_keys().collect();
                 // RAW-12: a category raw pieces are filed in is in use too.
-                let pieces: BTreeSet<String> = self.pieces_filed(settings.year)?.into_iter().collect();
+                let mut pieces: BTreeSet<String> = self.pieces_filed(settings.year)?.into_iter().collect();
+                // PROC-11, RUN-15: so is one procedures or runs are filed under.
+                pieces.extend(self.filed_in_d1(&settings.workspace_id).await?);
                 if let Err(e) = old.check_edit(&next, &parts, &pieces) {
                     return fail(400, e.to_string());
                 }
@@ -1208,13 +1252,15 @@ impl WorkspaceRoom {
                     fresh_ids.push(id()?);
                 }
                 let mut it = fresh_ids.into_iter();
-                let (copy, _) = old.copy_for_year(body.year, || it.next().unwrap_or_default());
+                let (copy, map) = old.copy_for_year(body.year, || it.next().unwrap_or_default());
                 let mut next = settings.clone();
                 next.year = body.year;
                 let t = now();
                 self.save_tree(&old, true)?;
                 self.save_tree(&copy, false)?;
                 self.save_settings(&next)?;
+                // PROC-11, RUN-15: procedures and runs follow their categories into the new tree.
+                self.refile_in_d1(&settings.workspace_id, &map).await?;
                 self.append(
                     &next,
                     &caller.user_id,

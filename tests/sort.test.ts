@@ -30,24 +30,21 @@ describe('UI-08 sorting', () => {
       ids[title] = res.body.id;
       await tick();
     }
-    for (const name of ['Box 10', 'box 9']) {
-      expect((await admin.post('/api/folders', { name, workspace_id: ws })).status).toBe(201);
-    }
     await tick();
     expect((await editor.patch(`/api/procedures/${ids['test 9']}`, { description: 'Edited by the editor' })).status).toBe(200);
 
     const list = async (c: Client, sort = '') => {
       const body = (await c.get(`/api/workspaces/${ws}${sort ? `?sort=${sort}` : ''}`)).body;
-      return { folders: body.folders.map((f: { name: string }) => f.name), procedures: body.procedures.map((p: { name: string }) => p.name) };
+      return { procedures: body.procedures.map((p: { name: string }) => p.name) };
     };
-    expect(await list(admin)).toEqual({ folders: ['box 9', 'Box 10'], procedures: ['Test 10', 'test 9', 'Alpha'] });
+    expect(await list(admin)).toEqual({ procedures: ['Test 10', 'test 9', 'Alpha'] });
     expect((await list(editor)).procedures).toEqual(['test 9', 'Test 10', 'Alpha']);
     expect((await list(admin, 'mine')).procedures).toEqual(['Test 10', 'test 9', 'Alpha']);
     expect((await list(admin, 'edited')).procedures).toEqual(['test 9', 'Test 10', 'Alpha']);
     expect((await list(admin, 'new')).procedures).toEqual(['Test 10', 'test 9', 'Alpha']);
     expect((await list(admin, 'old')).procedures).toEqual(['Alpha', 'test 9', 'Test 10']);
     expect((await list(admin, 'name')).procedures).toEqual(['Alpha', 'test 9', 'Test 10']);
-    expect(await list(admin, 'name-desc')).toEqual({ folders: ['Box 10', 'box 9'], procedures: ['Test 10', 'test 9', 'Alpha'] });
+    expect(await list(admin, 'name-desc')).toEqual({ procedures: ['Test 10', 'test 9', 'Alpha'] });
     // An unknown order is the default, never SQL.
     expect((await list(admin, encodeURIComponent('title; DROP TABLE procedures'))).procedures).toEqual(['Test 10', 'test 9', 'Alpha']);
 
@@ -64,18 +61,17 @@ describe('UI-08 sorting', () => {
     expect((await list(admin)).procedures).toEqual(['Test 10', 'test 9', 'Alpha']);
     expect((await list(admin, 'edited')).procedures[0]).toBe('Alpha');
 
-    // Inside a folder too.
-    const folder = (await admin.get(`/api/workspaces/${ws}`)).body.folders[0].id as string;
-    for (const title of ['Step 2', 'Step 10']) expect((await admin.post('/api/procedures', { title, folder_id: folder })).status).toBe(201);
-    const inFolder = async (sort: string) => (await admin.get(`/api/folders/${folder}?sort=${sort}`)).body.procedures.map((p: { name: string }) => p.name);
-    expect(await inFolder('name')).toEqual(['Step 2', 'Step 10']);
-    expect(await inFolder('mine')).toEqual(['Step 10', 'Step 2']);
+    // Searched (UI-07) too.
+    for (const title of ['Step 2', 'Step 10']) expect((await admin.post('/api/procedures', { title, workspace_id: ws })).status).toBe(201);
+    const found = async (sort: string) => (await admin.get(`/api/workspaces/${ws}?q=step&sort=${sort}`)).body.procedures.map((p: { name: string }) => p.name);
+    expect(await found('name')).toEqual(['Step 2', 'Step 10']);
+    expect(await found('mine')).toEqual(['Step 10', 'Step 2']);
   });
 
   it('run lists sort by what I worked on, anyone’s changes, deadline, age or serial', async () => {
     const { admin, editor, ws } = await team();
     const p = await lockedProcedure(admin, 'Igniter sort');
-    expect((await admin.post(`/api/procedures/${p.procedureId}/move`, { folder_id: null, workspace_id: ws })).status).toBe(200);
+    expect((await admin.post(`/api/procedures/${p.procedureId}/move`, { workspace_id: ws })).status).toBe(200);
     const dev = device();
     const runs: string[] = [];
     for (const name of ['First', 'Second', 'Third']) {

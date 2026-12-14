@@ -1356,6 +1356,17 @@ impl WorkspaceRoom {
                 }
             }
             (Method::Post, ["internal", "make", rest]) if internal => match *rest {
+                // PROC-11, RUN-15: procedures and runs are filed in the current tree.
+                "category" => {
+                    #[derive(Deserialize)]
+                    struct B {
+                        id: String,
+                    }
+                    match req.json::<B>().await {
+                        Ok(b) => reply(&json!({ "ok": self.current_tree(settings)?.get(&b.id).is_some() }), 200),
+                        Err(e) => fail(400, format!("bad category: {e}")),
+                    }
+                }
                 "plan" => match req.json::<PlanBody>().await {
                     Ok(b) => self.plan(b),
                     Err(e) => fail(400, format!("bad plan: {e}")),
