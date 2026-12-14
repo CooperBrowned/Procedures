@@ -263,7 +263,7 @@ category edits (in-app links and closing the tab do).
 ## Steps 5–7 notes (2026-12-11)
 
 - **Parts (step 5):** the Parts tab browses by category (drill-down rows with part counts,
-  breadcrumbs), shows **Recently opened**, and keeps kind / obsolete / void / category behind
+  breadcrumbs), lists what I used last first (the default sort), and keeps kind / obsolete / void / category behind
   **Filters**. **Copy to a new part** opens a prefilled dialog; nothing is created until Create (the
   server copy takes `name` and `category_id`). **New part** remembers kind, category and form per
   workspace and takes a supplier, link and pack price for catalogue parts. Parameters, Notes and the

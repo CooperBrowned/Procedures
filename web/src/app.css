@@ -1339,7 +1339,7 @@ textarea.invalid {
   background: var(--surface-3);
 }
 
-/* A quiet heading over a list ("Recently opened", "All parts"). */
+/* A quiet heading over a list ("All parts"). */
 .section-label {
   margin: 0;
   font-size: var(--fs-xs);
@@ -1430,7 +1430,7 @@ textarea.invalid {
   font: inherit;
   font-size: var(--fs-sm);
   min-height: 32px;
-  /* A link chip (Recently opened) is a block, which puts its text at the top of the tall touch
+  /* A link chip is a block, which puts its text at the top of the tall touch
      size; buttons centre on their own. Block centring keeps the ellipsis working. */
   align-content: center;
   padding: 4px 12px;

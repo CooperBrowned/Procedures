@@ -150,7 +150,7 @@ test('part_22 categories, a designed part, live editing and locking', async ({ b
   await admin.goForward();
   await expect(admin.getByRole('navigation', { name: 'Category' })).toContainText('Avionics');
   await admin.getByRole('navigation', { name: 'Category' }).getByRole('link', { name: 'All parts' }).click();
-  await expect(admin.getByRole('heading', { name: 'Recently opened' })).toBeVisible();
+  await expect(admin.getByRole('heading', { name: 'All parts' })).toBeVisible();
   await axe(admin);
 });
 

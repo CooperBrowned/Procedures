@@ -13,7 +13,6 @@
   import ImportDialog from '../lib/exchange/ImportDialog.svelte';
   import { navigate, router } from '../lib/router.svelte';
   import { flag, setFlag, setParam } from '../lib/urlstate';
-  import { recentOpenedParts } from '../lib/inventory/remember';
   import { childrenOf } from '../lib/inventory/api';
 
   // PART-01, UI-07: a workspace's parts, searchable by name, any IPN, bare number or MPN, and
@@ -101,7 +100,6 @@
         }))
       : [],
   );
-  const recent = $derived(!q.trim() && !category && kind !== 'raw' ? recentOpenedParts(id) : []);
   const filterCount = $derived((kind ? 1 : 0) + (showObsolete ? 1 : 0) + (showVoid ? 1 : 0));
   // Desktop: the search box has focus (a phone keyboard would cover the list).
   function autofocusFine(el: HTMLInputElement) {
@@ -230,14 +228,6 @@
       </ul>
     {/if}
 
-    {#if recent.length}
-      <div class="stack-tight">
-        <h2 class="section-label">Recently opened</h2>
-        <div class="pick-chips">
-          {#each recent as r (r.id)}<a class="pick-chip" href={`/w/${id}/parts/${r.id}`} onclick={navigate}>{r.name} <span class="mono muted">{r.ipn}</span></a>{/each}
-        </div>
-      </div>
-    {/if}
     {#if templates.length}
       <details class="param-filters" open={paramFilters.length > 0}>
         <summary>Filter by parameter{paramFilters.length ? ` (${paramFilters.length})` : ''}</summary>
@@ -278,7 +268,7 @@
         {/if}
       </div>
     {:else}
-      {#if subcats.length || recent.length}<h2 class="section-label">{category ? `In ${crumbs.at(-1)?.name ?? 'this category'}` : 'All parts'}</h2>{/if}
+      {#if subcats.length}<h2 class="section-label">{category ? `In ${crumbs.at(-1)?.name ?? 'this category'}` : 'All parts'}</h2>{/if}
       <ul class="items card" aria-label="Parts">
         {#each parts as p (p.id)}
           <li>

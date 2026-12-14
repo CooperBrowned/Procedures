@@ -48,6 +48,9 @@ describe('UI-09 recent', () => {
       ['part', part.id],
     ]);
     expect(stuff[0]!.ms).toBeGreaterThanOrEqual(stuff[1]!.ms);
+    // An obsolete part isn't something to go back to: it leaves the list (its stock doesn't).
+    expect((await admin.post(inv(ws, `parts/${part.id}/obsolete`), { value: true })).status).toBe(200);
+    expect(((await admin.get(inv(ws, 'recent'))).body as typeof stuff).map((x) => [x.kind, x.part?.id ?? x.view?.item.id])).toEqual([['item', item.id]]);
 
     // Someone else's edits aren't mine; once they edit, theirs show for them only.
     expect((await editor.get(`/api/workspaces/${ws}/recent`)).body).toMatchObject({ procedures: [], runs: [] });

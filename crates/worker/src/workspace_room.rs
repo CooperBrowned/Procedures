@@ -1259,7 +1259,8 @@ impl WorkspaceRoom {
                     match e.kind.as_str() {
                         "part" => {
                             if let Some((p, u)) = self.load_part(&e.id)? {
-                                if p.void.is_none() {
+                                // Retired parts (void or obsolete) aren't something to go back to.
+                                if p.void.is_none() && !p.obsolete {
                                     out.push(json!({ "kind": "part", "ms": e.ms, "part": self.sum(&p, u)? }));
                                 }
                             }

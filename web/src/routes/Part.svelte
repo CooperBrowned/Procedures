@@ -4,7 +4,6 @@
   import { onDestroy, tick } from 'svelte';
   import { isNoAccess, workspaces, type Member, type WorkspaceDetail } from '../lib/api';
   import CopyPartDialog from '../lib/inventory/CopyPartDialog.svelte';
-  import { openedPart } from '../lib/inventory/remember';
   import Dialog from '../lib/components/Dialog.svelte';
   import LoadState from '../lib/components/LoadState.svelte';
   import Markdown from '../lib/components/Markdown.svelte';
@@ -51,10 +50,6 @@
   onDestroy(() => live.close());
 
   const part = $derived(detail?.part ?? null);
-  // For the Parts tab's "Recently opened".
-  $effect(() => {
-    if (detail) openedPart(id, { id: detail.part.id, name: detail.part.name, ipn: detail.summary.ipn });
-  });
   const canEdit = $derived(!!ws && !ws.archived && (ws.role === 'editor' || ws.role === 'admin') && !part?.void);
   const isAdmin = $derived(ws?.role === 'admin' && !ws.archived);
   const designed = $derived(part?.kind === 'designed');
