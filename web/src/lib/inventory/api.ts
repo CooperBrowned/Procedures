@@ -739,7 +739,7 @@ export interface BundlePlan {
   root?: string;
 }
 
-type PartsQuery = { q?: string; category?: string[]; kind?: Kind; obsolete?: boolean; void?: boolean; params?: [string, string][]; sort?: string };
+type PartsQuery = { q?: string; category?: string[]; kind?: Kind | 'recipe'; obsolete?: boolean; void?: boolean; params?: [string, string][]; sort?: string };
 
 /** INV-06: the orders the lists offer. The first is each list's default (sent as no `sort`). */
 export const PART_SORTS = [

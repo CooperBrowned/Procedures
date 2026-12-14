@@ -425,9 +425,8 @@
       {/snippet}
       {#snippet status()}
         {#if part!.void}<span class="tag tag-warn">Void</span>{:else if part!.obsolete}<span class="tag tag-muted">Obsolete</span>{/if}
-        {#if part!.is_mix}<span class="tag">Recipe</span>{/if}
         {#if missingParams.length}<a class="tag tag-warn" href="#sec-params" title="This category requires them">Missing {missingParams.join(', ')}</a>{/if}
-        <span class="tag">{part!.kind === 'designed' ? 'Designed' : part!.kind === 'raw' ? 'Raw material' : 'Catalogue'}</span>
+        <span class="tag">{part!.is_mix ? 'Recipe' : part!.kind === 'designed' ? 'Designed' : part!.kind === 'raw' ? 'Raw material' : 'Catalogue'}</span>
       {/snippet}
       {#snippet meta()}
         <span class="mono" data-testid="ipn">{rev ? rev.ipn : detail!.summary.ipn}</span>{#if detail!.summary.category_code}<span class="mono" data-testid="part-category" title={categoryPath || undefined}> · {detail!.summary.category_code}</span>{/if}
@@ -529,9 +528,10 @@
         {:else}
         <dt>Unit form</dt>
         <dd>
-          {#if (designed ? revEditable : partEditable) && !detail.has_stock}
+          {#if (designed ? revEditable : partEditable) && !detail.has_stock && (!designed || part.is_mix || body?.form !== 'count')}
             <select aria-label="Unit form" value={body?.form} onchange={(e) => save('form', designed)((e.currentTarget as HTMLSelectElement).value).catch((err) => feedback.toast(err.message, 'error'))}>
-              {#each FORMS as f (f.value)}<option value={f.value}>{f.icon} {f.label}</option>{/each}
+              <!-- PART-02: a designed part is counted (one made before keeps its form until changed). -->
+              {#each FORMS.filter((f) => !designed || part!.is_mix || f.value === 'count' || f.value === body?.form) as f (f.value)}<option value={f.value}>{f.icon} {f.label}</option>{/each}
             </select>
           {:else}
             {formInfo?.icon} {formInfo?.label} <span class="small muted">({formInfo?.unit})</span>

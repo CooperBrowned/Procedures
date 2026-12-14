@@ -28,7 +28,7 @@
 
   const q = $derived(router.param('q') ?? '');
   const category = $derived(router.param('category') ?? '');
-  const kind = $derived((router.param('kind') ?? '') as '' | 'designed' | 'catalogue' | 'raw');
+  const kind = $derived((router.param('kind') ?? '') as '' | 'designed' | 'recipe' | 'catalogue' | 'raw');
   const showObsolete = $derived(flag('obsolete'));
   const showVoid = $derived(flag('void'));
   const sort = $derived(router.param('sort') ?? '');
@@ -171,6 +171,7 @@
               <option value="designed">Designed</option>
               <option value="catalogue">Catalogue</option>
               <option value="raw">Raw material</option>
+              <option value="recipe">Recipe</option>
             </select>
           </label>
           <label class="check-inline"><input type="checkbox" checked={showObsolete} onchange={(e) => setFlag('obsolete', (e.currentTarget as HTMLInputElement).checked)} /> Show obsolete</label>

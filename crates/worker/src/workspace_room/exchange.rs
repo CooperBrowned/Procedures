@@ -329,6 +329,7 @@ impl WorkspaceRoom {
                 s.ipn.clone(),
                 p.name.clone(),
                 match p.kind {
+                    Kind::Designed if p.is_mix => "recipe".into(),
                     Kind::Designed => "designed".into(),
                     Kind::Catalogue => "catalogue".into(),
                     Kind::Raw => "raw".into(),
@@ -670,7 +671,7 @@ impl WorkspaceRoom {
                 form: row.form,
                 factors: Factors::default(),
                 tracking: row.tracking,
-                is_mix: false,
+                is_mix: row.is_mix,
                 source: None,
                 description: raw.description.trim().to_string(),
                 manufacturer: raw.manufacturer.trim().to_string(),

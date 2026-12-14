@@ -129,14 +129,28 @@ test('ipn_01 a recipe is numbered with the recipe letter, a material is M_', asy
   await dlg.getByRole('combobox', { name: 'Category', exact: true }).selectOption({ label: 'M · Mechanical' });
   await dlg.getByRole('combobox', { name: 'Category, level 2' }).selectOption({ label: 'ST · Structures' });
   await expect(dlg.getByText(/Will be S_00001_A · \d\dMST$/)).toBeVisible();
-  await dlg.getByRole('checkbox', { name: /Recipe/ }).check();
+  // PART-02: a designed part is counted: no unit to choose, and tracking is offered.
+  await expect(dlg.getByRole('group', { name: 'Unit form' })).toHaveCount(0);
+  await expect(dlg.getByText(/^Tracking:/)).toBeVisible();
+  await shot(page, '23-new-designed-part');
+  // PART-03: a recipe is its own kind: measured (liquid to start with), never tracked.
+  await dlg.getByRole('button', { name: 'Recipe', exact: true }).click();
   await expect(dlg.getByText(/Will be R_00001_A · \d\dMST$/)).toBeVisible();
+  await expect(dlg.getByRole('group', { name: 'Unit form' }).getByRole('button', { name: /Liquid/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(dlg.getByText(/^Tracking:/)).toHaveCount(0);
+  await expect(dlg).toContainText('Never stocked.');
   await shot(page, '23-new-recipe-number');
-  await dlg.getByRole('button', { name: /Liquid/ }).click();
   await dlg.getByRole('button', { name: 'Create' }).click();
   await expect(page.getByRole('heading', { name: 'Epoxy mix' })).toBeVisible();
   await expect(page.getByTestId('ipn')).toHaveText('R_00001_A');
   await expect(page.getByTestId('part-category')).toBeVisible();
+  await expect(page.locator('.tag', { hasText: /^Recipe$/ })).toBeVisible();
+  await expect(page.locator('.tag', { hasText: /^Designed$/ })).toHaveCount(0);
+  // The parts list filters recipes as a kind.
+  await page.goto(`/w/${ws}/parts?kind=recipe`);
+  await expect(page.getByRole('link', { name: /Epoxy mix/ }).first()).toBeVisible();
+  await page.goto(`/w/${ws}/parts?kind=designed`);
+  await expect(page.getByRole('link', { name: /Epoxy mix/ })).toHaveCount(0);
   // A material is just M and its number: no category to choose.
   await page.goto(`/w/${ws}/parts`);
   await page.getByRole('button', { name: 'New part' }).first().click();

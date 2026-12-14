@@ -374,6 +374,10 @@ pub fn create(
         (Kind::Raw, None) => return Err(PartError::BadValue("choose the material's shape".into())),
         (Kind::Raw, Some(_)) => (super::units::Form::Count, Tracking::Lot),
         (_, Some(_)) => return Err(PartError::NotForKind("a shape", new.kind.name())),
+        // PART-02: a designed part is counted in whole items (a recipe is measured any way).
+        (Kind::Designed, None) if !new.is_mix && new.form != super::units::Form::Count => {
+            return Err(PartError::BadValue("a designed part is counted in whole items".into()))
+        }
         (_, None) => (new.form, new.tracking),
     };
     let parameters: Vec<Parameter> = new.parameters.into_iter().filter(|p| !p.value.trim().is_empty()).collect();
@@ -808,6 +812,7 @@ impl Part {
             return Err(bad("edit the BOM from its own editor"));
         }
         if scope == FieldScope::Revision && self.kind == Kind::Designed {
+            let mix = self.is_mix;
             let id = revision_id.ok_or(PartError::UnknownRevision)?.to_string();
             let rev = self.revision_mut(&id)?;
             return Ok(match field {
@@ -815,7 +820,12 @@ impl Part {
                     ser(to_value(std::mem::replace(&mut rev.description, text(&value, MAX_DESCRIPTION_CHARS, "the description")?)))?
                 }
                 "form" => {
-                    ser(to_value(std::mem::replace(&mut rev.form, serde_json::from_value(value).map_err(|_| bad("unknown unit form"))?)))?
+                    let form: super::units::Form = serde_json::from_value(value).map_err(|_| bad("unknown unit form"))?;
+                    // PART-02: a designed part is counted (one made before keeps its form until changed).
+                    if !mix && form != super::units::Form::Count {
+                        return Err(bad("a designed part is counted in whole items"));
+                    }
+                    ser(to_value(std::mem::replace(&mut rev.form, form)))?
                 }
                 "factors" => ser(to_value(std::mem::replace(
                     &mut rev.factors,
@@ -1578,6 +1588,21 @@ mod tests {
         assert_eq!(p.apply_field("description", Some("r1"), json!("x"), false).unwrap_err(), PartError::Locked("A".into()));
         p.apply_field("notes", None, json!("Keep dry"), false).unwrap();
         p.apply_field("lead_days", None, json!("14"), false).unwrap();
+    }
+
+    #[test]
+    fn part_02_a_designed_part_is_counted_a_recipe_any_way() {
+        use serde_json::json;
+        let mut n = new(Kind::Designed);
+        n.form = Form::Length;
+        assert!(matches!(create(&scheme(), &tree(27), 1, n.clone(), "p".into(), "r".into()), Err(PartError::BadValue(_))));
+        n.is_mix = true;
+        n.tracking = Tracking::None;
+        let (mut mix, _) = create(&scheme(), &tree(27), 1, n, "p".into(), "r".into()).unwrap();
+        mix.apply_field("form", Some("r"), json!("liquid"), false).unwrap();
+        let (mut d, _) = create(&scheme(), &tree(27), 2, new(Kind::Designed), "q".into(), "r".into()).unwrap();
+        assert!(matches!(d.apply_field("form", Some("r"), json!("area"), false), Err(PartError::BadValue(_))));
+        d.apply_field("form", Some("r"), json!("count"), false).unwrap();
     }
 
     #[test]

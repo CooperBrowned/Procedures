@@ -11,13 +11,17 @@
   let { open = $bindable(false), workspaceId, tree, category = '' }: { open: boolean; workspaceId: string; tree: TreeResponse; category?: string } = $props();
 
   // No default: the kind decides revisions and can't be changed later, so it's always a choice.
-  let kind = $state<Kind | null>(null);
+  // PART-03: a recipe is its own kind here (stored as a designed part numbered with R).
+  let pick = $state<Kind | 'recipe' | null>(null);
+  const kind = $derived<Kind | null>(pick === 'recipe' ? 'designed' : pick);
+  const isMix = $derived(pick === 'recipe');
+  // PART-02: a designed part is counted; recipes and catalogue parts are measured any way.
+  const measured = $derived(pick === 'recipe' || pick === 'catalogue');
   let name = $state('');
   let categoryId = $state('');
   let form = $state<Form>('count');
   let tracking = $state<Tracking>('serial');
   let trackingTouched = $state(false);
-  let isMix = $state(false);
   let source = $state<Source | ''>('');
   let manufacturer = $state('');
   let mpn = $state('');
@@ -67,13 +71,13 @@
       const last = lastChoice();
       name = manufacturer = mpn = expectedQty = error = supplier = supplierUrl = price = '';
       packAmount = '1';
-      kind = null;
+      pick = null;
       shape = null;
       density = perKg = '';
       if (last.form) form = last.form;
       const remembered = last.categoryId && tree.info[last.categoryId]?.leaf ? last.categoryId : '';
       categoryId = category && tree.info[category]?.leaf ? category : remembered;
-      isMix = expires = trackingTouched = false;
+      expires = trackingTouched = false;
       paramValues = {};
       source = '';
     }
@@ -84,7 +88,7 @@
 
   async function submit(e: SubmitEvent) {
     e.preventDefault();
-    if (!kind) return void (error = 'Choose Designed, Catalogue or Raw material.');
+    if (!kind) return void (error = 'Choose Designed, Catalogue, Raw material or Recipe.');
     if (kind === 'raw' && !shape) return void (error = 'Choose the material’s shape.');
     if (!name.trim()) return void (error = 'Give the part a name.');
     if (categorised && !categoryId) return void (error = 'Pick a category. Parts go in the most specific ones (the leaves).');
@@ -96,16 +100,16 @@
         kind,
         name: name.trim(),
         category_id: raw ? '' : categoryId,
-        form: raw ? 'count' : form,
-        tracking: raw ? 'lot' : tracking,
+        form: measured ? form : 'count',
+        tracking: raw ? 'lot' : isMix ? 'none' : tracking,
         ...(raw ? { shape, factors: density.trim() ? (shape === 'sheet' ? { areal_density: density.trim() } : { density: density.trim() }) : {} } : {}),
-        is_mix: kind === 'designed' && isMix,
-        source: source || null,
+        is_mix: isMix,
+        source: isMix ? 'make' : source || null,
         manufacturer: kind === 'catalogue' ? manufacturer.trim() : '',
         mpn: kind === 'catalogue' ? mpn.trim() : '',
         parameters: templates.map((t) => ({ name: t.name, value: (paramValues[t.name] ?? '').trim(), unit: t.unit || null })).filter((p) => p.value),
       });
-      localStorage.setItem(KEY, JSON.stringify({ categoryId, form }));
+      localStorage.setItem(KEY, JSON.stringify({ categoryId, ...(measured ? { form } : lastChoice().form ? { form: lastChoice().form } : {}) }));
       if (raw && perKg.trim()) {
         try {
           await inventory(workspaceId).setField(part.id, 'est_price', perKg.trim());
@@ -156,16 +160,18 @@
       <div class="stack-tight">
         <span class="small muted" id="kind-label">Kind</span>
         <div class="seg" role="group" aria-labelledby="kind-label">
-          <button type="button" class="seg-btn" aria-pressed={kind === 'designed'} title="Something you design: has revisions (A, B…) that are locked when released." onclick={() => (kind = 'designed')}>Designed</button>
-          <button type="button" class="seg-btn" aria-pressed={kind === 'catalogue'} title="Something you buy as-is: no revisions; a manufacturer and part number." onclick={() => (kind = 'catalogue')}>Catalogue</button>
-          <button type="button" class="seg-btn" aria-pressed={kind === 'raw'} title="Stock you cut parts from: one part per material, each piece with its own size." onclick={() => (kind = 'raw')}>Raw material</button>
+          <button type="button" class="seg-btn" aria-pressed={pick === 'designed'} title="Something you design and make, counted in whole items: has revisions (A, B…) that are locked when released." onclick={() => (pick = 'designed')}>Designed</button>
+          <button type="button" class="seg-btn" aria-pressed={pick === 'catalogue'} title="Something you buy as-is: no revisions; a manufacturer and part number." onclick={() => (pick = 'catalogue')}>Catalogue</button>
+          <button type="button" class="seg-btn" aria-pressed={pick === 'raw'} title="Stock you cut parts from: one part per material, each piece with its own size." onclick={() => (pick = 'raw')}>Raw material</button>
+          <button type="button" class="seg-btn" aria-pressed={pick === 'recipe'} title="A mix made inside whatever uses it: its ingredients and amounts, with revisions. Never stocked." onclick={() => ((pick = 'recipe'), form === 'count' && (form = 'liquid'))}>Recipe</button>
         </div>
         <!-- Titles don't show on a phone; this says what the choice means. -->
         <span class="small muted">
-          {#if kind === 'designed'}Something the team designs and makes. It gets revisions (A, B…).
-          {:else if kind === 'catalogue'}Something bought as-is, with a manufacturer and part number. No revisions.
-          {:else if kind === 'raw'}Stock you cut parts from, like 6061 plate or 4130 tube. One part covers every size: each piece records its own, and cuts leave offcuts.
-          {:else}Choose one; it can’t be changed later. <strong>Designed</strong>: the team designs and makes it, with revisions (A, B…). <strong>Catalogue</strong>: bought as-is, no revisions. <strong>Raw material</strong>: stock you cut parts from, every size in one part.{/if}
+          {#if pick === 'designed'}Something the team designs and makes, counted in whole items. It gets revisions (A, B…).
+          {:else if pick === 'catalogue'}Something bought as-is, with a manufacturer and part number. No revisions.
+          {:else if pick === 'raw'}Stock you cut parts from, like 6061 plate or 4130 tube. One part covers every size: each piece records its own, and cuts leave offcuts.
+          {:else if pick === 'recipe'}A mix made inside whatever uses it, like epoxy or propellant: its ingredients and amounts, with revisions (A, B…). Never stocked.
+          {:else}Choose one; it can’t be changed later. <strong>Designed</strong>: the team designs and makes it, counted, with revisions (A, B…). <strong>Catalogue</strong>: bought as-is, no revisions. <strong>Raw material</strong>: stock you cut parts from, every size in one part. <strong>Recipe</strong>: a mix made inside what uses it, never stocked.{/if}
         </span>
       </div>
       <label>Name <input bind:value={name} maxlength="200" required /></label>
@@ -200,7 +206,7 @@
           </div>
           <span class="small muted">Both optional: the density gives each piece’s mass, and with the price per kg, what a cut costs.</span>
         {/if}
-      {:else}
+      {:else if measured}
       <div class="stack-tight">
         <span class="small muted" id="form-label">Unit form</span>
         <div class="seg wrap" role="group" aria-labelledby="form-label">
@@ -232,12 +238,7 @@
         </fieldset>
       {/if}
 
-      {#if kind === 'designed'}
-        <!-- PART-03: only designed parts can be recipes (internally "mixes"). -->
-        <label class="row"><input type="checkbox" bind:checked={isMix} /> Recipe (usually by mass: made inside whatever uses it, never stocked)</label>
-      {/if}
-
-      {#if kind !== 'raw'}
+      {#if kind && kind !== 'raw' && !isMix}
       <details>
         <summary>Tracking: {TRACKING.find((t) => t.value === tracking)?.label}{tracking === suggested ? ' (suggested)' : ''}</summary>
         <div class="stack-tight">
@@ -248,7 +249,7 @@
           {/if}
           {#each TRACKING as t (t.value)}
             <label class="row">
-              <input type="radio" name="tracking" value={t.value} checked={tracking === t.value} disabled={isMix && t.value !== 'none'} onchange={() => ((tracking = t.value), (trackingTouched = true))} />
+              <input type="radio" name="tracking" value={t.value} checked={tracking === t.value} onchange={() => ((tracking = t.value), (trackingTouched = true))} />
               <span><strong>{t.label}</strong> <span class="small muted">{t.help}</span></span>
             </label>
           {/each}

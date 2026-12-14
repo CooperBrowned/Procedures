@@ -1220,9 +1220,15 @@ impl WorkspaceRoom {
                 if query("obsolete").is_none() {
                     sql += " AND obsolete = 0";
                 }
-                if let Some(k) = query("kind") {
-                    sql += " AND kind = ?";
-                    args.push(k.into());
+                // PART-03: a recipe is its own kind in the list (stored as a designed part).
+                match query("kind").as_deref() {
+                    Some("recipe") => sql += " AND kind = 'designed' AND json_extract(json, '$.is_mix') = 1",
+                    Some("designed") => sql += " AND kind = 'designed' AND COALESCE(json_extract(json, '$.is_mix'), 0) = 0",
+                    Some(k) => {
+                        sql += " AND kind = ?";
+                        args.push(k.into());
+                    }
+                    None => {}
                 }
                 if let Some(c) = query("category") {
                     // A category and everything under it: the client sends the leaf ids.

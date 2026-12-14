@@ -30,6 +30,27 @@ describe('Mixtures numbered apart (IPN-01)', () => {
     expect((await c.patch(inv(ws, 'settings'), { mix_letter: 'R' })).body.error).toMatch(/fixed once the first recipe/);
     // Its number finds it.
     expect((await c.get(inv(ws, `ipn/${mix.revisions[0].ipn}`))).body.part_id).toBe(mix.id);
+    // PART-03: a recipe lists as its own kind.
+    const ids = async (k: string) => (await c.get(inv(ws, `parts?kind=${k}`))).body.map((p: any) => p.id);
+    expect(await ids('recipe')).toEqual([mix.id]);
+    expect(await ids('designed')).toEqual([plain.id]);
+    // PART-02: a designed part is counted; a recipe is measured any way.
+    expect((await part({ kind: 'designed', name: 'Bracket', tracking: 'serial', form: 'count' })).revisions[0].form).toBe('count');
+    const long = await c.post(inv(ws, 'parts'), { kind: 'designed', name: 'Harness', category_id: 'e-pw', form: 'length', tracking: 'none' });
+    expect(long.status).toBe(400);
+    expect(long.body.error).toMatch(/counted in whole items/);
+    const rev = plain.revisions[0].id;
+    expect((await c.patch(inv(ws, `parts/${plain.id}`), { field: 'form', revision_id: rev, value: 'liquid' })).status).toBe(400);
+    expect((await c.patch(inv(ws, `parts/${mix.id}`), { field: 'form', revision_id: mix.revisions[0].id, value: 'count' })).status).toBe(200);
+    // In a CSV it's "recipe", both ways.
+    const csv = (await c.get(inv(ws, 'parts?format=csv&kind=recipe'))).body as string;
+    expect(csv.split('\r\n')[1]).toMatch(/^X_00002_A,Epoxy mix,recipe,A,/);
+    const imp = await c.post(inv(ws, 'import'), { apply: true, category_id: 'e-pw', rows: [{ name: 'Potting mix', kind: 'Recipe', unit: 'g' }] });
+    expect(imp.status).toBe(200);
+    const potting = (await c.get(inv(ws, 'parts?q=potting'))).body[0];
+    expect(potting).toMatchObject({ kind: 'designed', is_mix: true, form: 'liquid' });
+    const refused = await c.post(inv(ws, 'import'), { apply: true, category_id: 'e-pw', rows: [{ name: 'Strap', kind: 'designed', unit: 'm' }] });
+    expect(JSON.stringify(refused.body)).toMatch(/counted in whole items/);
   });
 });
 

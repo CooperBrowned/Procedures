@@ -53,6 +53,8 @@ pub struct RowIn {
 pub struct Row {
     pub name: String,
     pub kind: Kind,
+    /// PART-03: a recipe (a designed part numbered with the recipe letter, never stocked).
+    pub is_mix: bool,
     pub form: Form,
     /// The unit quantities were typed in (the form's canonical unit when blank).
     pub unit: String,
@@ -73,10 +75,11 @@ pub fn check(r: &RowIn) -> Result<Row, String> {
     if name.is_empty() && t(&r.ipn).is_empty() && t(&r.mpn).is_empty() {
         return Err("needs a name (or the IPN or MPN of a part that already exists)".into());
     }
-    let kind = match t(&r.kind).to_lowercase().as_str() {
-        "" | "catalogue" | "catalog" | "c" | "buy" | "purchased" => Kind::Catalogue,
-        "designed" | "d" | "make" | "assembly" => Kind::Designed,
-        other => return Err(format!("kind \"{other}\" isn't catalogue or designed")),
+    let (kind, is_mix) = match t(&r.kind).to_lowercase().as_str() {
+        "" | "catalogue" | "catalog" | "c" | "buy" | "purchased" => (Kind::Catalogue, false),
+        "designed" | "d" | "make" | "assembly" => (Kind::Designed, false),
+        "recipe" | "mixture" | "mix" => (Kind::Designed, true),
+        other => return Err(format!("kind \"{other}\" isn't catalogue, designed or recipe")),
     };
     let tracking = match t(&r.tracking).to_lowercase().as_str() {
         "" | "none" | "no" | "false" | "0" => Tracking::None,
@@ -106,6 +109,13 @@ pub fn check(r: &RowIn) -> Result<Row, String> {
             _ => return Err(format!("quantity \"{q}\" isn't a positive number")),
         },
     };
+    // PART-02: a designed part is counted; a recipe is never stocked or tracked.
+    if kind == Kind::Designed && !is_mix && form != Form::Count {
+        return Err(format!("a designed part is counted in whole items, not \"{unit}\"; leave the unit blank"));
+    }
+    if is_mix && (qty.is_some() || tracking != Tracking::None) {
+        return Err("a recipe is never stocked or tracked; leave the quantity and tracking blank".into());
+    }
     if qty.is_some() && kind == Kind::Designed {
         return Err("a designed part starts as a draft, which can't hold stock; leave the quantity blank".into());
     }
@@ -122,7 +132,7 @@ pub fn check(r: &RowIn) -> Result<Row, String> {
         },
     };
     let location = split_path(&r.location);
-    Ok(Row { name: name.to_string(), kind, form, unit, tracking, qty, total_paid, location })
+    Ok(Row { name: name.to_string(), kind, is_mix, form, unit, tracking, qty, total_paid, location })
 }
 
 /// `Storage › Shelf B`, `Storage > Shelf B` or `Storage/Shelf B` → its names.
@@ -174,10 +184,16 @@ mod tests {
         let r = check(&row(&[("name", "Epoxy"), ("unit", "kg"), ("qty", "1.5"), ("tracking", "lot")])).unwrap();
         assert_eq!((r.form, r.tracking), (Form::Liquid, Tracking::Lot));
         assert_eq!(check(&row(&[("name", "Board"), ("tracking", "True")])).unwrap().tracking, Tracking::Serial);
+        // PART-03: a recipe is its own kind in a CSV.
+        let r = check(&row(&[("name", "Epoxy mix"), ("kind", "Recipe"), ("unit", "g")])).unwrap();
+        assert_eq!((r.kind, r.is_mix, r.form), (Kind::Designed, true, Form::Liquid));
 
         for (bad, why) in [
             (row(&[]), "needs a name"),
-            (row(&[("name", "x"), ("kind", "virtual")]), "isn't catalogue or designed"),
+            (row(&[("name", "x"), ("kind", "virtual")]), "isn't catalogue, designed or recipe"),
+            (row(&[("name", "x"), ("kind", "designed"), ("unit", "m")]), "counted in whole items"),
+            (row(&[("name", "x"), ("kind", "recipe"), ("unit", "g"), ("qty", "5")]), "never stocked"),
+            (row(&[("name", "x"), ("kind", "recipe"), ("tracking", "lot")]), "never stocked"),
             (row(&[("name", "x"), ("unit", "furlong")]), "isn't a unit"),
             (row(&[("name", "x"), ("unit", "mL")]), "volume"),
             (row(&[("name", "x"), ("qty", "-3")]), "positive"),

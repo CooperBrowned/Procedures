@@ -13,10 +13,13 @@ will fill in the BOM, photos and description as the design firms up.
 Start: a team member's `/` (Home, titled **Personal**, error where the procedures would be).
 
 1. **Workspaces** tab → the workspace → **Parts** (small link under the name). 3 taps.
-2. **New part** → dialog (`NewPartDialog.svelte`). **Designed** is already selected.
+2. **New part** → dialog (`NewPartDialog.svelte`). Kind: **Designed** (then Catalogue, Raw
+   material and Recipe; nothing is pre-picked).
 3. **Name**; **Category** dropdowns; the preview reads "Will be **S_00001_A · 27LAV**" (number, then the category of the chosen leaf).
-4. Optional: template parameters, **Unit form**, **Mix** ("a phantom assembly"), **Tracking**
-   (collapsed: "How many do you expect to have?" suggests Serial / Lot / None) and **Source**.
+4. Optional: template parameters, **Tracking** (collapsed: "How many do you expect to have?"
+   suggests Serial / Lot / None) and **Source**. No unit form: a designed part is counted
+   (PART-02). A mix is the **Recipe** kind instead, which asks how it's measured and nothing
+   about tracking (PART-03).
 5. **Create** → part page (`Part.svelte`) on draft **Rev A**, read-only.
 6. To fill it in: **Edit** → description, parameters, photos and the **Bill of materials** section
    appear as editable. **Lock Rev A** sits next to **Edit** from the first second.
