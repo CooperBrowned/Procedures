@@ -16,7 +16,7 @@ use crate::draftdoc;
 use procedures_core::access::Role;
 use procedures_core::revision::RevisionContent;
 use serde::{Deserialize, Serialize};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use worker::*;
 use yrs::updates::decoder::Decode;
 use yrs::{Doc, ReadTxn, StateVector, Transact, Update};
@@ -28,6 +28,8 @@ const MSG_STATE_VECTOR: u8 = 2;
 const MAX_UPDATE_BYTES: usize = 256 * 1024;
 /// Fold stored updates into one row past this many, to keep load time bounded.
 const COMPACT_AFTER: i64 = 300;
+/// Plain rowid order: AUTOINCREMENT would write its counter row on every save as well.
+const UPDATES_TABLE: &str = "CREATE TABLE IF NOT EXISTS updates (id INTEGER PRIMARY KEY, data BLOB NOT NULL)";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Session {
@@ -62,6 +64,9 @@ pub struct DraftRoom {
     state: State,
     env: Env,
     doc: RefCell<Option<Doc>>,
+    /// Rows in `updates`, counted when the document loads, so a save doesn't re-count the table
+    /// (every row a `COUNT(*)` visits is a row read on the free plan).
+    stored: Cell<i64>,
 }
 
 /// Presence colors with ≥ 3:1 contrast on both themes (UI-05).
@@ -84,7 +89,7 @@ impl DraftRoom {
     fn init_schema(&self) -> Result<()> {
         let sql = self.sql();
         sql.exec("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)", None)?;
-        sql.exec("CREATE TABLE IF NOT EXISTS updates (id INTEGER PRIMARY KEY AUTOINCREMENT, data BLOB NOT NULL)", None)?;
+        sql.exec(UPDATES_TABLE, None)?;
         sql.exec(
             "CREATE TABLE IF NOT EXISTS snapshots (id INTEGER PRIMARY KEY AUTOINCREMENT, created_ms INTEGER NOT NULL,
                user_id TEXT NOT NULL, user_name TEXT NOT NULL, reason TEXT NOT NULL, content TEXT NOT NULL)",
@@ -142,9 +147,11 @@ impl DraftRoom {
                 draftdoc::seed(&doc, &base);
                 let full = doc.transact().encode_state_as_update_v1(&StateVector::default());
                 self.sql().exec("INSERT INTO updates (data) VALUES (?)", vec![SqlStorageValue::Blob(full)])?;
+                rows = 1;
             }
             self.set_meta("seeded", "1")?;
         }
+        self.stored.set(rows as i64);
         *self.doc.borrow_mut() = Some(doc);
         Ok(())
     }
@@ -223,16 +230,16 @@ impl DraftRoom {
         Ok(())
     }
 
+    /// Fold the stored updates into one row. Recreating the table (all in this one event, so
+    /// atomically) also moves a draft made before v0.3 off AUTOINCREMENT.
     fn compact_if_needed(&self) -> Result<()> {
-        #[derive(Deserialize)]
-        struct C {
-            n: i64,
-        }
-        let n = self.sql().exec("SELECT COUNT(*) AS n FROM updates", None)?.one::<C>()?.n;
-        if n > COMPACT_AFTER {
+        if self.stored.get() > COMPACT_AFTER {
             let full = self.with_doc(|d| d.transact().encode_state_as_update_v1(&StateVector::default()));
-            self.sql().exec("DELETE FROM updates", None)?;
-            self.sql().exec("INSERT INTO updates (data) VALUES (?)", vec![SqlStorageValue::Blob(full)])?;
+            let sql = self.sql();
+            sql.exec("DROP TABLE updates", None)?;
+            sql.exec(UPDATES_TABLE, None)?;
+            sql.exec("INSERT INTO updates (data) VALUES (?)", vec![SqlStorageValue::Blob(full)])?;
+            self.stored.set(1);
         }
         Ok(())
     }
@@ -298,7 +305,7 @@ impl DraftRoom {
 
 impl DurableObject for DraftRoom {
     fn new(state: State, env: Env) -> Self {
-        Self { state, env, doc: RefCell::new(None) }
+        Self { state, env, doc: RefCell::new(None), stored: Cell::new(0) }
     }
 
     async fn fetch(&self, mut req: Request) -> Result<Response> {
@@ -360,7 +367,11 @@ impl DurableObject for DraftRoom {
     }
 
     async fn websocket_message(&self, ws: WebSocket, message: WebSocketIncomingMessage) -> Result<()> {
-        self.ensure_doc(None, None).await?;
+        // A keep-alive or presence message doesn't need the document; after hibernation, loading it
+        // would read every stored row, every 25 seconds, for each editor left open.
+        if let WebSocketIncomingMessage::Binary(_) = message {
+            self.ensure_doc(None, None).await?;
+        }
         let Some(mut session) = ws.deserialize_attachment::<Session>()? else { return Ok(()) };
         match message {
             WebSocketIncomingMessage::Binary(bytes) => {
@@ -396,6 +407,7 @@ impl DurableObject for DraftRoom {
                             return refuse("update could not be applied");
                         }
                         self.sql().exec("INSERT INTO updates (data) VALUES (?)", vec![SqlStorageValue::Blob(payload.to_vec())])?;
+                        self.stored.set(self.stored.get() + 1);
                         let mut m = vec![MSG_UPDATE];
                         m.extend_from_slice(payload);
                         for (other, s) in self.sessions() {

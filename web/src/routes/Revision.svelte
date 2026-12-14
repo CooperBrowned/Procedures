@@ -119,6 +119,7 @@
     if (!ok) return;
     // A refusal says what to fix; it stays on screen (not a fading toast) until it's fixed.
     lockProblem = null;
+    conn?.flush();
     try {
       const res = await revisionApi.lock(rev!.id);
       toast(`Rev ${res.letter} is locked`);

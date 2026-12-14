@@ -80,6 +80,32 @@ describe('collaborative drafts', () => {
     expect((nodesOf(a.doc).get(node)!.get('title') as Y.Text).toString()).toBe('A:Hello!');
   });
 
+  it('EDIT-13 typing is batched, and a long session is folded with nothing lost', async () => {
+    const owner = await Client.login(email('example.test'));
+    const { revA } = await newProcedure(owner, 'Long session');
+    // One message per keystroke here (no batching), past the 300 stored updates that trigger folding.
+    const a = new DraftConnection(`${WS_BASE}/api/revisions/${revA}/ws`, new Y.Doc(), socketFactory(owner), 0);
+    open.push(a);
+    await until(() => a.editable, 5000, 'editable');
+    const node = addNode(a.doc, null);
+    const title = () => nodesOf(a.doc).get(node)!.get('title') as Y.Text;
+    const typed = 'Torque the motor retainer to spec. '.repeat(10);
+    for (const ch of typed) {
+      title().insert(title().length, ch);
+      await new Promise((r) => setTimeout(r, 1));
+    }
+    let last = '';
+    await until(async () => (last = (await owner.get(`/api/revisions/${revA}`)).body.content.steps[0]?.title ?? '') === typed, 10_000, 'server has it all').catch((e) => {
+      throw new Error(`${e.message}: server has ${last.length} chars: …${last.slice(-40)}`);
+    });
+    // A fresh editor loads the folded document.
+    const b = connect(owner, revA);
+    await until(() => (nodesOf(b.doc).get(node)?.get('title') as Y.Text | undefined)?.toString() === typed, 5000, 'reloaded');
+    // Batched (the default): a burst of typing arrives whole.
+    (nodesOf(b.doc).get(node)!.get('title') as Y.Text).insert(0, 'Step: ');
+    await until(() => title().toString() === `Step: ${typed}`, 2000, 'batched edit seen');
+  });
+
   it('EDIT-15 presence lists who is editing which node', async () => {
     const owner = await Client.login(email('example.test'), 'Pat Presence');
     const { revA } = await newProcedure(owner, 'Presence');

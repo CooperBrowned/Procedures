@@ -7,6 +7,9 @@ const MSG_SYNC = 0;
 const MSG_UPDATE = 1;
 const MSG_STATE_VECTOR = 2;
 const REMOTE = 'remote';
+/** Local edits are gathered this long and sent as one message: a burst of typing is one message
+ * and one stored row on the server instead of one per keystroke. Others see it this much later. */
+export const BATCH_MS = 400;
 
 export type DraftStatus = 'connecting' | 'online' | 'offline' | 'locked';
 
@@ -47,13 +50,19 @@ export class DraftConnection {
   private pinger: ReturnType<typeof setInterval> | null = null;
   private listeners = new Set<(s: DraftState) => void>();
   private presenceNode: string | null = null;
+  private pending: Uint8Array[] = [];
+  private flushTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
     private url: string,
     readonly doc: Y.Doc,
     private makeSocket: SocketFactory = (u) => new WebSocket(u),
+    private batchMs = BATCH_MS,
   ) {
     doc.on('update', this.onLocalUpdate);
+    // Leaving the page (or putting the phone away) mid-batch still sends it.
+    if (typeof addEventListener === 'function') addEventListener('pagehide', this.flush);
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', this.flush);
     this.connect();
   }
 
@@ -128,6 +137,18 @@ export class DraftConnection {
 
   private onLocalUpdate = (update: Uint8Array, origin: unknown) => {
     if (origin === REMOTE) return;
+    this.pending.push(update);
+    this.flushTimer ??= setTimeout(this.flush, this.batchMs);
+  };
+
+  /** Send the edits gathered so far now. Offline, they're dropped here: on reconnect the server's
+   * state vector asks for everything it lacks (onMessage, MSG_STATE_VECTOR). */
+  flush = () => {
+    if (this.flushTimer) clearTimeout(this.flushTimer);
+    this.flushTimer = null;
+    if (!this.pending.length) return;
+    const update = this.pending.length === 1 ? this.pending[0]! : Y.mergeUpdates(this.pending);
+    this.pending = [];
     if (this.ws?.readyState === 1) this.ws.send(frame(MSG_UPDATE, update));
   };
 
@@ -138,6 +159,9 @@ export class DraftConnection {
   }
 
   destroy() {
+    this.flush();
+    if (typeof removeEventListener === 'function') removeEventListener('pagehide', this.flush);
+    if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', this.flush);
     this.closed = true;
     if (this.timer) clearTimeout(this.timer);
     if (this.pinger) clearInterval(this.pinger);
