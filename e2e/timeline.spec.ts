@@ -74,6 +74,8 @@ test('bom_09 a part page shows how long it takes to build from today', async ({ 
   let loads = 0;
   page.on('request', (r) => r.url().includes('/build-plan') && loads++);
   await page.goto(`/w/${ws}/parts/${fc.id}`);
+  // It's under "Can we build it?", for the quantity asked there; it loads when opened.
+  await page.getByText('Can we build it?').click();
   const section = page.locator('.build-timeline');
   await expect(section.getByRole('heading', { name: 'Build timeline' })).toBeVisible();
   // PCB 14 days → board 3 days (its lead time beats 10 h) → assembly 1 day (6 h): 18 days.
@@ -100,7 +102,7 @@ test('bom_09 a part page shows how long it takes to build from today', async ({ 
   }
 
   // Two: two assembly runs (12 h, 2 days), still one board run.
-  await section.getByLabel('How many for the timeline').fill('2');
+  await page.getByLabel('How many to build').fill('2');
   await expect(page.getByTestId('timeline-summary')).toContainText('19 days');
   // Not counting stock: the screws are bought too.
   await section.getByLabel('Use stock on hand').uncheck();

@@ -217,7 +217,7 @@
               <span class="item-icon is-material" aria-hidden="true"><Icon name="block" size={18} /></span>
               <span class="item-text">
                 <span class="item-name">Materials</span>
-                <span class="item-meta">{tree.materials} material{tree.materials === 1 ? '' : 's'} · stock you cut parts from</span>
+                <span class="item-meta">{tree.materials} material{tree.materials === 1 ? '' : 's'}</span>
               </span>
               <span class="chevron" aria-hidden="true">›</span>
             </a>

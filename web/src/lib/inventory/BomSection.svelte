@@ -323,7 +323,7 @@
         {/if}
       </div>
     {/if}
-  {/if}  {#if view?.lines.length && !part.is_mix}<BuildCheck {live} {workspaceId} partId={part.id} revId={rev.id} />{/if}
+  {/if}  {#if !part.is_mix && !part.void}<BuildCheck {live} {workspaceId} partId={part.id} revId={rev.id} hasBom={!!view?.lines.length} />{/if}
 </section>
 
 {#if canWrite}

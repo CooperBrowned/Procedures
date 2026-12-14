@@ -10,10 +10,10 @@
   // part a procedure makes (runs × its build time, or the part's lead time, whichever is longer),
   // each part bought (its lead time, ordered today) and what stock on hand already covers. Bars
   // run forward from today; the longest chain, which sets the date, is highlighted. A Gantt chart
-  // on a computer; on a phone each row's bar sits under its name.
-  let { live, workspaceId, partId, revId }: { live: InventoryLive; workspaceId: string; partId: string; revId: string } = $props();
+  // on a computer; on a phone each row's bar sits under its name. It sits under "Can we build
+  // it?" (BuildCheck.svelte), for the quantity asked there.
+  let { live, workspaceId, partId, revId, qty }: { live: InventoryLive; workspaceId: string; partId: string; revId: string; qty: string } = $props();
 
-  let qty = $state('1');
   let useStock = $state(true);
   let plan = $state<BuildPlan | null>(null);
   let error = $state('');
@@ -23,7 +23,7 @@
   async function load() {
     const mine = ++seq;
     try {
-      const p = await inventory(workspaceId).buildPlan(partId, revId, qty.trim() || '1', useStock, localToday());
+      const p = await inventory(workspaceId).buildPlan(partId, revId, qty, useStock, localToday());
       if (mine !== seq) return;
       plan = p;
       error = '';
@@ -72,7 +72,17 @@
     const out: string[] = [];
     const named = (f: BuildRow['flags'][number]) => [...new Set(plan?.rows.filter((r) => r.flags.includes(f)).map((r) => r.name) ?? [])];
     const list = (n: string[]) => (n.length > 3 ? `${n.slice(0, 3).join(', ')} and ${n.length - 3} more` : n.join(', '));
-    const noProc = named('no_procedure');
+    // MAKE-01: a procedure that makes an earlier revision isn't "no procedure": say which, and
+    // that it needs revising to make this one.
+    for (const r of plan?.rows ?? []) {
+      for (const m of r.other_makers ?? []) {
+        const num = procedureNumber(m.code, m.letter);
+        const makes = m.makes_letter ? `Rev ${m.makes_letter}` : 'another revision';
+        const wanted = m.wanted_letter ? `Rev ${m.wanted_letter}` : 'this revision';
+        out.push(`${m.title}${num ? ` (${num})` : ''} makes ${makes} of ${r.name}, not ${wanted}. Until a revision of it makes ${wanted}, the timeline uses the part’s own lead and build times.`);
+      }
+    }
+    const noProc = [...new Set(plan?.rows.filter((r) => r.flags.includes('no_procedure') && !r.other_makers?.length).map((r) => r.name) ?? [])];
     if (noProc.length) out.push(`No locked procedure makes ${list(noProc)}, so ${noProc.length === 1 ? 'its' : 'their'} build time comes from the part.`);
     const noTime = named('no_time');
     if (noTime.length) out.push(`${list(noTime)} ${noTime.length === 1 ? 'has' : 'have'} no lead time or build time: counted as 1 day.`);
@@ -84,16 +94,15 @@
 </script>
 
 <section class="build-timeline stack-tight" aria-labelledby="sec-timeline">
-  <h2 id="sec-timeline">Build timeline</h2>
-  <div class="card stack-tight">
-    <div class="row wrap timeline-controls">
-      <label class="row">Build <input class="short" bind:value={qty} inputmode="decimal" aria-label="How many for the timeline" /> starting today</label>
-      <label class="check-inline"><input type="checkbox" bind:checked={useStock} /> Use stock on hand</label>
-    </div>
+  <div class="row wrap timeline-controls">
+    <h3 id="sec-timeline" class="grow">Build timeline</h3>
+    <label class="check-inline"><input type="checkbox" bind:checked={useStock} /> Use stock on hand</label>
+  </div>
+  <div class="stack-tight">
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     {#if plan}
       <p class="timeline-summary" data-testid="timeline-summary">
-        Ready <strong>{shortDate(plan.done, year)}</strong>
+        If started today, ready <strong>{shortDate(plan.done, year)}</strong>
         <span class="muted">· {plan.days === 0 ? 'today' : `${plan.days} ${plan.days === 1 ? 'day' : 'days'}`}{Number(plan.hours) > 0 ? ` · ${Number(plan.hours)} h hands-on` : ''}</span>
       </p>
 

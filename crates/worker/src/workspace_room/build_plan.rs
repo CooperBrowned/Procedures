@@ -10,7 +10,7 @@ use procedures_core::inv::part::Part;
 use procedures_core::inv::qty::Qty;
 use procedures_core::inv::raw::Blank;
 use procedures_core::inv::schedule::{
-    date_of, day_number, expand, schedule_forward, Choice, Maker, Material, PlanInput, PlanPart, PlanRow, RowKind,
+    date_of, day_number, expand, schedule_forward, Choice, Flag, Maker, Material, PlanInput, PlanPart, PlanRow, RowKind,
 };
 use procedures_core::revision::MakeSpec;
 use serde::Deserialize;
@@ -32,6 +32,10 @@ fn plan_part(p: &Part) -> PlanPart {
     }
 }
 
+/// The plan's rows, and for each row no procedure makes, the procedures that make another
+/// revision of its part (by row key).
+type PlanOut = (Vec<PlanRow>, BTreeMap<String, Vec<serde_json::Value>>);
+
 impl WorkspaceRoom {
     /// GET parts/{id}/revisions/{rev}/build-plan?qty=1&stock=1&today=YYYY-MM-DD — BOM-09.
     pub(super) async fn build_plan(&self, settings: &super::Settings, part_id: &str, rev_id: &str, url: &Url) -> Result<Response> {
@@ -46,7 +50,7 @@ impl WorkspaceRoom {
         if root.revision(rev_id).is_none() {
             return fail(404, "no such revision");
         }
-        let mut rows =
+        let (mut rows, others) =
             match self.plan_rows(&settings.workspace_id, &root, Some(rev_id.to_string()), qty, use_stock, &BTreeMap::new()).await? {
                 Ok(r) => r,
                 Err(e) => return fail(400, e),
@@ -61,6 +65,10 @@ impl WorkspaceRoom {
                 if let Some(o) = v.as_object_mut() {
                     o.insert("start".into(), json!(date_of(r.start)));
                     o.insert("end".into(), json!(date_of(r.end)));
+                    // MAKE-01: no procedure makes this revision, but these make another one.
+                    if let Some(list) = others.get(&r.key) {
+                        o.insert("other_makers".into(), json!(list));
+                    }
                 }
                 v
             })
@@ -77,7 +85,7 @@ impl WorkspaceRoom {
         qty: Qty,
         use_stock: bool,
         choices: &BTreeMap<String, Choice>,
-    ) -> Result<std::result::Result<Vec<PlanRow>, String>> {
+    ) -> Result<std::result::Result<PlanOut, String>> {
         let (mut cat, mut parts) = self.catalog_for(vec![root.clone()], &[])?;
 
         // MAKE-01: which locked procedure revisions make each designed part here.
@@ -133,6 +141,8 @@ impl WorkspaceRoom {
             }
         }
         let mut makers: BTreeMap<Key, (f64, Maker)> = BTreeMap::new();
+        // Every part revision each procedure's newest locked revision makes.
+        let mut outputs: Vec<(String, Option<String>, &Rev)> = Vec::new();
         let mut extra: Vec<String> = Vec::new();
         for r in newest.values() {
             let Some(spec) = r
@@ -161,6 +171,7 @@ impl WorkspaceRoom {
                 if !refs.iter().any(|x| x.revision_id == r.id && x.part_id == out.part_id && x.part_rev_id == out.revision_id) {
                     continue;
                 }
+                outputs.push((out.part_id.clone(), out.revision_id.clone(), r));
                 let key: Key = (out.part_id.clone(), out.revision_id.clone());
                 let when = r.locked_ms.unwrap_or(0.0);
                 if makers.get(&key).is_some_and(|(w, _)| *w >= when) {
@@ -209,6 +220,22 @@ impl WorkspaceRoom {
                 }
             }
         }
-        Ok(Ok(rows))
+        // A part no procedure makes in this revision may have one that makes an earlier one
+        // (a new part revision, its procedure not yet revised): name it, with the part revision.
+        let mut others: BTreeMap<String, Vec<serde_json::Value>> = BTreeMap::new();
+        for row in rows.iter().filter(|r| r.flags.contains(&Flag::NoProcedure)) {
+            let mut seen = BTreeSet::new();
+            for (pid, prev, r) in &outputs {
+                if pid != &row.part_id || prev == &row.revision_id || !seen.insert((&r.procedure_id, prev)) {
+                    continue;
+                }
+                let letter = |rev: &Option<String>| rev.as_deref().and_then(|x| parts.get(pid)?.revision(x)).map(|v| v.letter.clone());
+                let (makes, wanted) = (letter(prev), letter(&row.revision_id));
+                others.entry(row.key.clone()).or_default().push(json!({
+                    "procedure_id": r.procedure_id, "letter": r.letter, "title": r.title, "code": r.code, "makes_letter": makes, "wanted_letter": wanted,
+                }));
+            }
+        }
+        Ok(Ok((rows, others)))
     }
 }

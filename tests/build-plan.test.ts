@@ -67,6 +67,22 @@ describe('build timeline (BOM-09)', () => {
     expect((await c.get(inv(ws, `parts/${fc.id}/revisions/nope/build-plan`))).status).toBe(404);
   });
 
+  it('names the procedure that makes an earlier revision when none makes this one (MAKE-01)', async () => {
+    const { c, ws, fc, assemble, lock } = await shop();
+    const withB = await lock((await c.post(inv(ws, `parts/${fc.id}/revisions`), {})).body.part);
+    const revB = withB.revisions.find((r: any) => r.letter === 'B');
+    const r = await c.get(inv(ws, `parts/${fc.id}/revisions/${revB.id}/build-plan?today=2027-01-04`));
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    const row = byPart(r.body.rows, fc.id);
+    expect(row.flags).toContain('no_procedure');
+    expect(row.other_makers).toEqual([
+      expect.objectContaining({ procedure_id: assemble.procedureId, letter: 'A', makes_letter: 'A', wanted_letter: 'B', code: expect.stringMatching(/^P\d{5}$/) }),
+    ]);
+    // Rev A is made, so names nothing.
+    const a = await c.get(inv(ws, `parts/${fc.id}/revisions/${fc.revisions[0].id}/build-plan?today=2027-01-04`));
+    expect(byPart(a.body.rows, fc.id).other_makers).toBeUndefined();
+  });
+
   it('viewers can see it; people outside the workspace cannot', async () => {
     const { c, ws, fc } = await shop();
     const viewerEmail = email('umd.edu');

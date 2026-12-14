@@ -13,7 +13,6 @@
   import { saveFile, toCsv } from '../lib/exchange/csv';
   import PageHeader from '../lib/components/PageHeader.svelte';
   import { FORMS, inventory, missingRequired, requiredForm, partCode, money, paramTemplates, pathOf, TRACKING, type ItemView, type LedgerEntry, type Parameter, type Part, type PartDetail, type PartSummary, type ProcRef, type Revision, type TreeResponse, type UsedIn } from '../lib/inventory/api';
-  import BuildTimeline from '../lib/inventory/BuildTimeline.svelte';
   import BomSection from '../lib/inventory/BomSection.svelte';
   import PartPhotos from '../lib/inventory/PartPhotos.svelte';
   import PartStock from '../lib/inventory/PartStock.svelte';
@@ -706,10 +705,6 @@
       <BomSection {live} workspaceId={id} {part} {rev} {tree} editable={revEditable} onedit={canEdit && !editing && !part.void ? () => editSection('bom-heading', true) : undefined} onchange={(p, summary) => detail && (detail = { ...detail, part: p, summary })} />
     {/if}
 
-    {#if designed && rev && !part.void && !part.is_mix}
-      <!-- BOM-09: how long one takes to build if started today. -->
-      <BuildTimeline {live} workspaceId={id} partId={part.id} revId={rev.id} />
-    {/if}
 
     <LabelDialog
       bind:open={labelOpen}

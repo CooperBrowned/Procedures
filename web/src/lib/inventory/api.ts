@@ -268,6 +268,8 @@ export interface BuildRow {
   end: string;
   flags: ('no_procedure' | 'no_time' | 'no_lead_time' | 'truncated')[];
   critical: boolean;
+  /** MAKE-01: no procedure makes this revision; these make another one (`makes_letter`). */
+  other_makers?: { procedure_id: string; letter: string; title: string; code: string | null; makes_letter: string | null; wanted_letter: string | null }[];
 }
 
 export interface BuildPlan {
