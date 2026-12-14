@@ -163,9 +163,17 @@
         {/if}
       {/snippet}
     </PageHeader>
-    {#if router.param('cut') === '1' && it!.size}
+    {#if router.param('cut') && it!.size}
+      {@const rest = router.param('rest')}
       <div class="notice row wrap" role="status" data-testid="offcut-note">
-        <span class="grow">This is what was left after the cut, a new piece of the lot. It can’t go back in the bin with the others, so give it its own label.</span>
+        <span class="grow">
+          {#if router.param('cut') === 'kept'}
+            Cut off and kept: a new piece of the lot, so give it its own label.
+            {#if rest}What’s left of the piece you cut is a new piece too, and needs one as well: <a href={`/w/${id}/stock/${rest}?cut=1`} onclick={navigate}>open it</a>.{/if}
+          {:else}
+            This is what was left after the cut, a new piece of the lot. It can’t go back in the bin with the others, so give it its own label.
+          {/if}
+        </span>
         <button class="button primary small" onclick={() => (labelOpen = true)}>Print label</button>
       </div>
     {/if}
@@ -245,6 +253,17 @@
   <StockOpDialog bind:op workspaceId={id} view={detail} {locations} ondone={done} />
   {#if raw}
     <!-- RAW-06: a cut from a lot of several makes a new piece; it opens, asking for its label. -->
-    <CutDialog bind:open={cutOpen} workspaceId={id} view={detail} {kerf} ondone={(_, offcut) => (offcut ? router.go(`/w/${id}/stock/${offcut.id}?cut=1`) : load())} />
+    <CutDialog
+      bind:open={cutOpen}
+      workspaceId={id}
+      view={detail}
+      {kerf}
+      ondone={(_, { kept, offcut }) =>
+        kept
+          ? router.go(`/w/${id}/stock/${kept.id}?cut=kept${offcut ? `&rest=${offcut.id}` : ''}`)
+          : offcut
+            ? router.go(`/w/${id}/stock/${offcut.id}?cut=1`)
+            : load()}
+    />
   {/if}
 {/if}

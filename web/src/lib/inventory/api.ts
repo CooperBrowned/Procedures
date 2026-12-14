@@ -185,6 +185,9 @@ export interface MakePartLine {
   unit: string | null;
   tracking: Tracking | null;
   qty: string;
+  /** RUN-01a: the letter of the revision locked after this one, and whether the part is obsolete. */
+  superseded_by?: string | null;
+  obsolete?: boolean;
 }
 
 export interface MakeInput extends MakePartLine {
@@ -561,6 +564,7 @@ export interface StockOpBody {
   blank?: Blank;
   at?: CutAt | null;
   scrap_rest?: boolean;
+  keep?: boolean;
 }
 
 /** STK-04: the two "used" states worded so they can't be confused. */

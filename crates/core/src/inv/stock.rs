@@ -289,7 +289,17 @@ pub enum StockOp {
         scrap_rest: bool,
         reason: Option<String>,
         used_for: Option<UsedFor>,
+        /// RAW-14: the piece cut off is kept, as a new piece of the lot, instead of used.
+        #[serde(default)]
+        kept: Option<NewPiece>,
     },
+}
+
+/// A new piece of a lot (LT3-2), made by a cut.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NewPiece {
+    pub id: String,
+    pub piece: Option<u32>,
 }
 
 impl StockOp {
@@ -322,7 +332,9 @@ impl StockOp {
             StockOp::Transfer { from_item_id, to_item_id, .. } => vec![from_item_id, to_item_id],
             StockOp::Split { item_id, new_item_id, .. } => vec![item_id, new_item_id],
             StockOp::Install { item_id, parent_id } => vec![item_id, parent_id],
-            StockOp::Cut { item_id, offcut_id, .. } => std::iter::once(item_id.as_str()).chain(offcut_id.as_deref()).collect(),
+            StockOp::Cut { item_id, offcut_id, kept, .. } => {
+                std::iter::once(item_id.as_str()).chain(offcut_id.as_deref()).chain(kept.as_ref().map(|k| k.id.as_str())).collect()
+            }
         }
     }
 }
@@ -655,9 +667,13 @@ impl StockState {
                 it.installed_in = None;
                 it.location_id = Some(to_location_id.clone());
             }
-            StockOp::Cut { item_id, blank, at, kerf, offcut_id, piece, scrap_rest, reason, used_for } => {
-                if used_for.is_none() && !reason_ok(reason.as_deref()) {
+            StockOp::Cut { item_id, blank, at, kerf, offcut_id, piece, scrap_rest, reason, used_for, kept } => {
+                // Nothing is used when the piece cut off is kept, so it needs no reason.
+                if kept.is_none() && used_for.is_none() && !reason_ok(reason.as_deref()) {
                     return Err(StockError::NeedReason);
+                }
+                if kept.is_some() && used_for.is_some() {
+                    return Err(StockError::Raw("a piece cut for a run is used, not kept".into()));
                 }
                 let it = self.get(item_id)?;
                 let Some(size) = it.size.clone() else { return Err(StockError::NotRaw) };
@@ -674,7 +690,30 @@ impl StockState {
                 let rest = cut.rest.clone().filter(|_| !scrap_rest);
                 let price = it.unit_price.map(|p| share_of(p, cut.rest_share));
                 let alone = it.qty == Qty::whole(1);
+                // RAW-14: the piece cut off, kept: a new piece of the lot with its share of the price.
+                let keep = kept.as_ref().map(|k| {
+                    let mut p = it.clone();
+                    p.id = k.id.clone();
+                    p.qty = Qty::whole(1);
+                    p.size = Some(cut.used.clone());
+                    p.piece = k.piece;
+                    p.unit_price = it.unit_price.map(|u| share_of(u, cut.used_share));
+                    p
+                });
+                if let Some(k) = &keep {
+                    if self.items.contains_key(&k.id) {
+                        return Err(StockError::DuplicateItem(k.id.clone()));
+                    }
+                }
                 match (alone, rest) {
+                    // Only one piece and nothing left beside the one kept: it's the same piece, trimmed.
+                    (true, None) if keep.is_some() => {
+                        let k = keep.as_ref().expect("checked");
+                        let it = self.get_mut(item_id)?;
+                        it.size = k.size.clone();
+                        it.unit_price = k.unit_price;
+                        return Ok(());
+                    }
                     (true, Some(r)) => {
                         let it = self.get_mut(item_id)?;
                         it.size = Some(r);
@@ -702,6 +741,9 @@ impl StockState {
                             self.items.insert(new_id.clone(), off);
                         }
                     }
+                }
+                if let Some(k) = keep {
+                    self.items.insert(k.id.clone(), k);
                 }
             }
         }
@@ -971,6 +1013,7 @@ pub(crate) mod tests {
             scrap_rest: false,
             reason: None,
             used_for: Some(UsedFor::Run("r".into())),
+            kept: None,
         };
         // One of three: the other two stay, the rest is LT…-1 with its share of the price.
         let s = apply_batch(&s, &[cut("bars", Some("off"))]).unwrap();
@@ -1003,5 +1046,50 @@ pub(crate) mod tests {
             *blank = Blank::Round { l: q("10"), d: q("30") };
         }
         assert!(matches!(apply_batch(&s, &[too_big]).unwrap_err().1, StockError::Raw(_)));
+    }
+
+    #[test]
+    fn raw_14_a_cut_can_keep_both_pieces() {
+        let rod = |l: &str| Size::Round { l: q(l), d: q("25.4") };
+        let mut bars = item("bars", "p-rod", Tracking::Lot, "3");
+        bars.size = Some(rod("1000"));
+        bars.unit_price = Some(q("40"));
+        let mut one = item("one", "p-rod", Tracking::Lot, "1");
+        one.size = Some(rod("1000"));
+        one.unit_price = Some(q("40"));
+        let s = state(vec![bars, one]);
+        let keep = |item: &str, offcut: Option<&str>, kept: &str, l: &str| StockOp::Cut {
+            item_id: item.into(),
+            blank: Blank::Round { l: q(l), d: q("25.4") },
+            at: Some(CutAt::End),
+            kerf: q("0"),
+            offcut_id: offcut.map(Into::into),
+            piece: offcut.map(|_| 1),
+            scrap_rest: false,
+            reason: None,
+            used_for: None,
+            kept: Some(NewPiece { id: kept.into(), piece: Some(2) }),
+        };
+        // One of three: the other two stay, and both halves are pieces of the lot, priced by length.
+        let s = apply_batch(&s, &[keep("bars", Some("rest"), "kept", "250")]).unwrap();
+        assert_eq!(s.get("bars").unwrap().qty, q("2"));
+        let (rest, kept) = (s.get("rest").unwrap(), s.get("kept").unwrap());
+        assert_eq!((rest.size.clone(), rest.piece, rest.unit_price), (Some(rod("750")), Some(1), Some(q("30"))));
+        assert_eq!((kept.size.clone(), kept.piece, kept.unit_price, kept.status), (Some(rod("250")), Some(2), Some(q("10")), Status::Ok));
+        // The only piece: it's what's left, and the one kept is new; no reason needed (nothing used).
+        let s = apply_batch(&s, &[keep("one", None, "one-b", "400")]).unwrap();
+        assert_eq!((s.get("one").unwrap().size.clone(), s.get("one").unwrap().unit_price), (Some(rod("600")), Some(q("24"))));
+        assert_eq!(s.get("one-b").unwrap().size, Some(rod("400")));
+        // Nothing left beside it: the same piece, trimmed, and nothing new.
+        let s = apply_batch(&s, &[keep("one-b", None, "one-c", "400")]).unwrap();
+        assert!(s.get("one-c").is_err());
+        assert_eq!(s.get("one-b").unwrap().status, Status::Ok);
+        // An id already taken is refused; a run's cut is used, never kept.
+        assert_eq!(apply_batch(&s, &[keep("one", None, "kept", "10")]).unwrap_err().1, StockError::DuplicateItem("kept".into()));
+        let mut run = keep("one", None, "new", "10");
+        if let StockOp::Cut { used_for, .. } = &mut run {
+            *used_for = Some(UsedFor::Run("r".into()));
+        }
+        assert!(matches!(apply_batch(&s, &[run]).unwrap_err().1, StockError::Raw(_)));
     }
 }

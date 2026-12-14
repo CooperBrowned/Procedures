@@ -117,6 +117,18 @@ test('make_07 build a battery pack from stock in the browser', async ({ browser 
   const packs = (await api(page, 'GET', inv(`parts/${pack.id}/stock`))).body.items;
   expect(packs.map((v: { item: { serial: string } }) => v.item.serial)).toEqual(['SN1']);
 
+  // RUN-01a: once Rev B of the pack is locked, starting another run of this one (which makes Rev A) warns.
+  const packB = (await api(page, 'POST', inv(`parts/${pack.id}/revisions`), {})).body.part;
+  await api(page, 'PUT', inv(`parts/${pack.id}/revisions/${packB.revisions.at(-1).id}/bom`), { lines: [{ child_part_id: cells.id, qty: '4' }] });
+  expect((await api(page, 'POST', inv(`parts/${pack.id}/revisions/${packB.revisions.at(-1).id}/lock`))).status).toBe(200);
+  await page.goto(`/p/${proc}`);
+  await page.getByRole('button', { name: 'Start run' }).first().click();
+  const stale = page.getByRole('dialog').getByTestId('stale-output');
+  await expect(stale).toContainText('Battery pack Rev A has been superseded by Rev B');
+  await expect(page.getByRole('dialog').getByRole('button', { name: 'Start run' })).toBeEnabled();
+  if (process.env.AUDIT) await page.screenshot({ path: `ui-audit-shots/raw/${test.info().project.name}/40-start-run-superseded.jpg`, quality: 70 });
+  await page.keyboard.press('Escape');
+
   // The pack's page says what builds it (link-a-procedure-to-what-it-builds.md).
   await page.goto(`/w/${ws}/parts/${pack.id}`);
   await expect(page.getByRole('heading', { name: 'Made by' })).toBeVisible();

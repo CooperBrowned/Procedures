@@ -64,6 +64,10 @@ stands between the person and the work.
   (Alex, Sam) for edit access."
 - **Empty:** no locked revision yet. The runs list says "Lock a revision to start running this
   procedure" (exists) and links to the draft.
+- **Makes an old revision (RUN-01a):** when what the run makes has been superseded by a newer
+  locked revision, or the part is obsolete, a warning above the build check names it ("Nameplate
+  Rev A has been superseded by Rev B, and this run would make more of it") and suggests updating
+  the procedure. **Start run** still works: sometimes the old one is what's wanted.
 - **Offline:** works for any procedure whose latest locked revision is on the device (OFF-02c).
   The build check line says "Stock check needs a connection."
 - **Phone vs desktop:** same steps. On a phone the dialog's options stay closed so **Start run**

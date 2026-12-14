@@ -114,7 +114,8 @@ test('raw_01 raw material: shape, sizes in inches, a cut with its drawing, the o
   const lotUrl = page.url();
   await page.getByRole('button', { name: 'Cut', exact: true }).click();
   const cut = page.getByRole('dialog');
-  await expect(cut.getByRole('heading')).toHaveText(/^Cut and use: /);
+  await expect(cut.getByRole('heading')).toHaveText(/^Cut: /);
+  await expect(cut.getByRole('button', { name: 'Use it' })).toHaveAttribute('aria-pressed', 'true');
   await expect(cut).toContainText('The piece you cut off is used up');
   const blank = cut.getByRole('group', { name: 'Cut off', exact: true });
   await expect(blank.getByLabel('Diameter')).toHaveCount(0);
@@ -199,4 +200,22 @@ test('raw_05 a block is cut across one side: the piece cut off keeps the whole c
   // The only piece: what's left is still it, and the page stays.
   await expect(cut.getByTestId('cut-done')).toContainText('What’s left is still LT1: 4.000 × 2.000 × 0.375 in');
   await expect(page).toHaveURL(new RegExp(`/stock/${item.id}$`));
+  await cut.getByRole('button', { name: 'Done' }).click();
+
+  // RAW-14: or keep both pieces: no reason asked, and the piece cut off opens for its label.
+  await page.getByRole('button', { name: 'Cut', exact: true }).click();
+  await cut.getByRole('group', { name: 'The piece cut off' }).getByRole('button', { name: 'Keep both pieces' }).click();
+  await expect(cut.getByTestId('cut-what')).toContainText('both pieces stay in stock');
+  await expect(cut.getByLabel('What it’s for')).toHaveCount(0);
+  await cut.getByRole('group', { name: 'Cut off', exact: true }).getByLabel('Length to cut off').fill('1');
+  await expect(cut.getByTestId('cut-used')).toContainText('1.000 × 2.000 × 0.375 in');
+  await expect(cut.getByTestId('cut-rest')).toContainText('2.875 × 2.000 × 0.375 in');
+  await shot(page, '06c-cut-keep-both');
+  await cut.getByRole('button', { name: 'Cut in two' }).click();
+  await expect(page).toHaveURL(/\/stock\/[^/?]+\?cut=kept$/);
+  await expect(page.getByTestId('item-code')).toHaveText(/LT1-1$/);
+  await expect(page.getByTestId('offcut-note')).toContainText('Cut off and kept');
+  await shot(page, '06d-kept-piece');
+  await page.goto(`/w/${ws}/stock/${item.id}`);
+  await expect(page.getByTestId('item-size')).toContainText('2.875 × 2.000 × 0.375 in');
 });

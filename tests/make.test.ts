@@ -6,6 +6,21 @@ import { editMake, inv, line, procedure, spec, start, workspace } from './make-f
 // M16: procedures that make and use parts (MAKE-01..11, INV-02).
 
 describe('Make (MAKE-01..11)', () => {
+  it('RUN-01a what a procedure makes says when its revision is superseded or the part obsolete', async () => {
+    const { c, ws, part, lock } = await workspace();
+    const plate = await lock(await part({ kind: 'designed', name: 'Nameplate', tracking: 'serial' }));
+    const outA = line(plate, '1');
+    const derive = async () => (await c.post(inv(ws, 'make/derive'), { spec: spec({ outputs: [outA] }) })).body.outputs[0];
+    expect(await derive()).toMatchObject({ letter: 'A', superseded_by: null, obsolete: false });
+    // Rev B, still a draft, supersedes nothing; locked, it does.
+    const withB = (await c.post(inv(ws, `parts/${plate.id}/revisions`), {})).body.part;
+    expect((await derive()).superseded_by).toBe(null);
+    await lock(withB);
+    expect(await derive()).toMatchObject({ letter: 'A', superseded_by: 'B', obsolete: false });
+    expect((await c.post(inv(ws, `parts/${plate.id}/obsolete`), { value: true })).status).toBe(200);
+    expect((await derive()).obsolete).toBe(true);
+  });
+
   it('MAKE-01..08, INV-02: lock checks, part checks, pick panel, atomic and idempotent completion', async () => {
     const { c, ws, part, lock, add } = await workspace();
     const cell = await part({ kind: 'catalogue', name: '18650 cell', tracking: 'lot' });

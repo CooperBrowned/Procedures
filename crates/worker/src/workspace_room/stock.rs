@@ -16,7 +16,9 @@ use procedures_core::inv::part::{Part, PartError};
 use procedures_core::inv::qty::Qty;
 use procedures_core::inv::raw::{Blank, CutAt, Size};
 use procedures_core::inv::serials::{project, Projection, Series};
-use procedures_core::inv::stock::{apply_batch, reserved_from, PieceFiling, Status, StockError, StockItem, StockOp, StockState, Tracking};
+use procedures_core::inv::stock::{
+    apply_batch, reserved_from, NewPiece, PieceFiling, Status, StockError, StockItem, StockOp, StockState, Tracking,
+};
 use procedures_core::inv::units::to_canonical;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -165,6 +167,9 @@ struct OpBody {
     at: Option<CutAt>,
     #[serde(default)]
     scrap_rest: bool,
+    /// RAW-14: keep the piece cut off (two pieces from one) instead of using it.
+    #[serde(default)]
+    keep: bool,
 }
 
 #[derive(Deserialize)]
@@ -1332,16 +1337,21 @@ impl WorkspaceRoom {
                             return Ok(Some(fail(400, e.to_string())?));
                         }
                         let several = it.qty > Qty::whole(1);
+                        let next = self.next_piece(&it.part_id, it.lot.as_deref())?;
+                        // A lot of several: what's left is the next piece, the one kept the one after.
+                        let kept =
+                            if b.keep { Some(NewPiece { id: id()?, piece: Some(if several { next + 1 } else { next }) }) } else { None };
                         vec![StockOp::Cut {
                             item_id: it.id.clone(),
                             blank,
                             at: b.at.clone(),
                             kerf: p.kerf_mm(),
                             offcut_id: if several { Some(id()?) } else { None },
-                            piece: if several { Some(self.next_piece(&it.part_id, it.lot.as_deref())?) } else { None },
+                            piece: if several { Some(next) } else { None },
                             scrap_rest: b.scrap_rest,
                             reason: reason.clone(),
                             used_for: None,
+                            kept,
                         }]
                     }
                     _ => return Ok(Some(fail(404, "not found")?)),

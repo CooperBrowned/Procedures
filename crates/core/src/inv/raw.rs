@@ -103,6 +103,8 @@ pub struct Cut {
     pub rest: Option<Size>,
     /// What's left over the whole piece, by volume.
     pub rest_share: (i128, i128),
+    /// What's cut off over the whole piece, by volume (its price when it's kept, RAW-14).
+    pub used_share: (i128, i128),
 }
 
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
@@ -588,6 +590,7 @@ impl Size {
                     used: Size::Round { l: *bl, d: *d },
                     rest: rest.map(|r| Size::Round { l: qty(r), d: *d }),
                     rest_share: share(rest.unwrap_or(0), nm(*l)),
+                    used_share: share(nm(*bl), nm(*l)),
                 })
             }
             (Size::Tube { l, od, wall }, Blank::Tube { l: bl, .. }, CutAt::End) => {
@@ -597,6 +600,7 @@ impl Size {
                     used: Size::Tube { l: *bl, od: *od, wall: *wall },
                     rest: rest.map(|r| Size::Tube { l: qty(r), od: *od, wall: *wall }),
                     rest_share: share(rest.unwrap_or(0), nm(*l)),
+                    used_share: share(nm(*bl), nm(*l)),
                 })
             }
             (Size::Block { l, w, h }, Blank::Block { l: bl, w: bw, h: bh }, CutAt::Axis { axis }) => {
@@ -624,7 +628,13 @@ impl Size {
                     Size::Block { l: qty(d[0]), w: qty(d[1]), h: qty(d[2]) }
                 };
                 let rest = left(p[a], slab);
-                Ok(Cut { at: at.clone(), used: with(slab), rest: rest.map(with), rest_share: share(rest.unwrap_or(0), p[a]) })
+                Ok(Cut {
+                    at: at.clone(),
+                    used: with(slab),
+                    rest: rest.map(with),
+                    rest_share: share(rest.unwrap_or(0), p[a]),
+                    used_share: share(slab, p[a]),
+                })
             }
             (
                 Size::Plate { outline, .. } | Size::Sheet { outline },
@@ -649,6 +659,7 @@ impl Size {
                     used: piece(vec![c.rect()]),
                     rest: (!rest.is_empty() && rest.len() <= MAX_OUTLINE_RECTS).then(|| piece(outline_of(rest))),
                     rest_share: share(rest_area, area(&v)),
+                    used_share: share(cw * ch, area(&v)),
                 })
             }
             _ => Err(RawError::BadCut),

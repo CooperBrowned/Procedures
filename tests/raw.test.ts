@@ -120,6 +120,31 @@ describe('Raw material (RAW-01..08)', () => {
     expect(hist.some((h: any) => h.row.ops.includes('cut'))).toBe(true);
   });
 
+  it('RAW-14 a cut can keep both pieces: the one cut off is a new piece of the lot, and nothing is used', async () => {
+    const { c, ws, raw, add, op, item } = await setup();
+    const rod = await raw('6061 round', 'round');
+    const lot = (await add({ part_id: rod.id, qty: '3', size: { shape: 'round', l: '1000', d: '25.4' }, total_paid: '120' })).body.items[0];
+    // No reason needed; one of several: what's left is LT1-1 and the one kept LT1-2, priced by length.
+    let r = await op(lot.id, 'cut', { blank: { shape: 'round', l: '250', d: '25.4' }, keep: true });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    const made = r.body.items.filter((i: any) => i.id !== lot.id).sort((a: any, b: any) => a.piece - b.piece);
+    expect(made).toMatchObject([
+      { piece: 1, status: 'ok', size: { l: '746.825' }, unit_price: '29.873' },
+      { piece: 2, status: 'ok', size: { l: '250' }, unit_price: '10' },
+    ]);
+    expect((await item(lot.id)).item.qty).toBe('2');
+    // The only piece: it stays what's left, and the one kept is the next piece of the lot.
+    const kept = made[1];
+    r = await op(kept.id, 'cut', { blank: { shape: 'round', l: '100', d: '25.4' }, keep: true });
+    const after = r.body.items.find((i: any) => i.id !== kept.id);
+    expect((await item(kept.id)).item.size.l).toBe('146.825');
+    expect((await item(after.id)).code).toBe('LT1-3');
+    // The history says cut; nothing was used, so the part's stock still holds it all.
+    const hist = (await item(kept.id)).history;
+    expect(hist[0].row.ops).toContain('cut');
+    expect((await c.get(inv(ws, `parts/${rod.id}/stock`))).body.items).toHaveLength(4);
+  });
+
   it('RAW-05 plate cuts at a corner leave one L-shaped piece; RAW-08 fits finds pieces with their yield', async () => {
     const { c, ws, raw, add, op } = await setup();
     const p = await raw('6061 plate', 'plate');

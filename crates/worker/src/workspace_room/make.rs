@@ -334,6 +334,9 @@ impl WorkspaceRoom {
             "letter": r.map(|r| r.letter.clone()),
             "unit": p.map(|p| p.effective_form().0.canonical_unit()),
             "tracking": p.map(|p| p.tracking),
+            // RUN-01a: a newer revision is locked, or the part is obsolete; starting a run says so.
+            "superseded_by": p.zip(r).and_then(|(p, r)| r.superseded_by.as_deref().and_then(|s| p.revision(s)).map(|s| s.letter.clone())),
+            "obsolete": p.is_some_and(|p| p.obsolete),
         })
     }
 
@@ -886,6 +889,7 @@ impl WorkspaceRoom {
                                 scrap_rest: false,
                                 reason: None,
                                 used_for: Some(UsedFor::Run(b.run_id.clone())),
+                                kept: None,
                             });
                         }
                     }

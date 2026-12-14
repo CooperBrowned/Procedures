@@ -32,6 +32,7 @@ export interface Cut {
   used: Size;
   rest: Size | null;
   rest_share: [number, number];
+  used_share: [number, number];
 }
 
 export interface Dim {

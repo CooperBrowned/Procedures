@@ -17,13 +17,20 @@
   // at a corner. The drawing shows the cut before it's made (the core's own geometry, the same the
   // server uses). What's left stays this item when it was the only piece; from a lot of several
   // identical pieces it becomes a new piece of the lot (LT3-1), which then opens for its label (RAW-07).
+  // RAW-14: or keep the piece cut off too, two pieces from one; the new one opens for its label.
   let {
     open = $bindable(false),
     workspaceId,
     view,
     kerf,
     ondone,
-  }: { open: boolean; workspaceId: string; view: ItemView; kerf: string | null; ondone: (items: StockItem[], offcut: StockItem | null) => void } = $props();
+  }: {
+    open: boolean;
+    workspaceId: string;
+    view: ItemView;
+    kerf: string | null;
+    ondone: (items: StockItem[], made: { kept: StockItem | null; offcut: StockItem | null }) => void;
+  } = $props();
 
   const it = $derived(view.item);
   const shape = $derived(view.part?.shape ?? it.size?.shape ?? 'block');
@@ -40,6 +47,7 @@
   let choice = $state(0);
   let reason = $state('');
   let scrapRest = $state(false);
+  let keep = $state(false);
   let error = $state('');
   let busy = $state(false);
   let reasons = $state<string[]>([]);
@@ -51,7 +59,7 @@
     if (open)
       untrack(() => {
         reason = error = '';
-        scrapRest = false;
+        scrapRest = keep = false;
         cuts = [];
         choice = 0;
         done = null;
@@ -114,14 +122,24 @@
     busy = true;
     error = '';
     try {
-      const r = await inventory(workspaceId).stockOp(it.id, 'cut', { blank, at: cut.at, reason: reason.trim(), scrap_rest: scrapRest });
-      useReason(workspaceId, reason);
-      const offcut = r.items.find((x) => x.id !== it.id && x.size) ?? null;
+      const kept_ = keep;
+      const r = await inventory(workspaceId).stockOp(it.id, 'cut', {
+        blank,
+        at: cut.at,
+        reason: kept_ ? undefined : reason.trim(),
+        scrap_rest: !kept_ && scrapRest,
+        keep: kept_,
+      });
+      if (!kept_) useReason(workspaceId, reason);
+      // New pieces: what's left of one of several (LT3-1), and the one kept, numbered after it.
+      const fresh = r.items.filter((x) => x.id !== it.id && x.size).sort((a, b) => (a.piece ?? 0) - (b.piece ?? 0));
+      const kept = kept_ ? (fresh.at(-1) ?? null) : null;
+      const offcut = fresh.find((x) => x !== kept) ?? null;
       const self = r.items.find((x) => x.id === it.id) ?? null;
       done = { items: r.items, offcut, self };
-      // A new piece (LT3-1) opens straight away, with a nudge to label it.
-      if (offcut && !scrapRest) open = false;
-      ondone(r.items, scrapRest ? null : offcut);
+      // A new piece opens straight away, with a nudge to label it.
+      if (kept || (offcut && !scrapRest)) open = false;
+      ondone(r.items, { kept, offcut: scrapRest ? null : offcut });
     } catch (err) {
       error = err instanceof Error ? err.message : String(err);
     } finally {
@@ -131,7 +149,7 @@
   const leftover = $derived(done ? (done.offcut ?? (done.self?.status === 'ok' || done.self?.status === 'damaged' ? done.self : null)) : null);
 </script>
 
-<Dialog bind:open title={done ? 'Cut' : `Cut and use: ${itemName(view)}`}>
+<Dialog bind:open title={done ? 'Cut' : `Cut: ${itemName(view)}`}>
   {#if done}
     <div class="stack" data-testid="cut-done">
       {#if leftover?.size}
@@ -156,7 +174,13 @@
       <p class="small">
         {several ? `One of ${it.qty} pieces` : 'This piece'}: <strong>{sizeText(it.size)}</strong>. Kerf {fmtLen(k)}.
       </p>
-      <p class="small muted">The piece you cut off is used up, for what you say it’s for. What’s left stays in stock{several ? ', as a new piece with its own label' : ''}.</p>
+      <div class="seg" role="group" aria-label="The piece cut off">
+        <button type="button" class="seg-btn" aria-pressed={!keep} onclick={() => (keep = false)}>Use it</button>
+        <button type="button" class="seg-btn" aria-pressed={keep} onclick={() => (keep = true)}>Keep both pieces</button>
+      </div>
+      <p class="small muted" data-testid="cut-what">
+        {#if keep}Cut in two: both pieces stay in stock, and the one cut off gets its own label.{:else}The piece you cut off is used up, for what you say it’s for. What’s left stays in stock{several ? ', as a new piece with its own label' : ''}.{/if}
+      </p>
       {#if sides.length}
         <div class="stack-tight">
           <span class="small muted" id="cut-across">Cut across</span>
@@ -173,7 +197,7 @@
       {:else if cut}
         <CutDrawing piece={it.size} {cut} kerf={k} />
         <dl class="kv small">
-          <dt>Cut off and used</dt><dd data-testid="cut-used">{sizeText(cut.used)}</dd>
+          <dt>{keep ? 'Cut off and kept' : 'Cut off and used'}</dt><dd data-testid="cut-used">{sizeText(cut.used)}{keep ? ', a new piece with its own label' : ''}</dd>
           <dt>Left</dt>
           <dd data-testid="cut-rest">
             {#if cut.rest && !scrapRest}{sizeText(cut.rest)}{several ? ', a new piece with its own label' : ''}{:else if cut.rest}Thrown away{:else}Nothing usable{/if}
@@ -186,10 +210,12 @@
             <button type="button" class="button small" onclick={() => (choice = (choice + 1) % offered.length)}>Another way</button>
           </div>
         {/if}
-        {#if cut.rest}<label class="row"><input type="checkbox" bind:checked={scrapRest} /> Throw away what’s left</label>{/if}
+        {#if cut.rest && !keep}<label class="row"><input type="checkbox" bind:checked={scrapRest} /> Throw away what’s left</label>{/if}
       {/if}
-      <label>What it’s for <input bind:value={reason} maxlength="2000" required /></label>
-      {#if reasons.length}
+      {#if !keep}
+        <label>What it’s for <input bind:value={reason} maxlength="2000" required /></label>
+      {/if}
+      {#if reasons.length && !keep}
         <div class="pick-chips" role="group" aria-label="Recent reasons">
           {#each reasons as r (r)}<button type="button" class="pick-chip" aria-pressed={reason === r} onclick={() => (reason = r)}>{r}</button>{/each}
         </div>
@@ -197,7 +223,7 @@
       {#if error}<p class="error" role="alert">{error}</p>{/if}
       <div class="row dialog-actions">
         <button type="button" class="button" onclick={() => (open = false)}>Cancel</button>
-        <button class="button primary" disabled={!connection.online || busy || !cut}>{connection.online ? 'Cut and use' : 'Needs a connection'}</button>
+        <button class="button primary" disabled={!connection.online || busy || !cut}>{connection.online ? (keep ? 'Cut in two' : 'Cut and use') : 'Needs a connection'}</button>
       </div>
     </form>
   {/if}

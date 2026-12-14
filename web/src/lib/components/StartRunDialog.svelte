@@ -4,7 +4,7 @@
   import { revisionApi } from '../editor/revisions';
   import { isNetworkError } from '../offline/cache';
   import { runsApi } from '../run/api';
-  import { inventory, type MakeInput } from '../inventory/api';
+  import { inventory, type MakeInput, type MakePartLine } from '../inventory/api';
   import { touchesStock } from '../editor/content';
   import type { Person } from '../api';
   import { startRunOffline } from '../run/connection.svelte';
@@ -38,7 +38,7 @@
 
   // MAKE-06 in the dialog (start-a-run.md, check-what-can-be-built.md): for a revision that makes
   // or uses parts, one line saying how many runs the stock covers, or what's short for this one.
-  let check = $state<{ runs: number | null; short: MakeInput[] } | null>(null);
+  let check = $state<{ runs: number | null; short: MakeInput[]; stale: MakePartLine[] } | null>(null);
   let checkFor = '';
   $effect(() => {
     const rev = chosen;
@@ -58,7 +58,9 @@
         const d = await inventory(ws).deriveMake(r.content.make);
         const used = d.inputs.filter((i) => i.mode !== 'uninstall' && Number(i.qty) > 0);
         const runs = used.length ? Math.min(...used.map((i) => Math.floor(Number(i.have) / Number(i.qty)))) : null;
-        if (checkFor === rev.id) check = { runs, short: d.inputs.filter((i) => i.short !== '0' && Number(i.short) > 0) };
+        // RUN-01a: what it makes has been replaced by a newer revision, or the part is obsolete.
+        const stale = d.outputs.filter((o) => o.superseded_by || o.obsolete);
+        if (checkFor === rev.id) check = { runs, short: d.inputs.filter((i) => i.short !== '0' && Number(i.short) > 0), stale };
       })
       .catch(() => {});
   });
@@ -136,6 +138,17 @@
         <p class="muted small">
           This will be <strong>{procedure.title} Rev {chosen.letter} Run {nextNumber ?? 'N'}</strong>. Runs are numbered automatically.
         </p>
+      {/if}
+      {#if check?.stale.length}
+        <div class="banner banner-warn small stack-tight" role="alert" data-testid="stale-output">
+          {#each check.stale as o (o.part_id)}
+            <p>
+              <strong>{o.name ?? o.ipn} Rev {o.letter}</strong>
+              {o.obsolete ? 'is obsolete' : `has been superseded by Rev ${o.superseded_by}`}, and this run would make more of it.
+            </p>
+          {/each}
+          <p>Check that’s what you want, or update the procedure to make the current revision. You can still start it.</p>
+        </div>
       {/if}
       {#if check}
         {#if check.short.length}
