@@ -1,7 +1,6 @@
 # Draft: the Schedule tab (goals, a Gantt of what makes them, and their runs)
 
-*Status: draft for review, 2026-12-14. Nothing here is built. Decisions to make are marked
-**Q1…Q8** at the end; each has the default I'd pick.*
+*Status: draft, reviewed 2026-12-14 (answers to Q1–Q8 at the end). Nothing here is built yet.*
 
 ## The idea in one paragraph
 
@@ -80,7 +79,9 @@ procedures changed since), **Mark done**, **Cancel** (asks what to do with its o
    that procedure's output per run⌉. **Catalogue / raw / preferred buy** → a **buy** task with the
    preferred supplier's lead time.
 3. **Schedule backwards** from the due date: a task ends when its parent starts; a make task lasts
-   runs × build time, in working days (Q4); a buy task's order-by date is its need date minus the
+   the part's **lead time** (elapsed days, curing and waiting included) if it has one, else its
+   hands-on **build hours** (runs × the procedure's build time) turned into days at 8 h a day,
+   7 days a week (Q4), whichever is longer; a buy task's order-by date is its need date minus the
    lead time. Several children of one parent all end at the parent's start (as late as possible;
    ALAP). Anything whose start is already past is **late by N days**, shown in red, and the goal
    shows "at risk: 3 tasks late".
@@ -113,7 +114,23 @@ Bigger than categories + folder removal, smaller than inventory. Four steps, eac
 3. Tasks → runs (one, several, all), run ↔ goal links, deadlines kept in step.
 4. Home "Your tasks", part page "Goals", re-plan, cancel, docs and audit screenshots.
 
-## Decisions for you
+## Decisions (answered 2026-12-14)
+
+- **Q1** Name: **Goal**.
+- **Q2** One owner per task (its runs are assigned to them); the goal has its own owner.
+- **Q3** Subtract stock on hand when planning, don't reserve it, warn when two goals count the
+  same stock.
+- **Q4** Lead time is elapsed time (bought: the supplier's; made: the part's own, when given);
+  build time is hands-on hours. The calendar is 7-day weeks of 8 hours, used only to turn build
+  hours into days when a made part has no lead time. Hands-on hours are also shown per task (and
+  totalled per owner), so a later version can warn when one person has too much on a day.
+- **Q5** Runs are created only when you tap **Create runs**.
+- **Q6** Bought parts are buy tasks with an order-by date and **Mark ordered**; no purchasing.
+- **Q7** No goals inside goals in the first version.
+- **Q8** Workspace editors create goals; viewers see the schedule.
+
+### Original questions
+
 
 - **Q1 Name.** *Goal* (what you called it), *Build*, or *Work order* (the usual
   manufacturing word). Default: **Goal**.
