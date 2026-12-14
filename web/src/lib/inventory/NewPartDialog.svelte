@@ -94,6 +94,26 @@
     if (!trackingTouched) tracking = suggested;
   });
 
+  // RAW-16: before making a raw material, the ones that are probably it already (same shape, a
+  // name that says the same material), so the team doesn't split its stock across two parts.
+  type Similar = Awaited<ReturnType<ReturnType<typeof inventory>['similarMaterials']>>['parts'];
+  let similar = $state<Similar | null>(null);
+  let similarOk = $state('');
+  let warnEl = $state<HTMLElement | null>(null);
+  let formEl = $state<HTMLFormElement | null>(null);
+  const similarKey = $derived(`${shape ?? ''}\n${name.trim().toLowerCase()}`);
+  $effect(() => {
+    void similarKey;
+    similar = null;
+  });
+  $effect(() => {
+    if (similar?.length) warnEl?.focus();
+  });
+  function useExisting(id: string) {
+    open = false;
+    router.go(`/w/${workspaceId}/parts/${id}`);
+  }
+
   async function submit(e: SubmitEvent) {
     e.preventDefault();
     if (!kind) return void (error = 'Choose Designed, Catalogue, Raw material or Recipe.');
@@ -104,6 +124,13 @@
     error = '';
     try {
       const raw = kind === 'raw';
+      if (raw && shape && similarOk !== similarKey) {
+        const found = (await inventory(workspaceId).similarMaterials(name.trim(), shape)).parts;
+        if (found.length) {
+          similar = found;
+          return;
+        }
+      }
       const { part } = await inventory(workspaceId).create({
         kind,
         name: name.trim(),
@@ -165,7 +192,7 @@
     <p>This workspace has no categories yet. A workspace admin sets them up under <strong>Categories</strong>; every part number includes its category’s code.</p>
     <div class="row dialog-actions"><button class="button" onclick={() => (open = false)}>Close</button></div>
   {:else}
-    <form class="stack" onsubmit={submit}>
+    <form class="stack" onsubmit={submit} bind:this={formEl}>
       <div class="stack-tight">
         <span class="small muted" id="kind-label">Kind</span>
         <div class="seg" role="group" aria-labelledby="kind-label">
@@ -273,10 +300,30 @@
       {/if}
 
       {#if error}<p class="error" role="alert">{error}</p>{/if}
-      <div class="row dialog-actions">
-        <button type="button" class="button" onclick={() => (open = false)}>Cancel</button>
-        <button class="button primary" disabled={busy}>Create</button>
-      </div>
+      {#if similar?.length}
+        <div class="card stack-tight similar-warning" role="alert" tabindex="-1" bind:this={warnEl} data-testid="similar-materials">
+          <strong>{similar.length === 1 ? 'A similar material already exists' : `${similar.length} similar materials already exist`}</strong>
+          <span class="small muted">Use {similar.length === 1 ? 'it' : 'one of them'}, so the stock isn’t split across two parts?</span>
+          <ul class="similar-list">
+            {#each similar as s (s.id)}
+              <li>
+                <a href={`/w/${workspaceId}/parts/${s.id}`} onclick={(ev) => { ev.preventDefault(); useExisting(s.id); }}>
+                  <span class="mono">{s.ipn}</span> {s.name}
+                </a>{#if s.obsolete}<span class="small muted"> · obsolete</span>{/if}
+              </li>
+            {/each}
+          </ul>
+          <div class="row dialog-actions">
+            <button type="button" class="button" onclick={() => (similar = null)}>Go back</button>
+            <button type="button" class="button primary" disabled={busy} onclick={() => { similarOk = similarKey; similar = null; formEl?.requestSubmit(); }}>Create anyway</button>
+          </div>
+        </div>
+      {:else}
+        <div class="row dialog-actions">
+          <button type="button" class="button" onclick={() => (open = false)}>Cancel</button>
+          <button class="button primary" disabled={busy}>Create</button>
+        </div>
+      {/if}
     </form>
   {/if}
 </Dialog>

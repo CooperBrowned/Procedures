@@ -867,6 +867,11 @@ export function inventory(ws: string) {
     bundle: (id: string, tree: boolean) => call<Bundle>(`${part(id)}/bundle${tree ? '?tree=1' : ''}`),
     importBundle: (body: { bundle: Bundle; apply?: boolean; categories?: Record<string, string> }) => send<BundlePlan>(`${base}/bundle`, body),
     create: (p: NewPart) => call<{ part: Part; summary: PartSummary }>(`${base}/parts`, post(p)),
+    /** RAW-16: raw materials of this shape (or liquids) whose name says the same material. */
+    similarMaterials: (name: string, shape: string) =>
+      call<{ parts: { id: string; name: string; ipn: string; obsolete: boolean; shape: string | null }[] }>(
+        `${base}/parts/similar-materials?${new URLSearchParams({ name, shape })}`,
+      ),
     byIpn: (ipn: string) => call<{ part_id: string }>(`${base}/ipn/${enc(ipn)}`),
     part: (id: string) => call<PartDetail>(part(id)),
     history: (id: string) => call<LedgerEntry[]>(`${part(id)}/history`),

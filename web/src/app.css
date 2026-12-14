@@ -5500,3 +5500,8 @@ input.short {
     padding-left: calc(var(--depth, 0) * 10px);
   }
 }
+
+/* RAW-16: a similar material already exists (new part dialog). */
+.similar-warning { border-color: var(--warn); }
+.similar-warning:focus { outline: none; }
+.similar-list { margin: 0; padding-left: 1.1rem; display: grid; gap: 0.35rem; }

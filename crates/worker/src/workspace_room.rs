@@ -30,6 +30,7 @@ use procedures_core::inv::ledger::{verify_stored, LedgerBody, LedgerEntry, GENES
 use procedures_core::inv::order::{natural_cmp, PartSort};
 use procedures_core::inv::part::{check_required, create, missing_required, param_matches, NewPart, Part, PartError, Source};
 use procedures_core::inv::qty::Qty;
+use procedures_core::inv::similar::{material_name, similar};
 use procedures_core::inv::stock::{Status, Tracking};
 use procedures_core::inv::units::{to_canonical, Factors, Form};
 use procedures_core::workspace::WsRole;
@@ -1509,6 +1510,36 @@ impl WorkspaceRoom {
                     out.truncate(LIST_LIMIT as usize);
                 }
                 reply(&out, 200)
+            }
+            // RAW-16: raw materials that are probably the one about to be made: the same shape (or
+            // both liquids) and a name that says the same material. A hint for the person creating
+            // it, who may still go ahead.
+            (Method::Get, ["parts", "similar-materials"]) => {
+                let name = query("name").unwrap_or_default();
+                let shape = query("shape").filter(|s| s != "liquid");
+                let wanted = material_name(&name);
+                #[derive(Deserialize)]
+                struct Row {
+                    id: String,
+                    name: String,
+                    ipn: String,
+                    obsolete: i64,
+                    shape: Option<String>,
+                }
+                let rows = self
+                    .sql()
+                    .exec(
+                        "SELECT id, name, ipn, obsolete, json_extract(json, '$.shape') AS shape FROM parts WHERE kind = 'raw' AND void = 0",
+                        None,
+                    )?
+                    .to_array::<Row>()?;
+                let mut out: Vec<serde_json::Value> = rows
+                    .into_iter()
+                    .filter(|r| r.shape == shape && similar(&wanted, &material_name(&r.name)))
+                    .map(|r| json!({ "id": r.id, "name": r.name, "ipn": r.ipn, "obsolete": r.obsolete != 0, "shape": r.shape }))
+                    .collect();
+                out.truncate(10);
+                reply(&json!({ "parts": out }), 200)
             }
             (Method::Post, ["parts"]) => {
                 let new: NewPart = match req.json().await {
