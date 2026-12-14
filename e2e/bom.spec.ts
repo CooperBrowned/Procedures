@@ -81,7 +81,7 @@ test('bom_01 a BOM built in the browser, with roll-ups and a KiCad import', asyn
   await dlg.getByRole('combobox', { name: 'Category for new parts, level 2' }).selectOption({ label: 'PA · Passives' });
   await dlg.getByRole('button', { name: 'Import 2 lines' }).click();
   await expect(dlg).toBeHidden();
-  await expect(page.getByRole('link', { name: /10k R0603/ })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Bill of materials' }).getByRole('link', { name: /10k R0603/ })).toBeVisible();
   await expect(page.getByLabel('Reference designators for 10k R0603')).toHaveValue('R1, R2');
   await expect(page.locator('.bom-table tbody tr')).toHaveCount(4);
 });
