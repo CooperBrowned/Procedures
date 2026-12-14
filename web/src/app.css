@@ -421,6 +421,14 @@ code {
   color: var(--accent);
 }
 
+.me {
+  position: relative;
+}
+
+.me-dot {
+  display: none;
+}
+
 .me-name {
   max-width: 16ch;
   overflow: hidden;
@@ -433,8 +441,53 @@ code {
 }
 
 @media (max-width: 479px) {
+  /* A phone's bar: the workspace name gets whatever the icons leave, and nothing else is
+     fixed-width that doesn't have to be. */
   .topbar {
-    gap: 2px;
+    gap: 0;
+    padding-left: 6px;
+    padding-right: 6px;
+  }
+
+  /* 44px is the smallest touch target (UI-05); no padding beyond it. */
+  .topbar .icon-link,
+  .topbar .me {
+    min-width: 44px;
+    padding: 0;
+  }
+
+  /* Back and the logo both leave the page; with Back there, the logo makes way. */
+  .topbar.has-back .brand {
+    display: none;
+  }
+
+  .topbar .brand {
+    padding: 0 6px;
+  }
+
+  .topbar .status {
+    margin-right: 0;
+  }
+
+  .topbar .status > .dot {
+    display: none;
+  }
+
+  .topbar .me-dot {
+    display: block;
+    position: absolute;
+    top: 10px;
+    right: 8px;
+    width: 7px;
+    height: 7px;
+    box-shadow: 0 0 0 2px var(--bar-solid, var(--surface));
+  }
+
+  .topbar .me-dot.offline {
+    width: 9px;
+    height: 9px;
+    top: 9px;
+    right: 7px;
   }
 
   .topbar .status-text {
@@ -515,7 +568,7 @@ code {
 
 .ws-switcher {
   font-weight: 600;
-  max-width: min(38vw, 100%);
+  max-width: 100%;
   min-width: 64px;
   border: 1px solid var(--separator);
 }
@@ -874,10 +927,75 @@ p .link-button {
   font-size: var(--fs-md);
 }
 
+.label-short {
+  display: none;
+}
+
 @media (max-width: 599px) {
-  /* Actions share the title's line when they fit (a lone ⋯), and wrap below when they don't. */
+  /* Actions share the title's line when they fit, and wrap below when they don't (a long
+     procedure name). The main button says just "New" here; its name stays in aria-label. */
+  .page-main {
+    column-gap: 12px;
+  }
+
   .page-heading {
-    flex-basis: 220px;
+    flex: 1 1 auto;
+  }
+
+  .label-long {
+    display: none;
+  }
+
+  .label-short {
+    display: inline;
+  }
+
+  /* A list's search, filters and sort: each line they wrap onto is filled edge to edge, with
+     controls that shrink (their text truncates) instead of keeping a fixed width. */
+  .toolbar {
+    gap: 8px;
+  }
+
+  .toolbar > * {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .toolbar > span.grow:empty {
+    display: none;
+  }
+
+  .toolbar > input[type='search'] {
+    flex-basis: 100%;
+  }
+
+  .toolbar select {
+    width: 100%;
+    min-width: 0;
+    text-overflow: ellipsis;
+  }
+
+  /* A dropdown starts from 9rem (not its longest option), so it can share a line. */
+  .toolbar > select,
+  .toolbar > label:has(> select),
+  .toolbar > .sort-pick {
+    display: flex;
+    flex: 1 1 9rem;
+    max-width: none;
+  }
+
+  .toolbar > .sort-pick > .sort-select {
+    flex: 1 1 auto;
+  }
+
+  .toolbar > .chip-toggle {
+    flex: 1 1 auto;
+    align-self: stretch;
+    justify-content: center;
+  }
+
+  .toolbar > .seg > .seg-btn {
+    flex: 1 1 auto;
   }
 }
 

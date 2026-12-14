@@ -137,7 +137,7 @@
         {#if live.status !== 'online'}<span class="tag tag-warn">{live.status === 'connecting' ? 'Connecting…' : 'Offline: inventory needs a connection'}</span>{/if}
       {/snippet}
       {#snippet actions()}
-        {#if canEdit}<button class="button primary" onclick={() => (creating = true)}>New part</button>{/if}
+        {#if canEdit}<button class="button primary" aria-label="New part" onclick={() => (creating = true)}><span class="label-long">New part</span><span class="label-short">New</span></button>{/if}
         <Menu
           items={[
             { label: 'Categories & part numbers', onselect: () => router.go(`/w/${id}/categories`) },
@@ -151,7 +151,7 @@
     <ImportDialog bind:open={importing} workspaceId={id} tree={tree} ondone={loadParts} />
     <BundleImportDialog bind:open={importingBundle} workspaceId={id} tree={tree} />
 
-    <div class="row wrap">
+    <div class="row wrap toolbar">
       <input class="grow" type="search" aria-label="Search parts" placeholder="Name, part number, MPN…" value={q} use:autofocusFine oninput={(e) => setParam('q', (e.currentTarget as HTMLInputElement).value || null)} />
       <details class="filters-menu">
         <summary class="button">Filters{filterCount ? ` (${filterCount})` : ''}</summary>

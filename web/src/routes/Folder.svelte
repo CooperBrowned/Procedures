@@ -64,6 +64,7 @@
     { label: 'Move', hidden: !canEdit, onselect: () => (dialogs.move = true) },
     { label: 'Rename', hidden: !canEdit, onselect: () => (dialogs.rename = true) },
     { label: folder?.inactive ? 'Reactivate' : 'Mark inactive', hidden: !canEdit, danger: !folder?.inactive, onselect: toggleInactive },
+    { label: 'Show inactive', current: showInactive, divider: canEdit, onselect: () => setFlag('inactive', !showInactive) },
   ]);
 </script>
 
@@ -84,7 +85,6 @@
     <div class="row wrap">
       <h2 class="grow">Procedures and folders</h2>
       <SortSelect options={PROC_SORTS} label="Sort procedures" value={sort} onchange={(v) => setParam('sort', v)} />
-      <label class="chip-toggle"><input type="checkbox" checked={showInactive} onchange={(e) => setFlag('inactive', (e.currentTarget as HTMLInputElement).checked)} /> Show inactive</label>
     </div>
     <ItemList folders={folder.folders} procedures={folder.procedures} empty="This folder is empty." />
   </section>

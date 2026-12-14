@@ -17,8 +17,8 @@ procedure. On the procedure page (`Procedure.svelte`):
 2. Confirmation "Mark "Wire the Estes igniter" inactive?": "It will be hidden from lists and search.
    Nothing is deleted and you can reactivate it any time." Tap **Mark inactive**.
 
-The page shows an **Inactive** tag. Lists and search hide it unless **Show inactive** is ticked;
-the URL still opens it. To undo: tick **Show inactive**, open it, **⋯ → Reactivate** (confirmed).
+The page shows an **Inactive** tag. Lists and search hide it unless **⋯ › Show inactive** is on;
+the URL still opens it. To undo: turn on **⋯ › Show inactive**, open it, **⋯ → Reactivate** (confirmed).
 
 The same exists for a folder (folder **⋯ → Mark inactive**) and for one revision (revision page
 **⋯ → Mark revision inactive**: "no new runs can start from it", REV-09).
@@ -45,7 +45,7 @@ The same exists for a folder (folder **⋯ → Mark inactive**) and for one revi
 
 **Taps:** 5 (new user) · 4 (veteran, via search)
 
-**Veteran shortcuts:** search with **Show inactive** remembered; **Reactivate** on the banner.
+**Veteran shortcuts:** search with **⋯ › Show inactive** remembered; **Reactivate** on the banner.
 
 ## Edge cases
 

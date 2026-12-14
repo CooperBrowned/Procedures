@@ -55,7 +55,7 @@
   ]);
 </script>
 
-<header class="topbar" bind:this={header}>
+<header class="topbar" class:has-back={!!backTo} bind:this={header}>
   {#if backTo}
     <button class="icon-link back-link" aria-label="Back" title="Back" onclick={() => router.back(backTo)}>
       <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" /></svg>
@@ -89,6 +89,8 @@
     <Menu items={accountItems} label={`Account: ${session.me.display_name}`} triggerClass="me">
       {#snippet trigger()}
         <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="1.25" /><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" /></svg>
+        <!-- On a phone the connection dot rides on the account icon instead of taking its own room. -->
+        <span class="me-dot dot" class:offline={!connection.online} aria-hidden="true"></span>
         <span class="me-name hide-narrow">{session.me?.display_name}</span>
       {/snippet}
     </Menu>

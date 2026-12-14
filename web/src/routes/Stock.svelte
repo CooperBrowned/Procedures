@@ -3,6 +3,7 @@
   import { onDestroy } from 'svelte';
   import { isNoAccess, workspaces, type WorkspaceDetail } from '../lib/api';
   import LoadState from '../lib/components/LoadState.svelte';
+  import Menu from '../lib/components/Menu.svelte';
   import PageHeader from '../lib/components/PageHeader.svelte';
   import AddStockFlow from '../lib/inventory/AddStockFlow.svelte';
   import ScanMove from '../lib/scan/ScanMove.svelte';
@@ -77,6 +78,14 @@
     return n > 1 ? `${n} ${g.tracking === 'serial' ? 'serials' : 'lots'}` : '';
   }
   const canEdit = $derived(!!ws && !ws.archived && (ws.role === 'editor' || ws.role === 'admin'));
+  function exportCsv() {
+    const a = document.createElement('a');
+    a.href = inventory(id).stockCsvUrl({ location, status, q: q.trim() });
+    a.download = 'stock-on-hand.csv';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
 </script>
 
 {#if noAccess}
@@ -88,18 +97,20 @@
         {#if live.status !== 'online'}<span class="tag tag-warn">{live.status === 'connecting' ? 'Connecting…' : 'Offline: inventory needs a connection'}</span>{/if}
       {/snippet}
       {#snippet actions()}
-        <a class="button" href={inventory(id).stockCsvUrl({ location, status, q: q.trim() })} download="stock-on-hand.csv">{q || location || status ? 'Export these' : 'Export CSV'}</a>
-        {#if canEdit}
-          <button class="button" onclick={() => (scanMove = true)}>Scan to move</button>
-          <div class="phone-bar"><button class="button primary" onclick={() => (adding = true)}>Add stock</button></div>
-        {/if}
+        {#if canEdit}<div class="phone-bar"><button class="button primary" onclick={() => (adding = true)}>Add stock</button></div>{/if}
+        <Menu
+          items={[
+            { label: 'Scan to move', onselect: () => (scanMove = true), hidden: !canEdit },
+            { label: q || location || status ? 'Export these as CSV' : 'Export as CSV', onselect: exportCsv },
+          ]}
+        />
       {/snippet}
     </PageHeader>
     <InvNav workspaceId={id} current="stock" />
     <ScanMove bind:open={scanMove} />
     <AddStockFlow bind:open={adding} workspaceId={id} onadded={load} />
 
-    <div class="row wrap">
+    <div class="row wrap toolbar">
       <input class="grow" type="search" aria-label="Search stock" placeholder="Part, part number, serial, lot…" value={q} oninput={(e) => setParam('q', (e.currentTarget as HTMLInputElement).value || null)} />
       <select aria-label="Location" value={location} onchange={(e) => setParam('location', (e.currentTarget as HTMLSelectElement).value || null)}>
         <option value="">Everywhere</option>

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { library, type ListItem } from '../lib/api';
   import ItemList from '../lib/components/ItemList.svelte';
+  import Menu from '../lib/components/Menu.svelte';
   import PageHeader from '../lib/components/PageHeader.svelte';
   import SearchBox from '../lib/components/SearchBox.svelte';
   import { itemName, partCode, searchInventory, type ItemView, type PartSummary } from '../lib/inventory/api';
@@ -70,16 +71,16 @@
 </script>
 
 <section class="stack">
-  <PageHeader title="Search" />
+  <PageHeader title="Search">
+    {#snippet actions()}
+      <Menu items={[{ label: 'Show inactive', current: showInactive, onselect: () => setInactive(!showInactive) }]} />
+    {/snippet}
+  </PageHeader>
   <div class="row search-row">
     <div class="grow"><SearchBox initial={q} live autofocus={!q} /></div>
     <button class="button" onclick={() => (scanning = true)} aria-label="Scan a label">Scan</button>
   </div>
   <ScanDialog bind:open={scanning} />
-  <label class="chip-toggle">
-    <input type="checkbox" checked={showInactive} onchange={(e) => setInactive((e.currentTarget as HTMLInputElement).checked)} />
-    Show inactive
-  </label>
   {#if error}<p class="card error" role="alert">{error}</p>{/if}
   {#if !q.trim()}
     <p class="muted">Type part of a procedure’s title, a run’s name or number, or a part’s name, IPN, MPN or SKU. Press <kbd>/</kbd> anywhere to come back here.</p>

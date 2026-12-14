@@ -54,11 +54,12 @@
         {#if ws!.archived}<span class="tag">Archived</span>{/if}
       {/snippet}
       {#snippet actions()}
-        {#if canEdit}<button class="button primary" onclick={() => (dialogs.procedure = true)}>New procedure</button>{/if}
+        {#if canEdit}<button class="button primary" aria-label="New procedure" onclick={() => (dialogs.procedure = true)}><span class="label-long">New procedure</span><span class="label-short">New</span></button>{/if}
         <Menu
           items={[
             { label: 'New folder', onselect: () => (dialogs.folder = true), hidden: !canEdit },
             { label: 'Import procedure…', onselect: () => (dialogs.import = true), hidden: !canEdit },
+            { label: 'Show inactive', current: showInactive, divider: canEdit, onselect: () => setFlag('inactive', !showInactive) },
           ]}
         />
       {/snippet}
@@ -68,10 +69,9 @@
       <p class="notice small">This workspace is archived, so everything in it is read-only.</p>
     {/if}
 
-    <div class="row wrap">
+    <div class="row wrap toolbar">
       <span class="grow"></span>
       <SortSelect options={PROC_SORTS} label="Sort procedures" value={sort} onchange={(v) => setParam('sort', v)} />
-      <label class="chip-toggle"><input type="checkbox" checked={showInactive} onchange={(e) => setFlag('inactive', (e.currentTarget as HTMLInputElement).checked)} /> Show inactive</label>
     </div>
     <ItemList folders={ws.folders} procedures={ws.procedures} empty={canEdit ? 'Nothing here yet. Create a procedure or folder to get started.' : 'Nothing here yet.'} />
   </section>

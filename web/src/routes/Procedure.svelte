@@ -131,6 +131,7 @@
     { label: 'New revision', hidden: !canEdit || !!draft || !latestLocked, onselect: newRevision },
     keepOffline.item('procedures', proc?.id),
     { label: proc?.inactive ? 'Reactivate' : 'Mark inactive', hidden: !canEdit, danger: !proc?.inactive, onselect: toggleInactive },
+    { label: 'Show inactive runs', current: filters.showInactive, divider: true, onselect: () => setParam('inactive', filters.showInactive ? null : '1') },
   ]);
 
   const actionLabel: Record<string, string> = {
@@ -249,7 +250,6 @@
         </select>
       </label>
       <label class="chip-toggle"><input type="checkbox" checked={filters.issues} onchange={(e) => setParam('issues', (e.currentTarget as HTMLInputElement).checked ? '1' : null)} /> With issues</label>
-      <label class="chip-toggle"><input type="checkbox" checked={filters.showInactive} onchange={(e) => setParam('inactive', (e.currentTarget as HTMLInputElement).checked ? '1' : null)} /> Show inactive</label>
     </div>
     {#if runs}
       <RunList {runs} empty={latestLocked ? 'No runs yet. Start run (above) begins one.' : 'Lock a revision to start running this procedure.'} />

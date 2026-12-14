@@ -55,7 +55,7 @@
   <section class="stack">
     <PageHeader title="Runs" />
 
-    <div class="row wrap">
+    <div class="row wrap toolbar">
       <div class="seg" role="group" aria-label="Open or completed">
         <button type="button" class="seg-btn" aria-pressed={f.state === 'open'} onclick={() => (f.state = 'open')}>Open</button>
         <button type="button" class="seg-btn" aria-pressed={f.state === 'completed'} onclick={() => (f.state = 'completed')}>Completed</button>

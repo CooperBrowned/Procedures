@@ -12,7 +12,7 @@ last week. They know part of the title, or roughly where it lives.
 
 **Search** (any page, `App.svelte`): tap the magnifier in the top bar, or press <kbd>/</kbd>. The
 Search page (`Search.svelte`) searches as you type: **Procedures** by title in every workspace and
-share you can see (up to 50, most recently changed first), then **Parts** and **Stock** per workspace. **Show inactive**
+share you can see (up to 50, most recently changed first), then **Parts** and **Stock** per workspace. **⋯ › Show inactive**
 includes inactive ones. **Scan** reads a label. Home (`/`) also has a box "Search procedures by
 title" + **Search** that opens the same page.
 
@@ -21,7 +21,7 @@ title" + **Search** that opens the same page.
 
 **Browse.** Solo: Home's **Procedures and folders** (personal workspace only). Team: **Workspaces**
 → **Rockets** → folders → the procedure. Shared items: **Shared with me** tab. Each list has
-**Show inactive**. Rows say "Procedure · owner name" (`ItemList.svelte`).
+**⋯ › Show inactive**. Rows say "Procedure · owner name" (`ItemList.svelte`).
 
 **Taps:** search 2 · browse 1 solo · 3 team (+1 per folder) · **Screens:** 2–4
 
@@ -38,7 +38,7 @@ title" + **Search** that opens the same page.
 
 1. **Home → Recent**: procedures opened lately, one tap.
 2. **Procedures** tab: the current workspace's folders and procedures, with the folder tree as
-   breadcrumbs (**Procedures › Recovery**), **Show inactive** remembered.
+   breadcrumbs (**Procedures › Recovery**), **⋯ › Show inactive** remembered.
 3. **Search** (magnifier or <kbd>/</kbd>): results grouped with the current workspace first, each
    row showing **workspace › folder** and the current revision ("Rev C"). Matches in step titles
    show below title matches, with the step: "Step 4: Check e-match continuity".
@@ -51,7 +51,7 @@ title" + **Search** that opens the same page.
 
 - **Outsider** (only shared items): the switcher's **Shared with me** is their list; search
   still finds them.
-- **Inactive:** hidden unless **Show inactive** is on; a direct URL still opens it (PROC-02).
+- **Inactive:** hidden unless **⋯ › Show inactive** is on; a direct URL still opens it (PROC-02).
 - **Empty:** "No procedures match "chute"." plus "Show inactive" if any inactive match.
 - **Offline:** "Offline: showing what's saved on this device" above lists; search falls back to
   filtering procedures cached on the device by title.

@@ -2,6 +2,7 @@
   import { library, PROC_SORTS, type Listing } from '../lib/api';
   import ItemList from '../lib/components/ItemList.svelte';
   import LoadState from '../lib/components/LoadState.svelte';
+  import Menu from '../lib/components/Menu.svelte';
   import PageHeader from '../lib/components/PageHeader.svelte';
   import SortSelect from '../lib/components/SortSelect.svelte';
   import { router } from '../lib/router.svelte';
@@ -31,11 +32,14 @@
 </script>
 
 <section class="stack">
-  <PageHeader title="Shared with me" />
+  <PageHeader title="Shared with me">
+    {#snippet actions()}
+      <Menu items={[{ label: 'Show inactive', current: showInactive, onselect: () => setFlag('inactive', !showInactive) }]} />
+    {/snippet}
+  </PageHeader>
   <div class="row wrap">
     <h2 class="grow">Procedures and folders</h2>
     <SortSelect options={PROC_SORTS} label="Sort procedures" value={sort} onchange={(v) => setParam('sort', v)} />
-    <label class="chip-toggle"><input type="checkbox" checked={showInactive} onchange={(e) => setFlag('inactive', (e.currentTarget as HTMLInputElement).checked)} /> Show inactive</label>
   </div>
   {#if listing}
     <ItemList folders={listing.folders} procedures={listing.procedures} empty="Nothing has been shared with you yet. When someone shares a procedure or folder with you, it appears here." />

@@ -84,7 +84,8 @@ test('lbl_02 print a label, open its QR link, find it, and scan to move', async 
 
   // LBL-04: scan to move, typing the codes as a camera would read them.
   await page.goto(`/w/${ws}/stock`);
-  await page.getByRole('button', { name: 'Scan to move' }).click();
+  await page.getByRole('button', { name: 'More actions' }).first().click();
+  await page.getByRole('menuitem', { name: 'Scan to move' }).click();
   const scan = page.getByRole('dialog', { name: 'Scan to move' });
   // A phone starts on the camera, with no keyboard over it; with a mouse the code field has
   // focus, so a USB scanner (which types) works straight away.
