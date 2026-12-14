@@ -163,6 +163,12 @@
         {/if}
       {/snippet}
     </PageHeader>
+    {#if router.param('cut') === '1' && it!.size}
+      <div class="notice row wrap" role="status" data-testid="offcut-note">
+        <span class="grow">This is what was left after the cut, a new piece of the lot. It can’t go back in the bin with the others, so give it its own label.</span>
+        <button class="button primary small" onclick={() => (labelOpen = true)}>Print label</button>
+      </div>
+    {/if}
     <Dialog bind:open={filingOpen} title={`File ${itemName(detail)}`}>
       {#if filing}
         <form class="stack" onsubmit={saveFiling}>
@@ -237,5 +243,8 @@
   </section>
 
   <StockOpDialog bind:op workspaceId={id} view={detail} {locations} ondone={done} />
-  {#if raw}<CutDialog bind:open={cutOpen} workspaceId={id} view={detail} {kerf} ondone={() => load()} />{/if}
+  {#if raw}
+    <!-- RAW-06: a cut from a lot of several makes a new piece; it opens, asking for its label. -->
+    <CutDialog bind:open={cutOpen} workspaceId={id} view={detail} {kerf} ondone={(_, offcut) => (offcut ? router.go(`/w/${id}/stock/${offcut.id}?cut=1`) : load())} />
+  {/if}
 {/if}

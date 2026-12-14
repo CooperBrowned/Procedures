@@ -109,12 +109,17 @@ test('raw_01 raw material: shape, sizes in inches, a cut with its drawing, the o
   await expect(page.getByTestId('item-code')).toHaveText(/^M_00001 · \d\dMAL · LT1$/);
   await shot(page, '05-stock-item', true);
 
-  // Cut 4 in off one: the drawing shows used, left and the cut, with sizes.
+  // Cut 4 in off one: a bar is cut across, so it's one length; the drawing shows used, left
+  // and the cut, with sizes; the dialog says the piece cut off is used.
+  const lotUrl = page.url();
   await page.getByRole('button', { name: 'Cut', exact: true }).click();
   const cut = page.getByRole('dialog');
-  const blank = cut.getByRole('group', { name: 'Size to cut', exact: true });
-  await blank.getByLabel('Length').fill('4');
-  await blank.getByLabel('Diameter').fill('1');
+  await expect(cut.getByRole('heading')).toHaveText(/^Cut and use: /);
+  await expect(cut).toContainText('The piece you cut off is used up');
+  const blank = cut.getByRole('group', { name: 'Cut off', exact: true });
+  await expect(blank.getByLabel('Diameter')).toHaveCount(0);
+  await blank.getByLabel('Length to cut off').fill('4');
+  await expect(cut.getByTestId('cut-used')).toContainText('Ø 1.000 × 4.000 in');
   const drawing = cut.getByRole('img', { name: 'Cut drawing' });
   await expect(drawing.locator('[data-kind="used"]')).toHaveCount(1);
   await expect(drawing.locator('[data-kind="rest"]')).toHaveCount(1);
@@ -124,19 +129,23 @@ test('raw_01 raw material: shape, sizes in inches, a cut with its drawing, the o
   await expect(cut.getByTestId('cut-rest')).toHaveText('Ø 1.000 × 31.875 in (Ø 25.40 × 809.63 mm), a new piece with its own label');
   await shot(page, '06-cut-dialog');
   expect(await noSideScroll(page)).toBe(true);
-  // Too big: says so, and Cut stays off.
-  await blank.getByLabel('Diameter').fill('1.1');
-  await expect(cut.getByRole('alert')).toContainText('doesn’t fit');
-  await expect(cut.getByRole('button', { name: 'Cut', exact: true })).toBeDisabled();
+  // Too long: says so, and the button stays off.
+  await blank.getByLabel('Length to cut off').fill('40');
+  await expect(cut.getByRole('alert')).toContainText('longer than the piece');
+  await expect(cut.getByRole('button', { name: 'Cut and use' })).toBeDisabled();
   await shot(page, '07-cut-too-big');
-  await blank.getByLabel('Diameter').fill('1');
+  await blank.getByLabel('Length to cut off').fill('4');
   await cut.getByLabel('What it’s for').fill('Nozzle holder');
-  await cut.getByRole('button', { name: 'Cut', exact: true }).click();
-  await expect(cut.getByTestId('cut-done')).toContainText('The offcut is a new piece, LT1-1: Ø 1.000 × 31.875 in');
+  await cut.getByRole('button', { name: 'Cut and use' }).click();
+  // RAW-06: what's left of one of several is a new piece, which opens, asking for its label.
+  await expect(page).toHaveURL(/\/stock\/[^/?]+\?cut=1$/);
+  await expect(page.getByTestId('item-code')).toHaveText(/^M_00001 · \d\dMAL · LT1-1$/);
+  await expect(page.getByTestId('item-size')).toContainText('Ø 1.000 × 31.875 in');
   await shot(page, '08-cut-done');
-  await cut.getByRole('button', { name: 'Print label' }).click();
-  await expect(page.getByRole('dialog').filter({ hasText: 'Label size' })).toContainText('Label: 6061-T6 round LT1-1');
+  await page.getByTestId('offcut-note').getByRole('button', { name: 'Print label' }).click();
+  await expect(page.getByRole('dialog').filter({ hasText: 'Label size' })).toContainText('LT1-1');
   await page.keyboard.press('Escape');
+  await page.goto(lotUrl);
   await expect(page.getByTestId('item-qty')).toHaveText('2 pieces');
 
   // The part's stock lists both, with sizes; Find a size shows only pieces that fit.
@@ -158,4 +167,36 @@ test('raw_01 raw material: shape, sizes in inches, a cut with its drawing, the o
   await shot(page, '09-find-a-size', true);
   expect(await page.evaluate(() => localStorage.getItem('procedures.lenUnit'))).toBe('mm');
   expect(await noSideScroll(page)).toBe(true);
+});
+
+test('raw_05 a block is cut across one side: the piece cut off keeps the whole cross-section', async ({ page }) => {
+  await page.goto('/');
+  const email = `rawblock-${test.info().project.name}-${Date.now()}@example.test`;
+  expect(await page.evaluate(async (email) => (await fetch('/auth/test-login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, name: 'Sam' }) })).status, email)).toBe(200);
+  const ws = (await api(page, 'POST', '/api/workspaces', { name: 'Block bench' })).body.id as string;
+  const inv = (p: string) => `/api/workspaces/${ws}/inv/${p}`;
+  await api(page, 'PUT', inv('tree'), { level_widths: [1], categories: [{ id: 'm', parent_id: null, code: 'M', name: 'Material' }] });
+  const year = (await api(page, 'GET', inv('tree'))).body.tree.year;
+  const bar = (await api(page, 'POST', inv('parts'), { kind: 'raw', name: '6061 bar', category_id: 'm', form: 'count', tracking: 'lot', shape: 'block' })).body.part;
+  // One 4 × 2 × 1 in piece.
+  const item = (await api(page, 'POST', inv('stock'), { part_id: bar.id, qty: '1', location_id: 'root', size: { shape: 'block', l: '101.6', w: '50.8', h: '25.4' }, filed: { year, category_id: 'm', reserved: false } })).body.items[0];
+  await page.goto(`/w/${ws}/stock/${item.id}`);
+  await page.getByRole('button', { name: 'Cut', exact: true }).click();
+  const cut = page.getByRole('dialog');
+  // Across the longest side to start with: 0.5 in off it is a 0.5 × 2 × 1 slab, leaving 3.375.
+  const across = cut.getByRole('group', { name: 'Cut across' });
+  await expect(across.getByRole('button', { name: 'the 4.000 in side' })).toHaveAttribute('aria-pressed', 'true');
+  await cut.getByRole('group', { name: 'Cut off', exact: true }).getByLabel('Length to cut off').fill('1/2');
+  await expect(cut.getByTestId('cut-used')).toContainText('0.500 × 2.000 × 1.000 in');
+  await expect(cut.getByTestId('cut-rest')).toContainText('3.375 × 2.000 × 1.000 in');
+  await shot(page, '06b-cut-block');
+  // Across the 1 in side instead: a 4 × 2 × 0.5 slice, leaving 0.375.
+  await across.getByRole('button', { name: 'the 1.000 in side' }).click();
+  await expect(cut.getByTestId('cut-used')).toContainText('4.000 × 2.000 × 0.500 in');
+  await expect(cut.getByTestId('cut-rest')).toContainText('4.000 × 2.000 × 0.375 in');
+  await cut.getByLabel('What it’s for').fill('Fin can plate');
+  await cut.getByRole('button', { name: 'Cut and use' }).click();
+  // The only piece: what's left is still it, and the page stays.
+  await expect(cut.getByTestId('cut-done')).toContainText('What’s left is still LT1: 4.000 × 2.000 × 0.375 in');
+  await expect(page).toHaveURL(new RegExp(`/stock/${item.id}$`));
 });

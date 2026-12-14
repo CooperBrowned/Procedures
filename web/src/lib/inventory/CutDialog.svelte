@@ -7,20 +7,33 @@
   import { router } from '../router.svelte';
   import { inventory, itemName, type ItemView, type StockItem } from './api';
   import CutDrawing from './CutDrawing.svelte';
-  import { blankFrom, blankText, DEFAULT_KERF_MM, fmtLen, labelDetail, labelExtra, pieceCode, sizeText, type Cut } from './raw';
+  import { blankFrom, blankText, DEFAULT_KERF_MM, fmtLen, fmtLenShort, labelDetail, labelExtra, pieceCode, sizeText, type Blank, type Cut } from './raw';
   import { recentReasons, useReason } from './remember';
   import SizeFields from './SizeFields.svelte';
 
-  // RAW-05/06: cut a blank from one piece of raw material. The drawing shows the cut before it's
-  // made (the core's own geometry, the same the server uses), with the other places it could go.
-  // What's left stays this item when it was the only piece; from a lot of several identical pieces
-  // it becomes a new piece of the lot (LT3-1) with its own label (RAW-07).
-  let { open = $bindable(false), workspaceId, view, kerf, ondone }: { open: boolean; workspaceId: string; view: ItemView; kerf: string | null; ondone: (items: StockItem[]) => void } = $props();
+  // RAW-05/06: cut a piece off one piece of raw material and use it. Bar, rod and tube are cut
+  // across, so it's one length (a block: across the side picked, the longest to start with), and
+  // what comes off keeps the whole cross-section, as off the saw; plate and sheet give a rectangle
+  // at a corner. The drawing shows the cut before it's made (the core's own geometry, the same the
+  // server uses). What's left stays this item when it was the only piece; from a lot of several
+  // identical pieces it becomes a new piece of the lot (LT3-1), which then opens for its label (RAW-07).
+  let {
+    open = $bindable(false),
+    workspaceId,
+    view,
+    kerf,
+    ondone,
+  }: { open: boolean; workspaceId: string; view: ItemView; kerf: string | null; ondone: (items: StockItem[], offcut: StockItem | null) => void } = $props();
 
   const it = $derived(view.item);
   const shape = $derived(view.part?.shape ?? it.size?.shape ?? 'block');
   const k = $derived(kerf ?? DEFAULT_KERF_MM);
   let blankMm = $state<Record<string, string | null>>({});
+  const across = $derived(shape === 'block' || shape === 'round' || shape === 'tube');
+  // A block's sides, and which one the cut goes across.
+  const sides = $derived(it.size?.shape === 'block' ? [it.size.l, it.size.w, it.size.h] : []);
+  let axis = $state(0);
+  const LENGTH = [{ key: 'l', label: 'Length to cut off' }];
   let cuts = $state<Cut[]>([]);
   let fitsN = $state(0);
   let exact = $state(true);
@@ -43,11 +56,25 @@
         choice = 0;
         done = null;
         reasons = recentReasons(workspaceId);
+        axis = sides.length ? sides.indexOf(sides.reduce((a, b) => (Number(b) > Number(a) ? b : a))) : 0;
         resets++;
       });
   });
 
-  const blank = $derived(blankFrom(shape, blankMm));
+  const blank = $derived.by((): Blank | null => {
+    const s = it.size;
+    const len = blankMm.l;
+    if (!across || !s) return blankFrom(shape, blankMm);
+    if (!len) return null;
+    if (s.shape === 'round') return { shape: 'round', l: len, d: s.d };
+    if (s.shape === 'tube') return { shape: 'tube', l: len, od: s.od, wall: s.wall };
+    if (s.shape === 'block') {
+      const d = [s.l, s.w, s.h];
+      d[axis] = len;
+      return { shape: 'block', l: d[0]!, w: d[1]!, h: d[2]! };
+    }
+    return null;
+  });
   // RAW-09: what has to match exactly is filled in from the piece (plate thickness, tube OD and wall).
   const exactDims = $derived.by((): Record<string, string> => {
     const s = it.size;
@@ -76,7 +103,9 @@
       .catch((e) => !stale && ((cuts = []), (error = e instanceof Error ? e.message : String(e))));
     return () => (stale = true);
   });
-  const cut = $derived(cuts[choice] ?? null);
+  // A block is cut across the side picked; plate and sheet offer the other corners.
+  const offered = $derived(shape === 'block' ? cuts.filter((c) => c.at.at === 'axis' && c.at.axis === axis) : cuts);
+  const cut = $derived(offered[choice] ?? null);
   const several = $derived(Number(it.qty) > 1);
 
   async function submit(e: SubmitEvent) {
@@ -90,7 +119,9 @@
       const offcut = r.items.find((x) => x.id !== it.id && x.size) ?? null;
       const self = r.items.find((x) => x.id === it.id) ?? null;
       done = { items: r.items, offcut, self };
-      ondone(r.items);
+      // A new piece (LT3-1) opens straight away, with a nudge to label it.
+      if (offcut && !scrapRest) open = false;
+      ondone(r.items, scrapRest ? null : offcut);
     } catch (err) {
       error = err instanceof Error ? err.message : String(err);
     } finally {
@@ -100,16 +131,16 @@
   const leftover = $derived(done ? (done.offcut ?? (done.self?.status === 'ok' || done.self?.status === 'damaged' ? done.self : null)) : null);
 </script>
 
-<Dialog bind:open title={done ? 'Cut' : `Cut: ${itemName(view)}`}>
+<Dialog bind:open title={done ? 'Cut' : `Cut and use: ${itemName(view)}`}>
   {#if done}
     <div class="stack" data-testid="cut-done">
       {#if leftover?.size}
         <p role="status">
-          Cut. {done.offcut ? 'The offcut is a new piece,' : 'What’s left is still'} <strong class="mono">{pieceCode(leftover)}</strong>: {sizeText(leftover.size)}.
+          Cut, and the piece cut off used. {done.offcut ? 'The offcut is a new piece,' : 'What’s left is still'} <strong class="mono">{pieceCode(leftover)}</strong>: {sizeText(leftover.size)}.
         </p>
         {#if done.offcut}<p class="small">It can’t go back in the bin with the others, so give it its own label.</p>{/if}
       {:else}
-        <p role="status">Cut. Nothing usable is left of that piece.</p>
+        <p role="status">Cut, and the piece cut off used. Nothing usable is left of that piece.</p>
       {/if}
       <div class="row wrap dialog-actions">
         {#if leftover?.size}<button class="button" onclick={() => (labelOpen = true)}>Print label</button>{/if}
@@ -125,23 +156,34 @@
       <p class="small">
         {several ? `One of ${it.qty} pieces` : 'This piece'}: <strong>{sizeText(it.size)}</strong>. Kerf {fmtLen(k)}.
       </p>
-      {#key resets}<SizeFields {shape} bind:values={blankMm} legend="Size to cut" initial={exactDims} />{/key}
-      {#if blank && !cuts.length}
-        <p class="error" role="alert">{blankText(blank)} doesn’t fit this piece.</p>
+      <p class="small muted">The piece you cut off is used up, for what you say it’s for. What’s left stays in stock{several ? ', as a new piece with its own label' : ''}.</p>
+      {#if sides.length}
+        <div class="stack-tight">
+          <span class="small muted" id="cut-across">Cut across</span>
+          <div class="seg wrap" role="group" aria-labelledby="cut-across">
+            {#each sides as s, i (i)}
+              <button type="button" class="seg-btn" aria-pressed={axis === i} onclick={() => ((axis = i), (choice = 0))}>the {fmtLenShort(s)} side</button>
+            {/each}
+          </div>
+        </div>
+      {/if}
+      {#key resets}<SizeFields {shape} bind:values={blankMm} legend={across ? 'Cut off' : 'Size to cut'} initial={exactDims} only={across ? LENGTH : undefined} />{/key}
+      {#if blank && !offered.length}
+        <p class="error" role="alert">{across ? 'That’s longer than the piece.' : `${blankText(blank)} doesn’t fit this piece.`}</p>
       {:else if cut}
         <CutDrawing piece={it.size} {cut} kerf={k} />
         <dl class="kv small">
-          <dt>Used</dt><dd data-testid="cut-used">{blankText(blank!)}</dd>
+          <dt>Cut off and used</dt><dd data-testid="cut-used">{sizeText(cut.used)}</dd>
           <dt>Left</dt>
           <dd data-testid="cut-rest">
             {#if cut.rest && !scrapRest}{sizeText(cut.rest)}{several ? ', a new piece with its own label' : ''}{:else if cut.rest}Thrown away{:else}Nothing usable{/if}
           </dd>
           {#if fitsN > 1}<dt>Fits</dt><dd>{exact ? '' : 'about '}{fitsN} of these from this piece</dd>{/if}
         </dl>
-        {#if cuts.length > 1}
+        {#if offered.length > 1}
           <div class="row wrap">
-            <span class="small muted grow">Cut {choice + 1} of {cuts.length}{choice === 0 ? ' (leaves the most usable)' : ''}</span>
-            <button type="button" class="button small" onclick={() => (choice = (choice + 1) % cuts.length)}>Another way</button>
+            <span class="small muted grow">Cut {choice + 1} of {offered.length}{choice === 0 ? ' (leaves the most usable)' : ''}</span>
+            <button type="button" class="button small" onclick={() => (choice = (choice + 1) % offered.length)}>Another way</button>
           </div>
         {/if}
         {#if cut.rest}<label class="row"><input type="checkbox" bind:checked={scrapRest} /> Throw away what’s left</label>{/if}
@@ -155,7 +197,7 @@
       {#if error}<p class="error" role="alert">{error}</p>{/if}
       <div class="row dialog-actions">
         <button type="button" class="button" onclick={() => (open = false)}>Cancel</button>
-        <button class="button primary" disabled={!connection.online || busy || !cut}>{connection.online ? 'Cut' : 'Needs a connection'}</button>
+        <button class="button primary" disabled={!connection.online || busy || !cut}>{connection.online ? 'Cut and use' : 'Needs a connection'}</button>
       </div>
     </form>
   {/if}

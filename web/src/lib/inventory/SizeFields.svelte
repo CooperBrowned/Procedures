@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { lenIn, lenUnit, parseLen, setLenUnit, shapeInfo, type LenUnit, type Shape } from './raw';
+  import { lenIn, lenUnit, parseLen, setLenUnit, shapeInfo, type Dim, type LenUnit, type Shape } from './raw';
 
   // RAW-03: a piece's or a blank's dimensions, typed in inches or mm (the switch is remembered on
   // this device, inches by default). Fractions work (`1 1/2`, `3/8`) and a unit typed after the
@@ -11,11 +11,13 @@
     legend,
     initial = {},
     required = true,
-  }: { shape: Shape; values?: Record<string, string | null>; legend: string; initial?: Record<string, string>; required?: boolean } = $props();
+    only,
+  }: { shape: Shape; values?: Record<string, string | null>; legend: string; initial?: Record<string, string>; required?: boolean; only?: Dim[] } = $props();
 
   let unit = $state<LenUnit>(lenUnit());
   let texts = $state<Record<string, string>>({});
-  const dims = $derived(shapeInfo(shape).dims);
+  // `only`: these fields instead of the shape's (a cut's one length, say).
+  const dims = $derived(only ?? shapeInfo(shape).dims);
 
   // A new shape (or a new prefill) starts the fields again.
   $effect(() => {

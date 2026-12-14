@@ -119,6 +119,8 @@ const milli = (mm: string | number) => (Number(mm) + 1e-9).toFixed(2);
 
 /** RAW-03: `1.500 in (38.10 mm)`. */
 export const fmtLen = (mm: string) => `${inch(mm)} in (${milli(mm)} mm)`;
+/** Short: in the unit sizes are being typed in (RAW-03). */
+export const fmtLenShort = (mm: string) => (lenUnit() === 'mm' ? `${milli(mm)} mm` : `${inch(mm)} in`);
 
 /** `1.000 × 2.000 × 4.000 in (25.40 × 50.80 × 101.60 mm)`, with optional labels after each. */
 export function fmtDims(dims: (string | number)[], marks: string[] = []): string {
