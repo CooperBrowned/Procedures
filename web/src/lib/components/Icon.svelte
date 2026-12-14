@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  // A small, consistent icon set (24px grid, 1.75px strokes), so lists and buttons don't depend
+  // A small, consistent icon set (24px grid, 1.25px strokes), so lists and buttons don't depend
   // on emoji, which look different on every platform.
   const paths: Record<string, string> = {
     folder: 'M3.5 7.5a2 2 0 0 1 2-2h4l2 2.2h7a2 2 0 0 1 2 2v7.8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z',
@@ -34,7 +34,7 @@
 </script>
 
 <script lang="ts">
-  let { name, size = 20, weight = 1.75 }: { name: string; size?: number; weight?: number } = $props();
+  let { name, size = 20, weight = 1.25 }: { name: string; size?: number; weight?: number } = $props();
 </script>
 
 <svg class="icon icon-{name}" viewBox="0 0 24 24" width={size} height={size} aria-hidden="true" fill="none" stroke="currentColor" stroke-width={weight} stroke-linecap="round" stroke-linejoin="round">
