@@ -17,10 +17,16 @@
     }
   }
 
+  // Checked once a minute while the app is on screen, and as soon as it comes back.
   onMount(() => {
     load();
-    const timer = setInterval(load, 60_000);
-    return () => clearInterval(timer);
+    const timer = setInterval(() => document.visibilityState === 'visible' && load(), 60_000);
+    const back = () => document.visibilityState === 'visible' && load();
+    document.addEventListener('visibilitychange', back);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', back);
+    };
   });
 
   async function resolve(n: Notice, action: 'grant_viewer' | 'grant_editor' | 'dismiss') {

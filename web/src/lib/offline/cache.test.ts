@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { cachedGet, clearCache, EVICT_AFTER_MS, evict, OfflineError, readCached, saveCached, setKeep } from './cache';
+import { cachedGet, clearCache, EVICT_AFTER_MS, evict, imagesIn, MISS_RETRY_MS, OfflineError, readCached, saveCached, setKeep, warmImages } from './cache';
 import { openStore } from './db';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -95,5 +95,32 @@ describe('offline cache', () => {
     await expect(cachedGet('/api/procedures/p1', forbidden)).rejects.toThrow();
     expect(await readCached('/api/procedures/p1')).toBeUndefined();
     expect(await readCached('/api/revisions/v1')).toBeUndefined();
+  });
+
+  it('off_02_photo_warmup_skips_history_and_revision_hashes', () => {
+    const h = (c: string) => `sha256:${c.repeat(64)}`;
+    const events = [{ seq: 1, prev_hash: h('0'), hash: h('1'), payload: { value: h('a') } }];
+    const revision = { content_hash: h('2'), content: { nodes: [{ body: `see ![cell](${h('b')})`, images: [{ sha256: h('c') }] }] } };
+    expect(imagesIn(events)).toEqual([h('a')]);
+    expect(imagesIn(revision).sort()).toEqual([h('b'), h('c')]);
+    expect(imagesIn({ hash: h('d'), locked_hash: h('e') })).toEqual([]);
+  });
+
+  it('off_02_a_missing_photo_is_not_asked_for_again_for_a_day', async () => {
+    const sha = `sha256:${'f'.repeat(64)}`;
+    const ok = `sha256:${'e'.repeat(64)}`;
+    const fetchMock = vi.fn((url: string) => Promise.resolve(new Response(null, { status: url.endsWith(sha) ? 404 : 200 })));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const t0 = Date.now();
+      await warmImages([sha, ok], t0);
+      await warmImages([sha, ok], t0 + 10 * 60_000);
+      expect(fetchMock.mock.calls.filter(([u]) => u.endsWith(sha))).toHaveLength(1);
+      expect(fetchMock.mock.calls.filter(([u]) => u.endsWith(ok))).toHaveLength(2);
+      await warmImages([sha], t0 + MISS_RETRY_MS + 1);
+      expect(fetchMock.mock.calls.filter(([u]) => u.endsWith(sha))).toHaveLength(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

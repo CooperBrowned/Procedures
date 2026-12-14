@@ -179,16 +179,38 @@ async function refreshOne(path: string, opts: { manifest?: boolean } = {}) {
   }
 }
 
-/** Warm the image cache (served by the service worker) for photos in recently used items. */
-function imagesIn(data: unknown): string[] {
-  const text = JSON.stringify(data ?? '');
-  return [...new Set(text.match(/sha256:[0-9a-f]{64}/g) ?? [])];
+// History entries and locked revisions carry sha256 hashes of their own; they aren't photos.
+const HASH_KEYS = new Set(['hash', 'prev_hash', 'content_hash', 'locked_hash']);
+const SHA = /sha256:[0-9a-f]{64}/g;
+
+/** The photos referenced in recently used items: sha256 references anywhere but in a hash field. */
+export function imagesIn(data: unknown): string[] {
+  const found = new Set<string>();
+  const walk = (v: unknown) => {
+    if (typeof v === 'string') for (const m of v.match(SHA) ?? []) found.add(m);
+    else if (Array.isArray(v)) v.forEach(walk);
+    else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) if (!HASH_KEYS.has(k)) walk(x);
+  };
+  walk(data);
+  return [...found];
 }
 
-async function warmImages(shas: string[]) {
+// A photo the server doesn't have for this user (404/403) isn't cached by the service worker, so
+// without this it would be asked for again on every pass, from every open copy of the app.
+const MISSES_KEY = 'imageMisses';
+export const MISS_RETRY_MS = 24 * 60 * 60 * 1000;
+
+/** Warm the image cache (served by the service worker); cached photos never reach the network. */
+export async function warmImages(shas: string[], now = Date.now()) {
+  const misses = Object.fromEntries(
+    Object.entries((await getMeta<Record<string, number>>(MISSES_KEY)) ?? {}).filter(([, at]) => now - at < MISS_RETRY_MS),
+  );
   for (const sha of shas.slice(0, 300)) {
-    await fetch(`/api/images/${sha}`, { credentials: 'same-origin' }).catch(() => {});
+    if (misses[sha]) continue;
+    const res = await fetch(`/api/images/${sha}`, { credentials: 'same-origin' }).catch(() => null);
+    if (res && (res.status === 403 || res.status === 404)) misses[sha] = now;
   }
+  await setMeta(MISSES_KEY, misses);
 }
 
 let running = false;
