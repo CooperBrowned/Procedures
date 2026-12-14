@@ -40,9 +40,9 @@ test('raw_01 raw material: shape, sizes in inches, a cut with its drawing, the o
   const dlg = page.getByRole('dialog');
   await dlg.getByRole('button', { name: 'Raw material' }).click();
   await dlg.getByLabel('Name').fill('6061-T6 round');
-  await dlg.getByLabel('Category', { exact: true }).selectOption('m');
-  await dlg.getByLabel('Category, level 2').selectOption('m-al');
-  await expect(dlg).toContainText(/Will be R\d\dMAL_0+1/);
+  // IPN-01: a material has no category: just its number.
+  await expect(dlg.getByLabel('Category', { exact: true })).toHaveCount(0);
+  await expect(dlg).toContainText('Will be M_00001');
   await dlg.getByRole('button', { name: /Round/ }).click();
   await dlg.getByLabel('Density (g/cm³)').fill('2.7');
   await shot(page, '01-new-raw-part');
@@ -60,6 +60,11 @@ test('raw_01 raw material: shape, sizes in inches, a cut with its drawing, the o
   await size.getByLabel('Diameter').fill('25.4 mm');
   await expect(size).toContainText('1.000 in');
   await add.getByLabel('Pieces').fill('3');
+  // RAW-12: its pieces are filed when added; nothing to start with, then required.
+  const filedUnder = add.getByRole('group', { name: 'Filed under' });
+  await expect(filedUnder.getByLabel('Filed under', { exact: true })).toHaveValue('');
+  await filedUnder.getByLabel('Filed under', { exact: true }).selectOption('m');
+  await filedUnder.getByLabel('Filed under, level 2').selectOption('m-al');
   await add.getByLabel('Total paid (USD)').fill('108');
   await shot(page, '03-add-stock-size');
   await add.getByRole('button', { name: 'Add stock' }).click();
@@ -68,6 +73,7 @@ test('raw_01 raw material: shape, sizes in inches, a cut with its drawing, the o
   await add.getByRole('button', { name: 'Open item' }).click();
   await expect(page.getByTestId('item-size')).toHaveText('Each Ø 1.000 × 36.000 in (Ø 25.40 × 914.40 mm)');
   await expect(page.getByTestId('item-qty')).toHaveText('3 pieces');
+  await expect(page.getByTestId('item-code')).toHaveText(/^M_00001 · \d\dMAL · LT1$/);
   await shot(page, '05-stock-item', true);
 
   // Cut 4 in off one: the drawing shows used, left and the cut, with sizes.

@@ -6,8 +6,8 @@ IPN-01, IPN-03, IPN-07, IPN-12
 
 ## Starting point
 
-Someone sees `S26LAV_00012_B` on a label, a BOM or a drawing and wants to know what it means: made
-or bought, which year, which category, which revision.
+Someone sees `S_00012_B · 27LAV` on a label, a BOM or a drawing and wants to know what it means: made
+or bought, which revision, which year and category.
 
 ## Today
 
@@ -15,7 +15,7 @@ Start: a team member's `/`.
 
 1. **Workspaces** → the workspace → **Parts** (small link). 3 taps.
 2. **⋯ › Categories & part numbers** (`Categories.svelte`). The header says "Part numbers look like
-   S26LAV_00001_A: kind, year, category codes, number, revision."
+   S_00001_A · 27LAV: kind, number, revision, then category year and codes."
 3. Scroll past the tree to **How to read our part numbers**: an SVG with an example number, each
    segment labelled, and a code table per level (`IpnDecoder.svelte`). **Download SVG** saves it.
 4. Older years: the **Year** dropdown shows that year's tree and diagram (read-only).
@@ -37,8 +37,8 @@ number itself isn't explained there.
 ## Proposed
 
 1. Anywhere a number is shown big (part page header, scan result), tap it → a small panel decodes
-   **that** number: "S = designed · 26 = 2026 · L = Launch vehicle › AV = Avionics · 00012 · Rev B
-   (locked, latest)". It also lists the part's other numbers (IPN-03) and **How our numbers work**.
+   **that** number: "S = designed · 00012 · Rev B (locked, latest) · filed in 2027, L = Launch
+   vehicle › AV = Avionics". It also lists the part's other numbers (IPN-03) and **How our numbers work**.
 2. **How our numbers work** opens the diagram. It also lives at **More › Categories & part
    numbers**, which every member sees (read-only for non-admins).
 3. On phones the diagram stacks: the example on top, each level's table below.
@@ -53,8 +53,8 @@ number itself isn't explained there.
 - **Viewer:** same as everyone.
 - **Empty:** no categories yet → the diagram shows "No categories yet" (as today) and, for admins,
   **Set up categories**.
-- **Old year:** the panel decodes with that year's tree (IPN-07), so old numbers still read
-  correctly.
+- **Old year:** the panel decodes a category written with an old year (`26LAV`) with that year's tree (IPN-07),
+  so it still reads correctly.
 - **Offline:** the panel can decode from a cached tree; the full diagram needs it loaded once.
 
 ## Changes needed

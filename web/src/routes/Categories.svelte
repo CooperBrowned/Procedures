@@ -11,8 +11,9 @@
   import { confirmAction, feedback } from '../lib/ui/feedback.svelte';
   import { setParam } from '../lib/urlstate';
 
-  // IPN-01..11: the part-number scheme and each year's category tree. Admins edit; a category
-  // with parts filed under it is frozen (its code, and adding children), but can be renamed.
+  // IPN-01..11: the part-number scheme and each year's category tree. Admins edit. Part numbers
+  // hold no category codes, so codes and names can always change; a category with parts in it
+  // keeps no sub-categories (parts go on leaves) and can't be removed.
   let { id }: { id: string } = $props();
 
   let ws = $state<WorkspaceDetail | null>(null);
@@ -58,19 +59,7 @@
   const kids = (parent: string | null) => childrenOf({ year: tree?.tree.year ?? 0, level_widths: levelWidths, categories: cats }, parent);
   // Parts filed here or anywhere below.
   const total = (cid: string): number => (tree?.used[cid] ?? 0) + kids(cid).reduce((n, k) => n + total(k.id), 0);
-  // IPN-06: a code that part numbers already contain can't change: the categories parts are
-  // filed in and every category above them. (The server refuses it too.)
-  const frozen = $derived.by(() => {
-    const out = new Set<string>();
-    for (const cid of Object.keys(tree?.used ?? {})) {
-      for (let c = byId.get(cid); c; c = c.parent_id ? byId.get(c.parent_id) : undefined) out.add(c.id);
-    }
-    return out;
-  });
-  const prefix = (cid: string) => tree?.info[cid]?.prefix ?? '';
-  // IPN-06: a level's code length is fixed down to the deepest level parts are filed at this year;
-  // levels below that (or a new one) can still change. (The server refuses it too.)
-  const fixedLevels = $derived(Math.max(0, ...Object.keys(tree?.used ?? {}).map((cid) => (byId.get(cid) ? depth(byId.get(cid)!) + 1 : 0))));
+  const code = (cid: string) => tree?.info[cid]?.code ?? '';
 
   function toggle(cid: string) {
     const next = new Set(openIds);
@@ -104,8 +93,6 @@
   // One dialog adds or edits a category: code and name.
   let editing = $state<{ open: boolean; id: string | null; parent: string | null; code: string; name: string; error: string }>({ open: false, id: null, parent: null, code: '', name: '', error: '' });
   const editDepth = $derived(editing.id ? depth(byId.get(editing.id)!) : editing.parent ? depth(byId.get(editing.parent)!) + 1 : 0);
-  const editFrozen = $derived(!!editing.id && frozen.has(editing.id));
-  const editInfo = $derived(editing.id ? tree?.info[editing.id] : undefined);
   function openAdd(parent: string | null) {
     editing = { open: true, id: null, parent, code: '', name: '', error: '' };
   }
@@ -116,7 +103,7 @@
     e.preventDefault();
     const { id: cid, parent, code, name } = editing;
     const next = cid
-      ? cats.map((c) => (c.id === cid ? { ...c, code: editFrozen ? c.code : code, name } : c))
+      ? cats.map((c) => (c.id === cid ? { ...c, code, name } : c))
       : [...cats, { id: crypto.randomUUID(), parent_id: parent, code, name }];
     const err = await saveCats(next);
     if (err) {
@@ -168,7 +155,7 @@
     feedback.toast(err || 'Code lengths saved', err ? 'error' : undefined);
   }
 
-  let scheme = $state({ designed_letter: '', catalogue_letter: '', raw_letter: 'R', mix_letter: 'M', number_width: 5 });
+  let scheme = $state({ designed_letter: '', catalogue_letter: '', raw_letter: 'M', mix_letter: 'R', number_width: 5 });
   $effect(() => {
     if (settings) scheme = { ...settings.scheme };
   });
@@ -223,9 +210,7 @@
         {:else}
           <span class="cat-toggle" aria-hidden="true"></span>
         {/if}
-        <span class="cat-code mono" title={frozen.has(c.id) ? `Part numbers use this code (${prefix(c.id)}), so it can’t change` : `Code ${prefix(c.id)}`}>
-          {c.code}{#if frozen.has(c.id) && editable}<span class="cat-lock" aria-label="fixed">🔒</span>{/if}
-        </span>
+        <span class="cat-code mono" title={`Shown as ${code(c.id)}`}>{c.code}</span>
         <span class="cat-name">
           {c.name}
           {#if sub.length && !isOpen}<span class="small muted cat-sub"> · {sub.length} sub-categor{sub.length === 1 ? 'y' : 'ies'}</span>{/if}
@@ -236,7 +221,7 @@
           <Menu
             label={`Actions for ${c.name}`}
             items={[
-              { label: frozen.has(c.id) ? 'Rename…' : 'Edit code and name…', onselect: () => openEdit(c) },
+              { label: 'Edit code and name…', onselect: () => openEdit(c) },
               { label: 'Add sub-category…', onselect: () => openAdd(c.id), hidden: depth(c) + 1 >= levelWidths.length || !!tree?.used[c.id] },
               { label: c.params?.length ? `Parameters (${c.params.length})…` : 'Parameters…', onselect: () => openParams(c) },
               { label: 'Remove…', onselect: () => remove(c), hidden: n > 0 },
@@ -263,7 +248,7 @@
         </nav>
       {/snippet}
       {#snippet meta()}
-        Part numbers look like <span class="mono">{settings!.scheme.designed_letter}{String(settings!.year).padStart(2, '0')}LAV_{'1'.padStart(settings!.scheme.number_width, '0')}_A</span>: kind, year, category codes, number, revision.
+        Part numbers look like <span class="mono">{settings!.scheme.designed_letter}_{'1'.padStart(settings!.scheme.number_width, '0')}_A · {String(settings!.year).padStart(2, '0')}LAV</span>: kind, number and revision, then the category (year and codes) beside it. A part can move to another category; its number stays.
         {settings!.parts} of {settings!.max_number.toLocaleString()} numbers used.
       {/snippet}
     </PageHeader>
@@ -282,7 +267,7 @@
       <p class="card empty muted">{editable ? 'No categories yet. Add a top-level one to start, e.g. L for Launch vehicle.' : 'No categories.'}</p>
     {:else}
       <div class="row wrap cat-tools">
-        <span class="small muted grow">{cats.length} categor{cats.length === 1 ? 'y' : 'ies'}{editable && frozen.size ? ' · 🔒 codes part numbers already use can’t change' : ''}</span>
+        <span class="small muted grow">{cats.length} categor{cats.length === 1 ? 'y' : 'ies'}</span>
         {#if allParents.length}<button class="button small" onclick={() => (openIds = allOpen ? new Set() : new Set(allParents))}>{allOpen ? 'Collapse all' : 'Expand all'}</button>{/if}
       </div>
       <ul class="cat-tree card">{@render branch(null)}</ul>
@@ -295,25 +280,21 @@
         <label class="small">Code length per level <input class="mono short" bind:value={widths} aria-describedby="widths-help" /></label>
         <span id="widths-help" class="small muted grow">
           e.g. “1, 2, 2”: one character for the top level, two for each level below.
-          {#if fixedLevels}{fixedLevels === 1 ? 'The first level is' : `The first ${fixedLevels} levels are`} fixed: part numbers this year use {fixedLevels === 1 ? 'it' : 'them'}. Levels below can change, or add one.{/if}
         </span>
         <button class="button small" disabled={busy || widths === levelWidths.join(', ')}>Save</button>
       </form>
     {/if}
 
-    <Dialog bind:open={editing.open} title={editing.id ? (editFrozen ? 'Rename category' : 'Edit category') : editing.parent ? `Add a sub-category to ${byId.get(editing.parent)?.name ?? ''}` : 'Add a top-level category'}>
+    <Dialog bind:open={editing.open} title={editing.id ? 'Edit category' : editing.parent ? `Add a sub-category to ${byId.get(editing.parent)?.name ?? ''}` : 'Add a top-level category'}>
       <form class="stack" onsubmit={submitEdit}>
         <label>
           Code
-          <input class="mono short" bind:value={editing.code} maxlength={levelWidths[editDepth] ?? 3} required disabled={editFrozen} aria-describedby="code-help" style="text-transform: uppercase" />
+          <input class="mono short" bind:value={editing.code} maxlength={levelWidths[editDepth] ?? 3} required aria-describedby="code-help" style="text-transform: uppercase" />
           <span id="code-help" class="small muted">
-            {#if editFrozen}Part numbers already use it ({prefix(editing.id!)}), so it can’t change. The name can.{:else}{levelWidths[editDepth] ?? '?'} character{levelWidths[editDepth] === 1 ? '' : 's'}, letters or digits; part numbers include it.{/if}
+            {levelWidths[editDepth] ?? '?'} character{levelWidths[editDepth] === 1 ? '' : 's'}, letters or digits.{#if editing.id && tree?.used[editing.id]} Its parts show it beside their numbers ({code(editing.id)}); changing it changes that, not their numbers, so reprint their labels.{/if}
           </span>
         </label>
         <label>Name <input bind:value={editing.name} maxlength="100" required /></label>
-        {#if editInfo?.next_designed}
-          <p class="small muted">Next numbers here: <span class="mono">{editInfo.next_designed} · {editInfo.next_catalogue}</span></p>
-        {/if}
         {#if editing.error}<p class="field-error" role="alert">{editing.error}</p>{/if}
         <div class="row dialog-actions">
           <button type="button" class="button" onclick={() => (editing.open = false)}>Cancel</button>
@@ -351,11 +332,11 @@
         <div class="row wrap">
           <label>Designed letter <input class="mono short" bind:value={scheme.designed_letter} maxlength="1" disabled={settings.parts > 0} /></label>
           <label>Catalogue letter <input class="mono short" bind:value={scheme.catalogue_letter} maxlength="1" disabled={settings.parts > 0} /></label>
-          <label>Raw material letter <input class="mono short" bind:value={scheme.raw_letter} maxlength="1" disabled={!!settings.raw_parts} /></label>
-          <label>Mixture letter <input class="mono short" bind:value={scheme.mix_letter} maxlength="1" disabled={!!settings.mix_parts} /></label>
+          <label>Material letter <input class="mono short" bind:value={scheme.raw_letter} maxlength="1" disabled={!!settings.raw_parts} /></label>
+          <label>Recipe letter <input class="mono short" bind:value={scheme.mix_letter} maxlength="1" disabled={!!settings.mix_parts} /></label>
           <label>Number digits <input class="short" type="number" min="4" max="6" bind:value={scheme.number_width} disabled={settings.parts > 0} /></label>
         </div>
-        {#if settings.parts > 0}<p class="small muted">Fixed once the first part exists{[!settings.raw_parts && 'the raw material letter until the first raw part', !settings.mix_parts && 'the mixture letter until the first recipe'].filter(Boolean).map((s, i) => `${i ? ' and ' : ', except '}${s}`).join('')}.</p>{/if}
+        {#if settings.parts > 0}<p class="small muted">Fixed once the first part exists{[!settings.raw_parts && 'the material letter until the first material', !settings.mix_parts && 'the recipe letter until the first recipe'].filter(Boolean).map((s, i) => `${i ? ' and ' : ', except '}${s}`).join('')}.</p>{/if}
         {#if !settings.parts || !settings.raw_parts || !settings.mix_parts}<div class="row"><button class="button">Save format</button></div>{/if}
       </form>
 

@@ -6,25 +6,26 @@ IPN-11, PART-06, WS-04
 
 ## Starting point
 
-A new workspace has no categories, and parts can't be made without one (every part number includes
-its category's code). The admin wants to set the codes, and maybe the kind letters and digit count.
+A new workspace has no categories, and parts can't be made without one (every part is filed in a
+category). The admin wants to set the codes, and maybe the kind letters and digit count.
 
 ## Today
 
 Assumed start: the workspace page (`/w/<id>`, `Workspace.svelte`).
 
 1. Tap **Parts** in the subtitle: `/w/<id>/parts` (`Parts.svelte`). Empty: "No parts yet. Set up
-   categories first: every part number includes its category's code." (text only, no button).
+   categories first: every part is filed in a category." (text only, no button).
 2. Tap **⋯** (More actions).
 3. Tap **Categories & part numbers**: `/w/<id>/categories` (`web/src/routes/Categories.svelte`).
 
 The page, top to bottom:
 
-- An example part number ("Part numbers look like S26LAV_00001_A…") and "N of M numbers used".
+- An example part number ("Part numbers look like S_00001_A · 27LAV…") and "N of M numbers used".
 - **Year NN**, with a year dropdown once there's more than one.
-- **Code length per level** (e.g. "1, 2"). A level is fixed once a part this year is filed at it or below; deeper levels, or a new one, can still change.
+- **Code length per level** (e.g. "1, 2"). Always editable: codes are not part of part numbers.
 - The category tree: per row a **Code** and **Name**, **Add sub-category**, **Parameters (n)**, **×**.
-  Each leaf shows the next part numbers. Used categories show "N parts" and a fixed code.
+  Used categories show "N parts"; their code and name can still be edited (the app says to reprint
+  labels), but they can't be removed or gain sub-categories.
 - **Add top-level category**, **Discard** (when changed), **Save categories**: one save for the
   whole tree.
 - **How to read our part numbers** (a decoder, `IpnDecoder.svelte`), for everyone.
@@ -47,7 +48,7 @@ categories** · **Screens:** 3
 
 1. **More** tab › **Categories & part numbers** (or **Get started** › **Set up part categories** on
    a new workspace, or the button in the Parts empty state).
-2. Empty state: "Categories give every part number its code, e.g. L for Launch vehicle." with
+2. Empty state: "Categories say where each part is filed, e.g. L for Launch vehicle." with
    **Add top-level category** and a filled-in example to start from. **Code length per level** moves
    under an **Advanced** fold with **Part number format**, showing its default.
 3. Add categories; **Save categories**.
@@ -61,7 +62,7 @@ on the year last viewed.
 
 - **Viewer / editor:** the same tab item, read-only: the tree and **How to read our part numbers**,
   plus "Only workspace admins can change categories" with the admins' names.
-- **Used category:** code fixed, can't gain children, can still be renamed (as today).
+- **Used category:** code and name editable; can't be removed or gain children.
 - **Archived workspace:** read-only, like a viewer.
 - **Offline:** inventory needs a connection; say so in the page header (as Parts does).
 - **Phone:** readable; editing works but is cramped. Fine: this is a desktop job.

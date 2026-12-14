@@ -110,7 +110,7 @@
         ipn: v.ipn,
         revision: v.part?.kind === 'designed' ? (v.part.revision ?? null) : null,
         name: v.part?.name ?? 'Part',
-        extra: labelExtra(v.item),
+        extra: labelExtra(v.item, v.filed_code),
         detail: labelDetail(v.item),
       }));
       labelsOpen = true;

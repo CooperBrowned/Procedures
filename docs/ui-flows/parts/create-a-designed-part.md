@@ -14,7 +14,7 @@ Start: a team member's `/` (Home, titled **Personal**, error where the procedure
 
 1. **Workspaces** tab → the workspace → **Parts** (small link under the name). 3 taps.
 2. **New part** → dialog (`NewPartDialog.svelte`). **Designed** is already selected.
-3. **Name**; **Category** dropdowns; the preview reads "Will be **S26LAV_00001_A**".
+3. **Name**; **Category** dropdowns; the preview reads "Will be **S_00001_A · 27LAV**" (number, then the category of the chosen leaf).
 4. Optional: template parameters, **Unit form**, **Mix** ("a phantom assembly"), **Tracking**
    (collapsed: "How many do you expect to have?" suggests Serial / Lot / None) and **Source**.
 5. **Create** → part page (`Part.svelte`) on draft **Rev A**, read-only.

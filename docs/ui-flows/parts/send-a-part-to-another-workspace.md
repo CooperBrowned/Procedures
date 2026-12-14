@@ -27,7 +27,7 @@ Start: a team member's `/`. Find the part: top-bar search → tap (2 taps).
    "From Shop: 2 parts. New parts get numbers here, start as Rev A drafts…"
 5. Each part: **Category here (was Electronics › Power)**, pre-picked when the same codes exist, or
    "Already here as … (same MPN), so that part is used."
-6. **Import**. The new part says "imported from S26EPW_00003_A in Shop".
+6. **Import**. The new part says "imported from S_00003_A in Shop".
 
 **Taps:** 12 for a two-part bundle with pre-picked categories (search, result, ⋯, Export, Download,
 Workspaces, workspace, Parts, ⋯, Import a part bundle, file, Import… plus 2 per category to pick) ·

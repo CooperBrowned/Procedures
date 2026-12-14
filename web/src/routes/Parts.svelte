@@ -269,7 +269,7 @@
                   {#if p.is_mix}<span class="tag">Recipe</span>{/if}
                   {#if p.kind === 'designed' && !p.released}<span class="tag tag-draft">Draft</span>{/if}
                 </span>
-                <span class="item-meta"><span class="mono">{p.ipn}</span>{#if catName(p)}{' · '}{catName(p)}{/if}</span>
+                <span class="item-meta"><span class="mono">{p.ipn}</span>{#if p.category_code}<span class="mono" data-testid="part-category">{' · '}{p.category_code}</span>{/if}{#if catName(p)}{' '}{catName(p)}{/if}</span>
               </span>
             </a>
           </li>

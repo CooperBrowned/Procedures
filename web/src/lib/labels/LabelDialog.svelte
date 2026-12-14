@@ -154,7 +154,7 @@
           <button class="button" onclick={() => save('3mf')}>3MF</button>
         </div>
       </fieldset>
-      <p class="small muted">The QR code opens this {labels[0]!.kind === 'item' ? 'stock item' : labels[0]!.kind} for anyone in the workspace, even after re-filing.</p>
+      <p class="small muted">The QR code opens this {labels[0]!.kind === 'item' ? 'stock item' : labels[0]!.kind} for anyone in the workspace, even after it moves category or place.</p>
     {/if}
     {#if error}<p class="field-error" role="alert">{error}</p>{/if}
   </div>

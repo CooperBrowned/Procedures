@@ -22,7 +22,7 @@ Start: a team member's `/`. Find the part: top-bar search → tap (2 taps).
 **Void (admins)**
 
 1. **⋯ › Void…** → dialog **Void this part?**: explains it's final and suggests *Mark obsolete*
-   instead; lists "N parts use it in a BOM"; **Type `C26EPA_00012` to confirm**; **Reason**.
+   instead; lists "N parts use it in a BOM"; **Type `C_00012` to confirm**; **Reason**.
 2. **Void part** (enabled only when the IPN matches and a reason is given). The page shows "Voided
    … by …: ‘reason’" and becomes read-only.
 

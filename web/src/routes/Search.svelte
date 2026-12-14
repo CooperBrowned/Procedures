@@ -3,7 +3,7 @@
   import ItemList from '../lib/components/ItemList.svelte';
   import PageHeader from '../lib/components/PageHeader.svelte';
   import SearchBox from '../lib/components/SearchBox.svelte';
-  import { itemName, searchInventory, type ItemView, type PartSummary } from '../lib/inventory/api';
+  import { itemName, partCode, searchInventory, type ItemView, type PartSummary } from '../lib/inventory/api';
   import { navigate, router } from '../lib/router.svelte';
   import RunList from '../lib/components/RunList.svelte';
   import { connection } from '../lib/connection.svelte';
@@ -100,7 +100,7 @@
         <h2>Parts{many ? ` in ${w.workspace.name}` : ''}</h2>
         <ul class="list card">
           {#each w.parts as p (p.id)}
-            <li><a href={`/w/${w.workspace.id}/parts/${p.id}`} onclick={navigate}><span class="mono small">{p.ipn}</span> {p.name}</a></li>
+            <li><a href={`/w/${w.workspace.id}/parts/${p.id}`} onclick={navigate}><span class="mono small">{partCode(p)}</span> {p.name}</a></li>
           {/each}
         </ul>
       {/if}

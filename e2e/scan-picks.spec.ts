@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 // MAKE-04: scan a stock label to record exactly which piece went in, at a raw-material part
-// check (in blanks) and on the completion screen. IPN-01: a recipe gets the mixture letter.
+// check (in blanks) and on the completion screen. IPN-01: a recipe gets the recipe letter, R.
 
 async function api(page: Page, method: string, path: string, body?: unknown) {
   return page.evaluate(
@@ -31,15 +31,16 @@ async function setup(page: Page, who: string) {
       { id: 'm-st', parent_id: 'm', code: 'ST', name: 'Structures' },
     ],
   });
-  return { ws, inv };
+  const filed = { year: (await api(page, 'GET', inv('tree'))).body.tree.year as number, category_id: 'm-st', reserved: false };
+  return { ws, inv, filed };
 }
 
 test('make_04 scanning pieces at the part check and on the completion screen', async ({ page }) => {
-  const { ws, inv } = await setup(page, 'scanpick');
+  const { ws, inv, filed } = await setup(page, 'scanpick');
   const rod = (await api(page, 'POST', inv('parts'), { kind: 'raw', name: '6061 round', category_id: 'm-st', form: 'count', tracking: 'lot', shape: 'round' })).body.part;
   // A bar (LT1), an offcut (LT2) the plan would take first, and a block of another part.
-  const bar = (await api(page, 'POST', inv('stock'), { part_id: rod.id, qty: '1', location_id: 'root', size: { shape: 'round', l: '914.4', d: '25.4' } })).body.items[0];
-  const off = (await api(page, 'POST', inv('stock'), { part_id: rod.id, qty: '1', location_id: 'root', size: { shape: 'round', l: '250', d: '25.4' } })).body.items[0];
+  const bar = (await api(page, 'POST', inv('stock'), { part_id: rod.id, qty: '1', location_id: 'root', filed, size: { shape: 'round', l: '914.4', d: '25.4' } })).body.items[0];
+  const off = (await api(page, 'POST', inv('stock'), { part_id: rod.id, qty: '1', location_id: 'root', filed, size: { shape: 'round', l: '250', d: '25.4' } })).body.items[0];
   const screw = (await api(page, 'POST', inv('parts'), { kind: 'catalogue', name: 'M3 screw', category_id: 'm-st', form: 'count', tracking: 'lot' })).body.part;
   const box = (await api(page, 'POST', inv('stock'), { part_id: screw.id, qty: '50', location_id: 'root' })).body.items[0];
   const codes = (await api(page, 'POST', `/api/workspaces/${ws}/qr`, { records: [bar, off, box].map((i) => ({ kind: 'item', id: i.id })) })).body.map((c: { code: string }) => c.code);
@@ -118,7 +119,7 @@ test('make_04 scanning pieces at the part check and on the completion screen', a
   expect(after.size.l).toBe('250');
 });
 
-test('ipn_01 a recipe is numbered with the mixture letter', async ({ page }) => {
+test('ipn_01 a recipe is numbered with the recipe letter, a material is M_', async ({ page }) => {
   const { ws } = await setup(page, 'mixnum');
   await page.goto(`/w/${ws}/parts`);
   await page.getByRole('button', { name: 'New part' }).first().click();
@@ -127,19 +128,30 @@ test('ipn_01 a recipe is numbered with the mixture letter', async ({ page }) => 
   await dlg.getByLabel('Name').fill('Epoxy mix');
   await dlg.getByRole('combobox', { name: 'Category', exact: true }).selectOption({ label: 'M · Mechanical' });
   await dlg.getByRole('combobox', { name: 'Category, level 2' }).selectOption({ label: 'ST · Structures' });
-  await expect(dlg.getByText(/Will be S\d\dMST_00001_A$/)).toBeVisible();
+  await expect(dlg.getByText(/Will be S_00001_A · \d\dMST$/)).toBeVisible();
   await dlg.getByRole('checkbox', { name: /Recipe/ }).check();
-  await expect(dlg.getByText(/Will be M\d\dMST_00001_A$/)).toBeVisible();
+  await expect(dlg.getByText(/Will be R_00001_A · \d\dMST$/)).toBeVisible();
   await shot(page, '23-new-recipe-number');
   await dlg.getByRole('button', { name: /Liquid/ }).click();
   await dlg.getByRole('button', { name: 'Create' }).click();
   await expect(page.getByRole('heading', { name: 'Epoxy mix' })).toBeVisible();
-  await expect(page.getByText(/M\d\dMST_00001_A/).first()).toBeVisible();
-  // The format settings show the letter, fixed now a recipe exists.
+  await expect(page.getByTestId('ipn')).toHaveText('R_00001_A');
+  await expect(page.getByTestId('part-category')).toBeVisible();
+  // A material is just M and its number: no category to choose.
+  await page.goto(`/w/${ws}/parts`);
+  await page.getByRole('button', { name: 'New part' }).first().click();
+  await dlg.getByRole('button', { name: 'Raw material' }).click();
+  await expect(dlg.getByRole('combobox', { name: 'Category', exact: true })).toHaveCount(0);
+  await expect(dlg.getByText('Will be M_00002', { exact: true })).toBeVisible();
+  await expect(dlg).toContainText('Each lot of pieces is filed when it’s added');
+  await shot(page, '25-new-material-number');
+  await dlg.getByRole('button', { name: 'Cancel' }).click();
+  // The format settings show the letters; the recipe letter is fixed now a recipe exists.
   await page.goto(`/w/${ws}/categories`);
-  await expect(page.getByLabel('Mixture letter')).toHaveValue('M');
-  await expect(page.getByLabel('Mixture letter')).toBeDisabled();
-  await page.getByLabel('Mixture letter').scrollIntoViewIfNeeded();
+  await expect(page.getByLabel('Material letter')).toHaveValue('M');
+  await expect(page.getByLabel('Recipe letter')).toHaveValue('R');
+  await expect(page.getByLabel('Recipe letter')).toBeDisabled();
+  await page.getByLabel('Recipe letter').scrollIntoViewIfNeeded();
   await shot(page, '24-format-letters');
   expect(await noSideScroll(page)).toBe(true);
 });

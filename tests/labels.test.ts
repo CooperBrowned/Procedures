@@ -45,12 +45,13 @@ describe('labels (LBL-01, LBL-05)', () => {
     expect((await c.get(`/api/q/${codes[1].toUpperCase()}`)).body).toEqual({ workspace_id: ws, kind: 'item', id: item.id });
     expect((await c.get(`/api/q/${codes[2]}`)).body).toEqual({ workspace_id: ws, kind: 'location', id: shelf.id });
 
-    // Re-filing changes the IPN, not where the label points.
+    // Moving it to another category (in a new year's tree, too) changes what's written beside
+    // its number, not where the label points.
     const year = (await c.get(inv(ws, 'tree'))).body.tree.year as number;
     expect((await c.post(inv(ws, 'year'), { year: year + 1 })).status).toBe(200);
     const sn = (await c.get(inv(ws, 'tree'))).body.tree.categories.find((x: any) => x.code === 'SN').id;
-    const refiled = await c.post(inv(ws, `parts/${part.id}/refile`), { category_id: sn });
-    expect(refiled.status).toBe(200);
+    const moved = await c.post(inv(ws, `parts/${part.id}/category`), { category_id: sn });
+    expect(moved.status).toBe(200);
     expect((await c.get(`/api/q/${codes[0]}`)).body.id).toBe(part.id);
 
     // Strangers learn nothing, unknown codes look the same, and records must exist.
@@ -83,7 +84,10 @@ describe('labels (LBL-01, LBL-05)', () => {
     expect(partIds(byName)).toEqual([reg.id, bolt.id].sort());
     expect(byName.find((w) => w.workspace.id === ws).items.map((i: any) => i.item.part_id)).toEqual([reg.id]);
     const regSummary = byName.flatMap((w) => w.parts).find((p: any) => p.id === reg.id);
-    expect(partIds(await find(c, regSummary.ipn))).toEqual([reg.id]);
+    // Its number finds it in its own workspace (each workspace counts its own numbers, so the
+    // other may have a part with the same one).
+    expect(partIds(await find(c, regSummary.ipn))).toContain(reg.id);
+    expect((await find(c, regSummary.ipn)).find((w) => w.workspace.id === ws).parts.map((p: any) => p.id)).toEqual([reg.id]);
     expect(partIds(await find(c, String(reg.number).padStart(5, '0')))).toContain(reg.id);
     expect(partIds(await find(c, `LM${tag}`))).toEqual([reg.id]);
     expect(partIds(await find(c, `SKU-${tag}`))).toEqual([reg.id]);

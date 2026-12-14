@@ -59,7 +59,17 @@ pub struct FormerIpn {
 pub const MAX_FORMER_IPNS: usize = 20;
 pub const MAX_FORMER_IPN_CHARS: usize = 64;
 
-/// A catalogue part's place in a year's tree (IPN-09). The first is its original filing.
+/// IPN-01: where a part is filed: a category of a year's tree, written `27CAS` beside its
+/// number. Parts go on leaves; it can move at any time without the number changing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Placed {
+    pub year: u8,
+    pub category_id: String,
+}
+
+/// A catalogue part's number, and where it was first filed (older parts: one per IPN-09 re-filing,
+/// back when the category was part of the number).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Filing {
     pub year: u8,
@@ -178,7 +188,11 @@ pub struct Part {
     /// Numbers from the system the part was imported from.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub former_ipns: Vec<FormerIpn>,
-    /// Catalogue only.
+    /// IPN-01: where it's filed now. None for a material (its pieces are filed, RAW-12), and on
+    /// parts stored before it existed until they're renumbered (see [`Part::filed`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category: Option<Placed>,
+    /// Catalogue and material only.
     pub filings: Vec<Filing>,
     /// Designed only, oldest first.
     pub revisions: Vec<Revision>,
@@ -230,7 +244,7 @@ pub enum PartError {
     WrongIpn,
     #[error("give a reason")]
     NoReason,
-    #[error("it's already filed in the current year")]
+    #[error("it's already filed there")]
     AlreadyCurrent,
     #[error("unknown field {0}")]
     UnknownField(String),
@@ -290,6 +304,8 @@ fn check_len(what: &'static str, s: &str, max: usize) -> Result<(), PartError> {
 pub struct NewPart {
     pub kind: Kind,
     pub name: String,
+    /// Not for a material (RAW-12 files its pieces instead).
+    #[serde(default)]
     pub category_id: String,
     pub form: Form,
     #[serde(default)]
@@ -313,6 +329,25 @@ pub struct NewPart {
     /// RAW-01: raw material only.
     #[serde(default)]
     pub shape: Option<Shape>,
+}
+
+/// What [`Part::renumber`] did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Renumbered {
+    pub changed: bool,
+    /// A material: where it was filed, for its pieces that aren't filed yet.
+    pub material_was: Option<Placed>,
+}
+
+/// IPN-05: a place in `tree`: a category that exists and has no subcategories.
+fn placed(tree: &YearTree, category_id: &str) -> Result<Placed, PartError> {
+    if tree.get(category_id).is_none() {
+        return Err(PartError::Ipn(IpnError::UnknownCategory));
+    }
+    if !tree.is_leaf(category_id) {
+        return Err(PartError::Ipn(IpnError::NotALeaf));
+    }
+    Ok(Placed { year: tree.year, category_id: category_id.to_string() })
 }
 
 /// IPN-01/02/10, PART-02..05, PART-13: make a part with the next number. A designed part
@@ -343,13 +378,19 @@ pub fn create(
     };
     let parameters: Vec<Parameter> = new.parameters.into_iter().filter(|p| !p.value.trim().is_empty()).collect();
     check_parameters(&parameters)?;
+    // IPN-05: parts go on leaves; a material has no category (its pieces are filed, RAW-12).
+    let category = match new.kind {
+        Kind::Raw => None,
+        _ => Some(placed(tree, &new.category_id)?),
+    };
     let (filings, revisions) = match new.kind {
         Kind::Catalogue | Kind::Raw => {
-            let ipn = format_ipn(scheme, new.kind, tree, &new.category_id, number, None)?;
-            (vec![Filing { year: tree.year, category_id: new.category_id.clone(), ipn }], vec![])
+            let ipn = format_ipn(scheme, new.kind, number, None)?;
+            let category_id = if new.kind == Kind::Raw { String::new() } else { new.category_id.clone() };
+            (vec![Filing { year: tree.year, category_id, ipn }], vec![])
         }
         Kind::Designed => {
-            let ipn = format_part_ipn(scheme, Kind::Designed, new.is_mix, tree, &new.category_id, number, Some("A"))?;
+            let ipn = format_part_ipn(scheme, Kind::Designed, new.is_mix, number, Some("A"))?;
             let rev = Revision {
                 id: rev_id,
                 letter: "A".into(),
@@ -391,6 +432,7 @@ pub fn create(
         void: None,
         copied_from: new.copied_from,
         imported_from: None,
+        category,
         former_ipns: vec![],
         filings,
         revisions,
@@ -419,10 +461,37 @@ impl Part {
     /// Where the part is filed now: (year, category): a designed part's latest locked revision
     /// (else its draft), any other part's latest filing.
     pub fn filed(&self) -> Option<(u8, &str)> {
+        match (&self.category, self.kind) {
+            (_, Kind::Raw) => None,
+            (Some(c), _) => Some((c.year, c.category_id.as_str())),
+            (None, _) => self.legacy_filed(),
+        }
+    }
+
+    /// Where a part stored before [`Part::category`] was filed: its latest filing (a material
+    /// had one then too), or its latest locked revision's (else its draft's).
+    pub fn legacy_filed(&self) -> Option<(u8, &str)> {
         match self.kind {
             Kind::Catalogue | Kind::Raw => self.filings.last().map(|f| (f.year, f.category_id.as_str())),
             Kind::Designed => self.latest_locked().or(self.revisions.last()).map(|r| (r.year, r.category_id.as_str())),
         }
+        .filter(|(_, c)| !c.is_empty())
+    }
+
+    /// IPN-01: file the part in another category (of the current tree). Its number doesn't
+    /// change. Returns where it was.
+    pub fn move_to(&mut self, tree: &YearTree, category_id: &str) -> Result<Option<Placed>, PartError> {
+        self.not_void()?;
+        if self.kind == Kind::Raw {
+            return Err(PartError::NotForKind("a category", "material (its pieces are filed instead)"));
+        }
+        let to = placed(tree, category_id)?;
+        let was = self.filed().map(|(year, c)| Placed { year, category_id: c.to_string() });
+        if was.as_ref() == Some(&to) {
+            return Err(PartError::AlreadyCurrent);
+        }
+        self.category = Some(to);
+        Ok(was)
     }
 
     pub fn kerf_mm(&self) -> Qty {
@@ -505,8 +574,8 @@ impl Part {
         }
     }
 
-    /// PART-13/14, IPN-08: start the next revision as a copy of the latest locked one. Under a
-    /// later year stamp it takes that year and a category in the current tree.
+    /// PART-13/14: start the next revision as a copy of the latest locked one. Its number is the
+    /// part's with the next letter; `category_id`, when given, moves the part too (IPN-01).
     pub fn start_revision(
         &mut self,
         scheme: &Scheme,
@@ -524,16 +593,16 @@ impl Part {
         let base = self.latest_locked().ok_or(PartError::UnknownRevision)?.clone();
         let last_index = self.revisions.iter().filter_map(|r| index_for_letter(&r.letter)).max().unwrap_or(0);
         let letter = letter_for_index(last_index + 1);
-        let category = match category_id {
-            Some(c) => c.to_string(),
-            None if base.year == tree.year => base.category_id.clone(),
-            None => return Err(PartError::Ipn(IpnError::UnknownCategory)),
-        };
-        let ipn = format_part_ipn(scheme, Kind::Designed, self.is_mix, tree, &category, self.number, Some(&letter))?;
+        if let Some(c) = category_id {
+            self.category = Some(placed(tree, c)?);
+        }
+        let ipn = format_part_ipn(scheme, Kind::Designed, self.is_mix, self.number, Some(&letter))?;
+        // The revision records where the part was filed when it was started.
+        let (year, category) = self.filed().map_or((tree.year, String::new()), |(y, c)| (y, c.to_string()));
         self.revisions.push(Revision {
             id: rev_id,
             letter,
-            year: tree.year,
+            year,
             category_id: category,
             ipn,
             locked: false,
@@ -555,7 +624,13 @@ impl Part {
         if rev.inactive {
             return Err(PartError::InactiveDraft);
         }
-        let leaf = tree.year == rev.year && tree.get(&rev.category_id).is_some() && tree.is_leaf(&rev.category_id);
+        // IPN-05: filed on a leaf. One in an archived year's tree was a leaf when filed, and
+        // archived trees don't change.
+        let leaf = match self.filed() {
+            Some((year, c)) if year == tree.year => tree.get(c).is_some() && tree.is_leaf(c),
+            Some(_) => true,
+            None => false,
+        };
         let blockers = lock_blockers(cat, &self.id, &self.name, leaf, &rev.bom);
         if !blockers.is_empty() {
             return Err(PartError::Blocked(blockers));
@@ -657,20 +732,6 @@ impl Part {
         check_len("the reason", reason, MAX_VOID_REASON_CHARS)?;
         self.void = Some(Void { by: by.to_string(), at_ms, reason: reason.to_string() });
         Ok(())
-    }
-
-    /// IPN-09: file a catalogue part into the current year's tree; the old IPN stays an alias.
-    pub fn refile(&mut self, scheme: &Scheme, tree: &YearTree, category_id: &str) -> Result<&Filing, PartError> {
-        self.not_void()?;
-        if self.kind == Kind::Designed {
-            return Err(PartError::NotForKind("re-filing", "designed"));
-        }
-        if self.filings.last().is_some_and(|f| f.year == tree.year) {
-            return Err(PartError::AlreadyCurrent);
-        }
-        let ipn = format_ipn(scheme, self.kind, tree, category_id, self.number, None)?;
-        self.filings.push(Filing { year: tree.year, category_id: category_id.to_string(), ipn });
-        Ok(self.filings.last().expect("just pushed"))
     }
 
     /// PART-15/16/22: may `field` be changed (on `revision_id`, for revision-scoped fields)?
@@ -849,22 +910,55 @@ impl Part {
 
     /// Old numbers: trimmed, 1–64 characters, unique, not one of this app's own numbers for the
     /// part, and tied only to revisions the part has.
-    /// IPN-01: a recipe made before mixtures had their own letter takes it: every revision keeps
-    /// its number with `mix` for `designed`, and the old numbers are kept so labels still scan
-    /// (the oldest dropped past the limit). Whether anything changed.
-    pub fn renumber_mix(&mut self, designed: char, mix: char) -> bool {
-        if !self.is_mix || designed == mix {
-            return false;
-        }
+    /// IPN-01: a part numbered before numbers lost their year and category (`S26LAV_00012_A`,
+    /// `C26LAV_00013`, a recipe's S, a material's `R26RAL_00005`) takes the new form
+    /// (`S_00012_A`, `C_00013`, `R_00014_A`, `M_00005`), keeping its number and revisions. Its
+    /// old numbers are kept so labels and searches still find it, and where it was filed becomes
+    /// its category; a material's is returned instead, for its pieces (RAW-12).
+    pub fn renumber(&mut self, scheme: &Scheme) -> Renumbered {
+        let legacy = self.legacy_filed().map(|(year, c)| Placed { year, category_id: c.to_string() });
         let mut former = Vec::new();
-        for rev in self.revisions.iter_mut().filter(|r| r.ipn.starts_with(designed)) {
-            let new = format!("{mix}{}", &rev.ipn[designed.len_utf8()..]);
-            former.push(FormerIpn { ipn: std::mem::replace(&mut rev.ipn, new), revision_id: Some(rev.id.clone()) });
+        match self.kind {
+            Kind::Designed => {
+                for rev in &mut self.revisions {
+                    if let Ok(new) = format_part_ipn(scheme, Kind::Designed, self.is_mix, self.number, Some(&rev.letter)) {
+                        if rev.ipn != new {
+                            former.push(FormerIpn { ipn: std::mem::replace(&mut rev.ipn, new), revision_id: Some(rev.id.clone()) });
+                        }
+                    }
+                }
+            }
+            Kind::Catalogue | Kind::Raw => {
+                if let (Ok(new), Some(last)) = (format_ipn(scheme, self.kind, self.number, None), self.filings.last().cloned()) {
+                    if self.filings.len() != 1 || last.ipn != new {
+                        former.extend(
+                            self.filings.iter().filter(|f| f.ipn != new).map(|f| FormerIpn { ipn: f.ipn.clone(), revision_id: None }),
+                        );
+                        let category_id = if self.kind == Kind::Raw { String::new() } else { last.category_id };
+                        self.filings = vec![Filing { year: last.year, category_id, ipn: new }];
+                    }
+                }
+            }
         }
+        let mut out = Renumbered { changed: self.keep_former(former), material_was: None };
+        if self.kind == Kind::Raw {
+            out.material_was = legacy.filter(|_| out.changed);
+        } else if self.category.is_none() {
+            self.category = legacy;
+            out.changed = true;
+        }
+        out
+    }
+
+    fn keep_former(&mut self, former: Vec<FormerIpn>) -> bool {
         if former.is_empty() {
             return false;
         }
-        self.former_ipns.extend(former);
+        for f in former {
+            if !self.former_ipns.iter().any(|x| x.ipn.eq_ignore_ascii_case(&f.ipn)) {
+                self.former_ipns.push(f);
+            }
+        }
         if self.former_ipns.len() > MAX_FORMER_IPNS {
             self.former_ipns.drain(..self.former_ipns.len() - MAX_FORMER_IPNS);
         }
@@ -1210,9 +1304,9 @@ mod tests {
     fn ipn_01_designed_part_starts_with_draft_rev_a() {
         let (p, next) = create(&scheme(), &tree(27), 12, new(Kind::Designed), "p1".into(), "r1".into()).unwrap();
         assert_eq!(next, 13);
-        assert_eq!(p.revisions[0].ipn, "S27LAV_00012_A");
+        assert_eq!(p.revisions[0].ipn, "S_00012_A");
         assert!(!p.revisions[0].locked);
-        assert_eq!(p.current_ipn(), "S27LAV_00012_A");
+        assert_eq!(p.current_ipn(), "S_00012_A");
         assert_eq!(p.source, Some(Source::Make));
     }
 
@@ -1221,7 +1315,7 @@ mod tests {
         let mut n = new(Kind::Catalogue);
         n.tracking = Tracking::None;
         let (p, _) = create(&scheme(), &tree(27), 7, n.clone(), "p".into(), "r".into()).unwrap();
-        assert_eq!(p.filings[0].ipn, "C27LAV_00007");
+        assert_eq!(p.filings[0].ipn, "C_00007");
         assert!(p.revisions.is_empty());
         assert_eq!(
             create(&scheme(), &tree(27), 100_000, n, "p".into(), "r".into()).unwrap_err(),
@@ -1252,24 +1346,70 @@ mod tests {
         n.is_mix = true;
         n.tracking = Tracking::None;
         let (mut p, _) = create(&scheme(), &tree(27), 12, n, "p".into(), "r".into()).unwrap();
-        assert_eq!(p.revisions[0].ipn, "M27LAV_00012_A");
+        assert_eq!(p.revisions[0].ipn, "R_00012_A");
         let cat = catalog_of(&[&p]);
         p.lock(&cat, &tree(27), "r").unwrap();
-        assert_eq!(p.start_revision(&scheme(), &tree(27), None, "r2".into()).unwrap().ipn, "M27LAV_00012_B");
-        // One made before: renumbered once, the S numbers kept as old ones.
-        let old: Vec<String> = p.revisions.iter().map(|r| format!("S{}", &r.ipn[1..])).collect();
-        let now: Vec<String> = p.revisions.iter().map(|r| r.ipn.clone()).collect();
-        for (r, o) in p.revisions.iter_mut().zip(&old) {
-            r.ipn = o.clone();
-        }
-        assert!(p.renumber_mix('S', 'M'));
-        assert_eq!(p.revisions.iter().map(|r| r.ipn.clone()).collect::<Vec<_>>(), now);
-        assert_eq!(p.former_ipns.iter().map(|f| f.ipn.clone()).collect::<Vec<_>>(), old);
+        assert_eq!(p.start_revision(&scheme(), &tree(27), None, "r2".into()).unwrap().ipn, "R_00012_B");
+    }
+
+    #[test]
+    fn ipn_01_renumbered_once_old_numbers_kept() {
+        // A recipe made with S and the category in its number: R, the S numbers kept, filed
+        // where its latest locked revision was.
+        let mut n = new(Kind::Designed);
+        n.is_mix = true;
+        n.tracking = Tracking::None;
+        let (mut p, _) = create(&scheme(), &tree(27), 12, n, "p".into(), "r".into()).unwrap();
+        p.lock(&catalog_of(&[&p]), &tree(27), "r").unwrap();
+        p.start_revision(&scheme(), &tree(27), None, "r2".into()).unwrap();
+        p.category = None;
+        p.revisions[0].ipn = "S26LAV_00012_A".into();
+        p.revisions[1].ipn = "S_00012_B".into();
+        p.revisions[0].year = 26;
+        assert_eq!(p.renumber(&scheme()), Renumbered { changed: true, material_was: None });
+        assert_eq!(p.all_ipns(), ["R_00012_A", "R_00012_B"]);
+        assert_eq!(p.former_ipns.iter().map(|f| f.ipn.as_str()).collect::<Vec<_>>(), ["S26LAV_00012_A", "S_00012_B"]);
         assert_eq!(p.former_ipns[1].revision_id.as_deref(), Some("r2"));
-        assert!(!p.renumber_mix('S', 'M'), "only once");
-        // Ordinary designed parts keep theirs.
+        assert_eq!(p.category, Some(Placed { year: 26, category_id: "AV".into() }), "its latest locked revision's");
+        assert!(!p.renumber(&scheme()).changed, "only once");
+        // A catalogue part re-filed in two years: one number, both old ones kept.
+        let mut n = new(Kind::Catalogue);
+        n.tracking = Tracking::None;
+        let (mut c, _) = create(&scheme(), &tree(27), 7, n, "c".into(), "r".into()).unwrap();
+        c.category = None;
+        c.filings = vec![
+            Filing { year: 26, category_id: "AV".into(), ipn: "C26LAV_00007".into() },
+            Filing { year: 27, category_id: "ST".into(), ipn: "C27LST_00007".into() },
+        ];
+        assert!(c.renumber(&scheme()).changed);
+        assert_eq!(c.all_ipns(), ["C_00007"]);
+        assert_eq!(c.former_ipns.len(), 2);
+        assert_eq!(c.filed(), Some((27, "ST")));
+        // New parts need nothing.
         let (mut d, _) = create(&scheme(), &tree(27), 13, new(Kind::Designed), "q".into(), "r".into()).unwrap();
-        assert!(d.revisions[0].ipn.starts_with('S') && !d.renumber_mix('S', 'M'));
+        assert!(!d.renumber(&scheme()).changed);
+    }
+
+    #[test]
+    fn ipn_01_a_material_has_one_number_and_no_category() {
+        let mut n = new(Kind::Raw);
+        n.shape = Some(Shape::Block);
+        n.category_id = String::new();
+        let (mut p, _) = create(&scheme(), &tree(27), 5, n, "p".into(), "r".into()).unwrap();
+        assert_eq!(p.current_ipn(), "M_00005");
+        assert_eq!(p.filed(), None, "its pieces are filed, not it");
+        assert!(matches!(p.move_to(&tree(27), "ST"), Err(PartError::NotForKind(..))));
+        assert!(!p.renumber(&scheme()).changed, "already numbered so");
+        // One made before, filed and re-filed: one number, the old ones kept, where it was returned.
+        p.filings = vec![
+            Filing { year: 26, category_id: "AV".into(), ipn: "R26LAV_00005".into() },
+            Filing { year: 27, category_id: "AV".into(), ipn: "R_00005".into() },
+        ];
+        assert_eq!(p.renumber(&scheme()).material_was, Some(Placed { year: 27, category_id: "AV".into() }));
+        assert_eq!(p.all_ipns(), ["M_00005"]);
+        assert_eq!(p.former_ipns.iter().map(|f| f.ipn.as_str()).collect::<Vec<_>>(), ["R26LAV_00005", "R_00005"]);
+        assert_eq!((p.filed(), p.category.clone()), (None, None));
+        assert!(!p.renumber(&scheme()).changed, "only once");
     }
 
     #[test]
@@ -1308,19 +1448,19 @@ mod tests {
         assert_eq!(p.check_field("notes", None, false), Ok(FieldScope::Part));
 
         let b = p.start_revision(&scheme(), &tree(27), None, "r2".into()).unwrap();
-        assert_eq!((b.letter.as_str(), b.ipn.as_str(), b.locked), ("B", "S27LAV_00012_B", false));
+        assert_eq!((b.letter.as_str(), b.ipn.as_str(), b.locked), ("B", "S_00012_B", false));
         // B is a draft: A is still current, nothing superseded yet.
-        assert_eq!(p.current_ipn(), "S27LAV_00012_A");
+        assert_eq!(p.current_ipn(), "S_00012_A");
         assert_eq!(p.check_field("description", Some("r2"), false), Ok(FieldScope::Revision));
         let cat = catalog_of(&[&p]);
         p.lock(&cat, &tree(27), "r2").unwrap();
         assert_eq!(p.revision("r1").unwrap().superseded_by.as_deref(), Some("r2"));
-        assert_eq!(p.current_ipn(), "S27LAV_00012_B");
-        assert_eq!(p.all_ipns(), ["S27LAV_00012_A", "S27LAV_00012_B"]);
+        assert_eq!(p.current_ipn(), "S_00012_B");
+        assert_eq!(p.all_ipns(), ["S_00012_A", "S_00012_B"]);
     }
 
     #[test]
-    fn ipn_08_new_year_revision_takes_the_new_year() {
+    fn ipn_08_a_revision_in_a_new_year_keeps_the_number_and_category() {
         let (mut p, _) = create(&scheme(), &tree(27), 12, new(Kind::Designed), "p1".into(), "r1".into()).unwrap();
         p.lock(&catalog_of(&[&p]), &tree(27), "r1").unwrap();
         let (t28, ids) = tree(27).copy_for_year(28, {
@@ -1330,10 +1470,14 @@ mod tests {
                 format!("n{i}")
             }
         });
-        // A category from the new tree must be chosen.
-        assert!(p.start_revision(&scheme(), &t28, None, "r2".into()).is_err());
-        let b = p.start_revision(&scheme(), &t28, Some(&ids["ST"]), "r2".into()).unwrap();
-        assert_eq!(b.ipn, "S28LST_00012_B");
+        // It stays filed where it was (27LAV) unless moved.
+        let b = p.start_revision(&scheme(), &t28, None, "r2".into()).unwrap();
+        assert_eq!(b.ipn, "S_00012_B");
+        assert_eq!(p.filed(), Some((27, "AV")));
+        let (mut q, _) = create(&scheme(), &tree(27), 13, new(Kind::Designed), "q".into(), "r1".into()).unwrap();
+        q.lock(&catalog_of(&[&q]), &tree(27), "r1").unwrap();
+        q.start_revision(&scheme(), &t28, Some(&ids["ST"]), "r2".into()).unwrap();
+        assert_eq!(q.filed(), Some((28, ids["ST"].as_str())));
     }
 
     #[test]
@@ -1371,19 +1515,22 @@ mod tests {
     #[test]
     fn part_20_void_needs_the_ipn_and_a_reason() {
         let (mut p, _) = create(&scheme(), &tree(27), 12, new(Kind::Designed), "p1".into(), "r1".into()).unwrap();
-        assert_eq!(p.void("S27LAV_00013_A", "dup", "u", 1).unwrap_err(), PartError::WrongIpn);
-        assert_eq!(p.void("s27lav_00012_a", "  ", "u", 1).unwrap_err(), PartError::NoReason);
-        p.void("s27lav_00012_a", "made by mistake", "u", 1).unwrap();
+        assert_eq!(p.void("S_00013_A", "dup", "u", 1).unwrap_err(), PartError::WrongIpn);
+        assert_eq!(p.void("s_00012_a", "  ", "u", 1).unwrap_err(), PartError::NoReason);
+        p.void("s_00012_a", "made by mistake", "u", 1).unwrap();
         assert_eq!(p.check_field("notes", None, false).unwrap_err(), PartError::Void);
-        assert_eq!(p.void("S27LAV_00012_A", "again", "u", 2).unwrap_err(), PartError::Void);
+        assert_eq!(p.void("S_00012_A", "again", "u", 2).unwrap_err(), PartError::Void);
     }
 
     #[test]
-    fn ipn_09_refile_keeps_the_old_ipn() {
+    fn ipn_09_moving_category_keeps_the_number() {
         let mut n = new(Kind::Catalogue);
         n.tracking = Tracking::None;
         let (mut p, _) = create(&scheme(), &tree(27), 7, n, "p".into(), "r".into()).unwrap();
-        assert_eq!(p.refile(&scheme(), &tree(27), "ST").unwrap_err(), PartError::AlreadyCurrent);
+        assert_eq!(p.move_to(&tree(27), "AV").unwrap_err(), PartError::AlreadyCurrent);
+        assert_eq!(p.move_to(&tree(27), "L").unwrap_err(), PartError::Ipn(IpnError::NotALeaf));
+        assert_eq!(p.move_to(&tree(27), "ST").unwrap(), Some(Placed { year: 27, category_id: "AV".into() }));
+        assert_eq!((p.current_ipn(), p.filed()), ("C_00007", Some((27, "ST"))));
         let (t28, ids) = tree(27).copy_for_year(28, {
             let mut i = 0;
             move || {
@@ -1391,9 +1538,8 @@ mod tests {
                 format!("n{i}")
             }
         });
-        p.refile(&scheme(), &t28, &ids["ST"]).unwrap();
-        assert_eq!(p.all_ipns(), ["C27LAV_00007", "C28LST_00007"]);
-        assert_eq!(p.current_ipn(), "C28LST_00007");
+        p.move_to(&t28, &ids["ST"]).unwrap();
+        assert_eq!(p.all_ipns(), ["C_00007"]);
     }
 
     #[test]

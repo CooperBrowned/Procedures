@@ -57,11 +57,9 @@ export interface YearTree {
 
 export interface CategoryInfo {
   prefix: string;
+  /** IPN-01: as written beside a part number, year first: `27CAS`. */
+  code: string | null;
   leaf: boolean;
-  next_designed: string | null;
-  next_catalogue: string | null;
-  next_raw?: string | null;
-  next_mix?: string | null;
 }
 
 export interface TreeResponse {
@@ -71,6 +69,11 @@ export interface TreeResponse {
   used: Record<string, number>;
   info: Record<string, CategoryInfo>;
   scheme: Scheme;
+  /** IPN-01: the next part's number, the same whatever its category (`S_00012_A`, `M_00006`). */
+  next_designed: string | null;
+  next_catalogue: string | null;
+  next_raw: string | null;
+  next_mix: string | null;
 }
 
 export interface Factors {
@@ -154,6 +157,8 @@ export interface Part {
   imported_from?: { workspace_id: string; workspace_name: string; part_id: string; ipn: string } | null;
   /** Numbers from the system the part was imported from; shown read-only. */
   former_ipns?: { ipn: string; revision_id?: string | null }[];
+  /** IPN-01: where it's filed; none for a material (its pieces are filed). */
+  category?: { year: number; category_id: string } | null;
   filings: Filing[];
   revisions: Revision[];
   description: string;
@@ -215,6 +220,8 @@ export interface PartSummary {
   ipn: string;
   category_id: string;
   year: number;
+  /** IPN-01: its category as written beside the number (`27CAS`). */
+  category_code: string | null;
   is_mix: boolean;
   tracking: Tracking;
   form: Form;
@@ -409,6 +416,18 @@ export interface ItemView {
   yield_exact?: boolean;
   /** RAW-12: the names of the category a piece is filed under, top first. */
   filed_names?: string[] | null;
+  /** IPN-01: the filing as written in a piece's code: year and category codes, `27CAS`. */
+  filed_code?: string | null;
+}
+
+/** IPN-01: an item's full identifier: number, where it's filed, lot (`M_00005 · 27CAS · LT3-1`, `S_00012_A · 27LAV · SN4`). */
+export function fullCode(v: ItemView): string {
+  return [v.ipn, v.filed_code, pieceCode(v.item)].filter(Boolean).join(' · ');
+}
+
+/** IPN-01: a part's number with its category beside it, `S_00012_A · 27CAS`. */
+export function partCode(p: { ipn: string; category_code?: string | null }, ipn?: string): string {
+  return [ipn ?? p.ipn, p.category_code].filter(Boolean).join(' · ');
 }
 
 export interface HistView {
@@ -812,7 +831,7 @@ export function inventory(ws: string) {
     setDraftInactive: (id: string, rev: string, value: boolean) => call<{ part: Part }>(`${part(id)}/revisions/${enc(rev)}/inactive`, post({ value })),
     setObsolete: (id: string, value: boolean) => call<{ part: Part }>(`${part(id)}/obsolete`, post({ value })),
     void: (id: string, ipn: string, reason: string) => call<{ part: Part }>(`${part(id)}/void`, post({ ipn, reason })),
-    refile: (id: string, category_id: string) => call<{ part: Part; summary: PartSummary }>(`${part(id)}/refile`, post({ category_id })),
+    moveCategory: (id: string, category_id: string) => call<{ part: Part; summary: PartSummary }>(`${part(id)}/category`, post({ category_id })),
     copy: (id: string, opts: { name?: string; category_id?: string } = {}) => call<{ part: Part; summary: PartSummary }>(`${part(id)}/copy`, post(opts)),
     bom: (id: string, rev: string) => call<BomView>(`${part(id)}/revisions/${enc(rev)}/bom`),
     setBom: (id: string, rev: string, lines: LineIn[]) =>

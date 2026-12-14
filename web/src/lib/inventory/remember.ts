@@ -23,6 +23,10 @@ function push(ws: string, what: string, value: string, max: number) {
 export const recentLocations = (ws: string) => read(ws, 'recentLocations');
 export const useLocation = (ws: string, id: string) => push(ws, 'recentLocations', id, 5);
 
+/** RAW-12: the category a material's pieces were last filed under, for its next Add stock. */
+export const lastFiling = (ws: string, partId: string) => read(ws, `pieceFiling.${partId}`)[0] ?? '';
+export const useFiling = (ws: string, partId: string, categoryId: string) => push(ws, `pieceFiling.${partId}`, categoryId, 1);
+
 /** Reasons for corrections and use, most recent first. */
 export const recentReasons = (ws: string) => read(ws, 'recentReasons');
 export const useReason = (ws: string, reason: string) => push(ws, 'recentReasons', reason, 3);

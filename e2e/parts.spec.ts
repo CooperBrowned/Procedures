@@ -55,10 +55,10 @@ test('part_22 categories, a designed part, live editing and locking', async ({ b
   await cat.getByLabel('Name').fill('Avionics');
   await cat.getByRole('button', { name: 'Add' }).click();
   await expect(admin.locator('.cat-tree.card').getByText('Avionics')).toBeVisible();
-  // The leaf's next numbers are in its edit dialog.
+  // Its edit dialog has its code and name.
   await admin.getByRole('button', { name: 'Actions for Avionics' }).click();
   await admin.getByRole('menuitem', { name: 'Edit code and name…' }).click();
-  await expect(admin.getByRole('dialog').getByText(/LAV_00001_A/)).toBeVisible();
+  await expect(admin.getByRole('dialog').getByLabel('Code')).toHaveValue('AV');
   await axe(admin);
   await admin.keyboard.press('Escape');
 
@@ -75,10 +75,11 @@ test('part_22 categories, a designed part, live editing and locking', async ({ b
   await dlg.getByRole('button', { name: 'Create' }).click();
   await expect(dlg.getByText('Choose Designed, Catalogue or Raw material.')).toBeVisible();
   await dlg.getByRole('button', { name: 'Designed' }).click();
-  await expect(admin.getByText(/Will be S\d\dLAV_00001_A/)).toBeVisible();
+  await expect(admin.getByText(/Will be S_00001_A · \d\dLAV/)).toBeVisible();
   await admin.getByRole('button', { name: 'Create' }).click();
   await expect(admin.getByRole('heading', { name: 'Flight computer' })).toBeVisible();
-  await expect(admin.getByTestId('ipn')).toHaveText(/^S\d\dLAV_00001_A$/);
+  await expect(admin.getByTestId('ipn')).toHaveText('S_00001_A');
+  await expect(admin.getByTestId('part-category')).toHaveText(/^· \d\dLAV$/);
   const partPath = new URL(admin.url()).pathname;
   await axe(admin);
 
@@ -113,22 +114,21 @@ test('part_22 categories, a designed part, live editing and locking', async ({ b
   await expect(admin.getByRole('link', { name: /Flight computer/ })).toBeVisible();
   await axe(admin);
 
-  // IPN-06: with a part filed in L › AV, neither code can change (the parent's is in the number
-  // too), but both can be renamed, and neither can be removed.
+  // IPN-06: with a part filed in L › AV, both codes and names can change (part numbers don't
+  // hold them), but neither category can be removed.
   await admin.goto(`/w/${wsId}/categories`);
   await admin.getByRole('button', { name: 'Actions for Launch vehicle' }).click();
   await expect(admin.getByRole('menuitem', { name: 'Remove…' })).toHaveCount(0);
-  await admin.getByRole('menuitem', { name: 'Rename…' }).click();
-  const ren = admin.getByRole('dialog', { name: 'Rename category' });
-  await expect(ren.getByLabel('Code')).toBeDisabled();
-  await expect(ren).toContainText('Part numbers already use it');
+  await admin.getByRole('menuitem', { name: 'Edit code and name…' }).click();
+  const ren = admin.getByRole('dialog', { name: 'Edit category' });
+  await expect(ren.getByLabel('Code')).toBeEnabled();
   await ren.getByLabel('Name', { exact: true }).fill('Launch vehicles');
   await ren.getByRole('button', { name: 'Save' }).click();
   await expect(admin.locator('.cat-tree.card')).toContainText('Launch vehicles');
   await admin.getByRole('button', { name: 'Actions for Launch vehicles' }).click();
-  await admin.getByRole('menuitem', { name: 'Rename…' }).click();
-  await admin.getByRole('dialog', { name: 'Rename category' }).getByLabel('Name', { exact: true }).fill('Launch vehicle');
-  await admin.getByRole('dialog', { name: 'Rename category' }).getByRole('button', { name: 'Save' }).click();
+  await admin.getByRole('menuitem', { name: 'Edit code and name…' }).click();
+  await admin.getByRole('dialog', { name: 'Edit category' }).getByLabel('Name', { exact: true }).fill('Launch vehicle');
+  await admin.getByRole('dialog', { name: 'Edit category' }).getByRole('button', { name: 'Save' }).click();
   await expect(admin.getByRole('dialog')).toHaveCount(0);
 
   // Browse by category (find-a-part.md): drill down, breadcrumbs back up, recently opened.
@@ -198,7 +198,7 @@ test('part_09 a catalogue part with a supplier; the part-number diagram (IPN-10,
   await expect(dlg.getByRole('combobox', { name: 'Category, level 2' })).toHaveCount(0);
   await dlg.getByRole('combobox', { name: 'Category', exact: true }).selectOption({ label: 'G · Ground' });
   await dlg.getByRole('combobox', { name: 'Category, level 2' }).selectOption({ label: 'CH · Chemicals' });
-  await expect(dlg.getByText(/Will be C\d\dGCH_00001$/)).toBeVisible();
+  await expect(dlg.getByText(/Will be C_00001 · \d\dGCH$/)).toBeVisible();
   await dlg.getByRole('button', { name: /Liquid/ }).click();
   await dlg.getByRole('button', { name: 'Create' }).click();
   await expect(page.getByRole('heading', { name: 'Laminating epoxy' })).toBeVisible();
@@ -223,7 +223,7 @@ test('part_09 a catalogue part with a supplier; the part-number diagram (IPN-10,
   await page.getByRole('menuitem', { name: 'Copy to a new part' }).click();
   const copy = page.getByRole('dialog');
   await expect(copy.getByLabel('Name')).toHaveValue('Copy of Laminating epoxy');
-  await expect(copy.getByText(/Will be C\d\dGCH_00002$/)).toBeVisible();
+  await expect(copy.getByText(/Will be C_00002 · \d\dGCH$/)).toBeVisible();
   await copy.getByLabel('Name').fill('Slow epoxy');
   await copy.getByRole('button', { name: 'Create' }).click();
   await expect(page.getByRole('heading', { name: 'Slow epoxy' })).toBeVisible();
@@ -234,7 +234,7 @@ test('part_09 a catalogue part with a supplier; the part-number diagram (IPN-10,
   const again = page.getByRole('dialog');
   await expect(again.getByRole('button', { name: 'Catalogue' })).toHaveAttribute('aria-pressed', 'false');
   await again.getByRole('button', { name: 'Catalogue' }).click();
-  await expect(again.getByText(/Will be C\d\dGCH_00003$/)).toBeVisible();
+  await expect(again.getByText(/Will be C_00003 · \d\dGCH$/)).toBeVisible();
   await again.getByLabel('Name').fill('Fast epoxy');
   await again.getByLabel('Supplier').fill('Glue Barn');
   await again.getByLabel('Price (USD)').fill('12');

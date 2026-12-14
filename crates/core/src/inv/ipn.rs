@@ -54,17 +54,18 @@ pub struct Scheme {
     pub number_width: u8,
 }
 
-fn raw_letter() -> char {
-    'R'
+/// IPN-01: M for material, R for recipe (the mixture letter).
+pub fn raw_letter() -> char {
+    'M'
 }
 
 pub fn mix_letter() -> char {
-    'M'
+    'R'
 }
 
 impl Default for Scheme {
     fn default() -> Self {
-        Self { designed_letter: 'S', catalogue_letter: 'C', raw_letter: 'R', mix_letter: 'M', number_width: DEFAULT_NUMBER_WIDTH }
+        Self { designed_letter: 'S', catalogue_letter: 'C', raw_letter: 'M', mix_letter: 'R', number_width: DEFAULT_NUMBER_WIDTH }
     }
 }
 
@@ -105,8 +106,6 @@ pub struct YearTree {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Decoded {
     pub kind: Kind,
-    pub year: u8,
-    pub category_id: String,
     pub number: u32,
     pub revision: Option<String>,
     /// A recipe or mixture (designed, numbered with the mixture letter).
@@ -154,10 +153,8 @@ pub enum IpnError {
     RevisionMismatch,
     #[error("\"{0}\" isn't a part number in this workspace")]
     Undecodable(String),
-    #[error("category \"{0}\" has parts filed under it, so its code, place and subcategories can't change until the next year")]
-    FrozenCategory(String),
-    #[error("the code length of level {0} can't change: parts this year are filed at or below it")]
-    FrozenWidths(usize),
+    #[error("{0} has parts or pieces filed in it, so it stays (and parts stay in a category with no subcategories): move them first")]
+    InUse(String),
 }
 
 fn is_code_char(c: char) -> bool {
@@ -327,30 +324,33 @@ impl YearTree {
         Ok(())
     }
 
-    /// IPN-06: may `self` (the stored tree) become `next`? `used` holds the ids of categories
-    /// that parts are filed under in this year. A level's code length is frozen only down to the
-    /// deepest of them: a part's number holds codes for its own levels and no deeper, so levels
-    /// below every filed part (or new ones) can change without touching or misreading a number.
-    pub fn check_edit(&self, next: &YearTree, used: &BTreeSet<String>) -> Result<(), IpnError> {
+    /// IPN-06: may `self` (the stored tree) become `next`? Part numbers hold no category codes,
+    /// so codes, names, places and code lengths can all change (a part's `27CAS` just reads the
+    /// new codes). A category parts are filed in must stay, and stay a leaf (parts go on leaves);
+    /// one only pieces are filed in (RAW-12, any level) must stay.
+    pub fn check_edit(&self, next: &YearTree, parts: &BTreeSet<String>, pieces: &BTreeSet<String>) -> Result<(), IpnError> {
         next.validate()?;
         if next.year != self.year {
             return Err(IpnError::BadYear);
         }
-        let deepest = used.iter().filter_map(|id| self.path(id)).map(|p| p.len()).max().unwrap_or(0);
-        for level in 0..deepest {
-            if next.level_widths.get(level) != self.level_widths.get(level) {
-                return Err(IpnError::FrozenWidths(level + 1));
+        let name = |id: &str| self.get(id).map_or(id.to_string(), |c| c.name.clone());
+        for id in parts {
+            if next.get(id).is_none() || !next.is_leaf(id) {
+                return Err(IpnError::InUse(name(id)));
             }
         }
-        for id in used {
-            let old_path = self.path(id).ok_or(IpnError::UnknownCategory)?;
-            let new_path = next.path(id).ok_or_else(|| IpnError::FrozenCategory(old_path.last().map_or(id.clone(), |c| c.code.clone())))?;
-            let same = old_path.len() == new_path.len() && old_path.iter().zip(&new_path).all(|(a, b)| a.id == b.id && a.code == b.code);
-            if !same || !next.is_leaf(id) {
-                return Err(IpnError::FrozenCategory(old_path.last().map_or(id.clone(), |c| c.code.clone())));
+        for id in pieces {
+            if next.get(id).is_none() {
+                return Err(IpnError::InUse(name(id)));
             }
         }
         Ok(())
+    }
+
+    /// IPN-01: how a category is written beside a part number: the year and its path's codes,
+    /// `27CAS` (2027, Composites › Aerostructures).
+    pub fn code(&self, id: &str) -> Option<String> {
+        self.prefix(id).map(|p| format!("{:02}{p}", self.year))
     }
 
     /// IPN-07: the starting tree for a new year, same structure, fresh ids, nothing frozen.
@@ -384,37 +384,17 @@ impl YearTree {
     }
 }
 
-/// IPN-01: build an IPN. The category must be a leaf of `tree`.
-pub fn format_ipn(
-    scheme: &Scheme,
-    kind: Kind,
-    tree: &YearTree,
-    category_id: &str,
-    number: u32,
-    revision: Option<&str>,
-) -> Result<String, IpnError> {
-    format_part_ipn(scheme, kind, false, tree, category_id, number, revision)
+/// IPN-01: build an IPN: the kind's letter, the number and, for a designed part, the revision
+/// (`S_00012_B`, `C_00013`, `M_00005`). A part's category is kept beside it, not in it, so
+/// it can change without the number changing.
+pub fn format_ipn(scheme: &Scheme, kind: Kind, number: u32, revision: Option<&str>) -> Result<String, IpnError> {
+    format_part_ipn(scheme, kind, false, number, revision)
 }
 
-/// IPN-01 for a part that may be a recipe (numbered with the mixture letter).
-pub fn format_part_ipn(
-    scheme: &Scheme,
-    kind: Kind,
-    mix: bool,
-    tree: &YearTree,
-    category_id: &str,
-    number: u32,
-    revision: Option<&str>,
-) -> Result<String, IpnError> {
+/// IPN-01 for a part that may be a recipe (numbered with the recipe letter).
+pub fn format_part_ipn(scheme: &Scheme, kind: Kind, mix: bool, number: u32, revision: Option<&str>) -> Result<String, IpnError> {
     scheme.check_number(number)?;
-    if tree.get(category_id).is_none() {
-        return Err(IpnError::UnknownCategory);
-    }
-    if !tree.is_leaf(category_id) {
-        return Err(IpnError::NotALeaf);
-    }
-    let prefix = tree.prefix(category_id).ok_or(IpnError::UnknownCategory)?;
-    let mut s = format!("{}{:02}{}_{:0w$}", scheme.letter_of(kind, mix), tree.year, prefix, number, w = scheme.number_width as usize);
+    let mut s = format!("{}_{:0w$}", scheme.letter_of(kind, mix), number, w = scheme.number_width as usize);
     match (kind, revision) {
         (Kind::Designed, Some(r)) => {
             if revletter::index_for_letter(r).is_none() {
@@ -429,16 +409,14 @@ pub fn format_part_ipn(
     Ok(s)
 }
 
-/// IPN-03/IPN-07: decode an IPN against the workspace's trees (archived years included).
-/// The revision is optional so a base IPN (`S27LAV_00012`) also decodes.
-pub fn decode(scheme: &Scheme, trees: &[YearTree], ipn: &str) -> Result<Decoded, IpnError> {
+/// IPN-03: decode an IPN. The revision is optional so a base IPN (`S_00012`) also decodes.
+pub fn decode(scheme: &Scheme, ipn: &str) -> Result<Decoded, IpnError> {
     let bad = || IpnError::Undecodable(ipn.to_string());
     let s = ipn.trim();
     if s.len() > 64 || !s.is_ascii() {
         return Err(bad());
     }
-    let mut chars = s.chars();
-    let letter = chars.next().ok_or_else(bad)?;
+    let letter = s.chars().next().ok_or_else(bad)?;
     let mix = letter == scheme.mix_letter;
     let kind = if letter == scheme.designed_letter || mix {
         Kind::Designed
@@ -449,32 +427,10 @@ pub fn decode(scheme: &Scheme, trees: &[YearTree], ipn: &str) -> Result<Decoded,
     } else {
         return Err(bad());
     };
-    let rest = &s[1..];
-    let year: u8 = rest.get(..2).filter(|y| y.bytes().all(|b| b.is_ascii_digit())).and_then(|y| y.parse().ok()).ok_or_else(bad)?;
-    let tree = trees.iter().find(|t| t.year == year).ok_or_else(bad)?;
-    let mut parts = rest[2..].split('_');
-    let codes = parts.next().ok_or_else(bad)?;
+    let mut parts = s[1..].strip_prefix('_').ok_or_else(bad)?.split('_');
     let number_s = parts.next().ok_or_else(bad)?;
     let revision = parts.next().map(str::to_string);
     if parts.next().is_some() {
-        return Err(bad());
-    }
-    // Walk the tree level by level using the fixed widths.
-    let mut parent: Option<&str> = None;
-    let mut pos = 0usize;
-    let mut leaf = None;
-    for &w in &tree.level_widths {
-        if pos == codes.len() {
-            break;
-        }
-        let code = codes.get(pos..pos + w as usize).ok_or_else(bad)?;
-        let c = tree.children(parent).find(|c| c.code == code).ok_or_else(bad)?;
-        parent = Some(c.id.as_str());
-        leaf = Some(c);
-        pos += w as usize;
-    }
-    let leaf = leaf.ok_or_else(bad)?;
-    if pos != codes.len() || !tree.is_leaf(&leaf.id) {
         return Err(bad());
     }
     if number_s.len() != scheme.number_width as usize || !number_s.bytes().all(|b| b.is_ascii_digit()) {
@@ -489,7 +445,7 @@ pub fn decode(scheme: &Scheme, trees: &[YearTree], ipn: &str) -> Result<Decoded,
         (Kind::Designed, Some(r)) if revletter::index_for_letter(r).is_none() => return Err(bad()),
         _ => {}
     }
-    Ok(Decoded { kind, year, category_id: leaf.id.clone(), number, revision, mix })
+    Ok(Decoded { kind, number, revision, mix })
 }
 
 /// IPN-03: a search for a bare number ("12", "00012") resolves to that number.
@@ -526,12 +482,16 @@ mod tests {
     #[test]
     fn ipn_01_format() {
         let s = Scheme::default();
-        let t = tree27();
-        assert_eq!(format_ipn(&s, Kind::Designed, &t, "liq-av", 12, Some("B")).unwrap(), "S27LAV_00012_B");
-        assert_eq!(format_ipn(&s, Kind::Catalogue, &t, "gen", 13, None).unwrap(), "C27G_00013");
-        assert_eq!(format_ipn(&s, Kind::Designed, &t, "liq", 1, Some("A")), Err(IpnError::NotALeaf));
-        assert_eq!(format_ipn(&s, Kind::Catalogue, &t, "gen", 1, Some("A")), Err(IpnError::RevisionMismatch));
-        assert_eq!(format_ipn(&s, Kind::Designed, &t, "gen", 1, None), Err(IpnError::RevisionMismatch));
+        assert_eq!(format_ipn(&s, Kind::Designed, 12, Some("B")).unwrap(), "S_00012_B");
+        assert_eq!(format_ipn(&s, Kind::Catalogue, 13, None).unwrap(), "C_00013");
+        assert_eq!(format_ipn(&s, Kind::Raw, 5, None).unwrap(), "M_00005");
+        assert_eq!(format_part_ipn(&s, Kind::Designed, true, 14, Some("A")).unwrap(), "R_00014_A");
+        assert_eq!(format_ipn(&s, Kind::Catalogue, 1, Some("A")), Err(IpnError::RevisionMismatch));
+        assert_eq!(format_ipn(&s, Kind::Designed, 1, None), Err(IpnError::RevisionMismatch));
+        // The category is written beside it: year and codes.
+        assert_eq!(tree27().code("liq-av").as_deref(), Some("27LAV"));
+        assert_eq!(tree27().code("liq").as_deref(), Some("27L"));
+        assert_eq!(tree27().code("nope"), None);
     }
 
     #[test]
@@ -552,18 +512,15 @@ mod tests {
     #[test]
     fn ipn_03_decode_and_bare_numbers() {
         let s = Scheme::default();
-        let t = [tree27()];
-        let d = decode(&s, &t, "S27LAV_00012_B").unwrap();
-        assert_eq!(
-            (d.kind, d.year, d.category_id.as_str(), d.number, d.revision.as_deref()),
-            (Kind::Designed, 27, "liq-av", 12, Some("B"))
-        );
-        assert_eq!(decode(&s, &t, "S27CAV_00012").unwrap().category_id, "comp-av", "same code, different parent");
-        assert!(decode(&s, &t, "S27L_00012_B").is_err(), "not a leaf");
-        assert!(decode(&s, &t, "S27LXX_00012_B").is_err());
-        assert!(decode(&s, &t, "S28LAV_00012_B").is_err(), "no 2028 tree");
-        assert!(decode(&s, &t, "C27G_00013_A").is_err(), "catalogue has no revision");
-        assert!(decode(&s, &t, "S27LAV_012_B").is_err(), "wrong width");
+        let d = decode(&s, "S_00012_B").unwrap();
+        assert_eq!((d.kind, d.number, d.revision.as_deref(), d.mix), (Kind::Designed, 12, Some("B"), false));
+        assert_eq!(decode(&s, "S_00012").unwrap().revision, None, "a base IPN");
+        assert!(decode(&s, "R_00014_A").unwrap().mix);
+        assert_eq!(decode(&s, "M_00005").unwrap().kind, Kind::Raw);
+        assert!(decode(&s, "C_00013_A").is_err(), "catalogue has no revision");
+        assert!(decode(&s, "S_012_B").is_err(), "wrong width");
+        assert!(decode(&s, "S27LAV_00012_B").is_err(), "the old form is a former IPN, found by lookup");
+        assert!(decode(&s, "X_00012").is_err());
         assert_eq!(parse_bare_number("00012"), Some(12));
         assert_eq!(parse_bare_number("0"), None);
         assert_eq!(parse_bare_number("12a"), None);
@@ -592,55 +549,38 @@ mod tests {
     }
 
     #[test]
-    fn ipn_06_used_categories_freeze() {
+    fn ipn_06_categories_change_freely_but_used_ones_stay() {
         let old = tree27();
-        let used: BTreeSet<String> = ["liq-av".to_string()].into();
-        // Renaming is always fine.
+        let parts: BTreeSet<String> = ["liq-av".to_string()].into();
+        let none = BTreeSet::new();
+        // Codes, names, code lengths and places all change, even of a used category: no part
+        // number holds them.
         let mut next = old.clone();
         next.categories[1].name = "Avionics & Telemetry".into();
-        assert!(old.check_edit(&next, &used).is_ok());
-        // Unused categories can change freely, and a level can be added below every filed part.
-        let mut next = old.clone();
-        next.categories[2].code = "SX".into();
-        next.categories.push(cat("gen-x", Some("comp-ab"), "Q1"));
-        let next = YearTree { level_widths: vec![1, 2, 2], ..next };
-        assert!(old.check_edit(&next, &used).is_ok());
-        // A level a filed part reaches keeps its code length.
+        next.categories[1].code = "AX".into();
+        next.categories[0].code = "Q".into();
+        assert!(old.check_edit(&next, &parts, &none).is_ok());
         let mut wider = old.clone();
         for c in wider.categories.iter_mut().filter(|c| c.parent_id.is_some()) {
             c.code.push('X');
         }
         let wider = YearTree { level_widths: vec![1, 3], ..wider };
-        assert_eq!(old.check_edit(&wider, &used), Err(IpnError::FrozenWidths(2)));
-        // With parts only on a top-level leaf, only level 1 is frozen.
-        let top: BTreeSet<String> = ["gen".to_string()].into();
-        assert!(old.check_edit(&wider, &top).is_ok());
-        let mut shallow = old.clone();
-        for c in shallow.categories.iter_mut().filter(|c| c.parent_id.is_none()) {
-            c.code.push('X');
-        }
-        let shallow = YearTree { level_widths: vec![2, 2], ..shallow };
-        assert_eq!(old.check_edit(&shallow, &top), Err(IpnError::FrozenWidths(1)));
-        // A number filed before the change still reads the same after it.
-        let s = Scheme::default();
-        let before = format_ipn(&s, Kind::Catalogue, &old, "gen", 13, None).unwrap();
-        assert_eq!(decode(&s, std::slice::from_ref(&wider), &before).unwrap().category_id, "gen");
-        let mut deeper = YearTree { level_widths: vec![1, 2, 2], ..old.clone() };
-        deeper.categories.push(cat("comp-ab-x", Some("comp-ab"), "Q1"));
-        assert_eq!(decode(&s, &[deeper], &before).unwrap().category_id, "gen");
-        // A used category's code, its ancestors' codes, and its leafness are frozen.
-        let mut next = old.clone();
-        next.categories[1].code = "AX".into();
-        assert!(matches!(old.check_edit(&next, &used), Err(IpnError::FrozenCategory(_))));
-        let mut next = old.clone();
-        next.categories[0].code = "Q".into();
-        assert!(matches!(old.check_edit(&next, &used), Err(IpnError::FrozenCategory(_))));
-        let mut next = YearTree { level_widths: vec![1, 2, 2], ..old.clone() };
-        next.categories.push(cat("sub", Some("liq-av"), "ZZ"));
-        assert!(matches!(old.check_edit(&next, &used), Err(IpnError::FrozenCategory(_))));
+        assert!(old.check_edit(&wider, &parts, &none).is_ok());
+        // A category parts are in can't go, or get subcategories.
         let mut next = old.clone();
         next.categories.retain(|c| c.id != "liq-av");
-        assert!(matches!(old.check_edit(&next, &used), Err(IpnError::FrozenCategory(_))));
+        assert!(matches!(old.check_edit(&next, &parts, &none), Err(IpnError::InUse(_))));
+        let mut next = YearTree { level_widths: vec![1, 2, 2], ..old.clone() };
+        next.categories.push(cat("sub", Some("liq-av"), "ZZ"));
+        assert!(matches!(old.check_edit(&next, &parts, &none), Err(IpnError::InUse(_))));
+        // Pieces can be filed on a branch: it may get subcategories, but not go.
+        let pieces: BTreeSet<String> = ["liq".to_string()].into();
+        let mut next = old.clone();
+        next.categories.push(cat("liq-zz", Some("liq"), "ZZ"));
+        assert!(old.check_edit(&next, &none, &pieces).is_ok());
+        let mut next = old.clone();
+        next.categories.retain(|c| c.id != "liq" && c.parent_id.as_deref() != Some("liq"));
+        assert!(matches!(old.check_edit(&next, &none, &pieces), Err(IpnError::InUse(_))));
     }
 
     #[test]
@@ -654,11 +594,9 @@ mod tests {
         assert_eq!(t28.year, 28);
         assert!(t28.validate().is_ok());
         assert_eq!(t28.prefix(&map["liq-av"]).unwrap(), "LAV");
-        // Old IPNs still decode against the archived tree; new ones against the new tree.
-        let s = Scheme::default();
-        let trees = [old, t28.clone()];
-        assert_eq!(decode(&s, &trees, "S27LAV_00012_B").unwrap().category_id, "liq-av");
-        assert_eq!(decode(&s, &trees, "S28LAV_00012_C").unwrap().category_id, map["liq-av"]);
+        // The same category reads 28LAV in the new year.
+        assert_eq!(old.code("liq-av").as_deref(), Some("27LAV"));
+        assert_eq!(t28.code(&map["liq-av"]).as_deref(), Some("28LAV"));
         assert_eq!(t28.find_by_codes(&["L", "AV"]).unwrap().id, map["liq-av"]);
     }
 
@@ -666,64 +604,21 @@ mod tests {
         use super::*;
         use proptest::prelude::*;
 
-        /// A random valid tree built from a seed (small xorshift so the strategy stays simple).
-        fn random_tree(seed: u64) -> YearTree {
-            let mut x = seed | 1;
-            let mut next = move |m: u64| {
-                x ^= x << 13;
-                x ^= x >> 7;
-                x ^= x << 17;
-                x % m
-            };
-            let depth = 1 + next(4) as usize;
-            let widths: Vec<u8> = (0..depth).map(|_| 1 + next(3) as u8).collect();
-            let alphabet: Vec<char> = ('A'..='Z').chain('0'..='9').collect();
-            let mut cats = Vec::new();
-            let mut frontier: Vec<(Option<String>, usize)> = vec![(None, 0)];
-            let mut id = 0;
-            while let Some((parent, level)) = frontier.pop() {
-                if level >= depth || cats.len() > 60 {
-                    continue;
-                }
-                let kids = 1 + next(3);
-                let mut used = BTreeSet::new();
-                for _ in 0..kids {
-                    let code: String = (0..widths[level]).map(|_| alphabet[next(alphabet.len() as u64) as usize]).collect();
-                    if !used.insert(code.clone()) {
-                        continue;
-                    }
-                    id += 1;
-                    let cid = format!("c{id}");
-                    cats.push(Category { id: cid.clone(), parent_id: parent.clone(), code, name: cid.clone(), params: vec![] });
-                    if next(2) == 0 {
-                        frontier.push((Some(cid), level + 1));
-                    }
-                }
-            }
-            YearTree { year: (seed % 100) as u8, level_widths: widths, categories: cats }
-        }
-
         proptest! {
             /// IPN-13: generate → decode round-trips for every leaf.
             #[test]
-            fn ipn_13_round_trip(seed in any::<u64>(), number in 1u32..99_999, rev_index in 0u32..800, kind_n in 0u8..4) {
-                let tree = random_tree(seed);
-                prop_assert!(tree.validate().is_ok());
+            fn ipn_13_round_trip(number in 1u32..99_999, rev_index in 0u32..800, kind_n in 0u8..4) {
                 let scheme = Scheme::default();
                 let rev = revletter::letter_for_index(rev_index);
-                for leaf in tree.categories.iter().filter(|c| tree.is_leaf(&c.id)) {
-                    let (kind, r) = match kind_n { 0 | 3 => (Kind::Designed, Some(rev.as_str())), 1 => (Kind::Catalogue, None), _ => (Kind::Raw, None) };
-                    let mix = kind_n == 3;
-                    let ipn = format_part_ipn(&scheme, kind, mix, &tree, &leaf.id, number, r).unwrap();
-                    prop_assert_eq!(ipn.starts_with('M'), mix);
-                    let d = decode(&scheme, std::slice::from_ref(&tree), &ipn).unwrap();
-                    prop_assert_eq!(d.kind, kind);
-                    prop_assert_eq!(d.mix, mix);
-                    prop_assert_eq!(d.year, tree.year);
-                    prop_assert_eq!(&d.category_id, &leaf.id);
-                    prop_assert_eq!(d.number, number);
-                    prop_assert_eq!(d.revision.as_deref(), r);
-                }
+                let (kind, r) = match kind_n { 0 | 3 => (Kind::Designed, Some(rev.as_str())), 1 => (Kind::Catalogue, None), _ => (Kind::Raw, None) };
+                let mix = kind_n == 3;
+                let ipn = format_part_ipn(&scheme, kind, mix, number, r).unwrap();
+                prop_assert_eq!(ipn.starts_with('R'), mix);
+                let d = decode(&scheme, &ipn).unwrap();
+                prop_assert_eq!(d.kind, kind);
+                prop_assert_eq!(d.mix, mix);
+                prop_assert_eq!(d.number, number);
+                prop_assert_eq!(d.revision.as_deref(), r);
             }
         }
     }

@@ -243,9 +243,12 @@ export function pieceCode(it: { serial: string | null; lot: string | null; piece
 }
 
 /** RAW-07: what a raw piece's label says under its number: its code and size. */
-export function labelExtra(it: { serial: string | null; lot: string | null; piece?: number | null; size?: Size | null; name?: string | null }): string | null {
-  // STK-17: its own name, if it has one, after the code.
-  return [pieceCode(it), it.name?.trim(), it.size ? sizeShort(it.size) : null].filter(Boolean).join(' · ') || null;
+export function labelExtra(
+  it: { serial: string | null; lot: string | null; piece?: number | null; size?: Size | null; name?: string | null },
+  filedCode?: string | null,
+): string | null {
+  // IPN-01: a piece's filing (`27CAS`) and lot; STK-17: its own name, if it has one.
+  return [filedCode, pieceCode(it), it.name?.trim(), it.size ? sizeShort(it.size) : null].filter(Boolean).join(' · ') || null;
 }
 
 /** RAW-07: and, on labels with room, where it came from and when. */

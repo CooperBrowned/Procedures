@@ -74,7 +74,7 @@ the URL so Back returns to them (already true).
   → see [set-up-categories.md](set-up-categories.md).
 - **Several workspaces:** the Parts tab searches the current one; top-bar search covers all, grouped
   by workspace (as today).
-- **Old numbers:** a re-filed or earlier-revision IPN still finds the part (IPN-03, works today).
+- **Old numbers:** a former IPN (from the renumbering) or an earlier revision's IPN still finds the part (IPN-03).
 
 ## Changes needed
 

@@ -44,9 +44,8 @@ test('raw_12 pieces filed in a category and reserved for its parts', async ({ pa
   await size.getByLabel('Length').fill('36');
   await size.getByLabel('Diameter').fill('1');
   const filed = add.getByRole('group', { name: 'Filed under' });
-  // Filed with its part to start with; reserving needs nothing more.
-  await expect(filed.getByLabel('Filed under', { exact: true })).toHaveValue('r');
-  await expect(filed.getByLabel('Filed under, level 2')).toHaveValue('r-al');
+  // A material has no category, so nothing is chosen to start with.
+  await expect(filed.getByLabel('Filed under', { exact: true })).toHaveValue('');
   await filed.getByLabel('Filed under', { exact: true }).selectOption('m');
   await filed.getByLabel('Filed under, level 2').selectOption('m-fn');
   await add.getByLabel('Reserved for parts in this category').check();

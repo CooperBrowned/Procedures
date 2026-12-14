@@ -12,7 +12,7 @@
   import { bundleZip } from '../lib/exchange/bundle';
   import { saveFile, toCsv } from '../lib/exchange/csv';
   import PageHeader from '../lib/components/PageHeader.svelte';
-  import { FORMS, inventory, missingRequired, money, paramTemplates, pathOf, TRACKING, type ItemView, type LedgerEntry, type Parameter, type Part, type PartDetail, type PartSummary, type ProcRef, type Revision, type TreeResponse, type UsedIn } from '../lib/inventory/api';
+  import { FORMS, inventory, missingRequired, partCode, money, paramTemplates, pathOf, TRACKING, type ItemView, type LedgerEntry, type Parameter, type Part, type PartDetail, type PartSummary, type ProcRef, type Revision, type TreeResponse, type UsedIn } from '../lib/inventory/api';
   import BomSection from '../lib/inventory/BomSection.svelte';
   import PartPhotos from '../lib/inventory/PartPhotos.svelte';
   import PartStock from '../lib/inventory/PartStock.svelte';
@@ -20,7 +20,7 @@
   import CategoryPicker from '../lib/inventory/CategoryPicker.svelte';
   import LiveField from '../lib/inventory/LiveField.svelte';
   import SuppliersDialog from '../lib/inventory/SuppliersDialog.svelte';
-  import { blankText, DEFAULT_KERF_MM, fmtLen, lenIn, lenUnit, parseLen, shapeInfo } from '../lib/inventory/raw';
+  import { blankText, DEFAULT_KERF_MM, fmtLen, labelDetail, labelExtra, lenIn, lenUnit, parseLen, shapeInfo } from '../lib/inventory/raw';
   import { navigate, router } from '../lib/router.svelte';
   import { formatTime } from '../lib/time';
   import { confirmAction, feedback } from '../lib/ui/feedback.svelte';
@@ -41,7 +41,7 @@
   let error = $state('');
   let noAccess = $state(false);
   let editing = $state(false);
-  const dialogs = $state({ void: false, refile: false, revision: false, history: false, suppliers: false });
+  const dialogs = $state({ void: false, move: false, history: false, suppliers: false });
 
   // svelte-ignore state_referenced_locally
   const live = new InventoryLive(id);
@@ -179,16 +179,10 @@
     field?.focus({ preventScroll: true });
   }
 
-  let revCategory = $state('');
-  async function startRevision(category?: string) {
+  async function startRevision() {
     const latest = part?.revisions.at(-1);
-    if (!category && latest && tree && latest.year !== tree.tree.year) {
-      revCategory = '';
-      dialogs.revision = true;
-      return;
-    }
-    // PART-14 (the year dialog above says the same thing itself).
-    if (!category && latest) {
+    // PART-14.
+    if (latest) {
       const next = String.fromCharCode(latest.letter.charCodeAt(0) + 1);
       const ok = await confirmAction({
         title: `Start Rev ${latest.letter.length === 1 && latest.letter < 'Z' ? next : 'a new revision'}?`,
@@ -197,9 +191,8 @@
       });
       if (!ok) return;
     }
-    const r = await act(() => api.startRevision(partId, category));
+    const r = await act(() => api.startRevision(partId));
     if (r) {
-      dialogs.revision = false;
       editing = true;
       setParam('rev', r.part.revisions.at(-1)!.letter);
     }
@@ -243,11 +236,28 @@
     }
   }
 
-  let refileTo = $state('');
-  async function doRefile(e: SubmitEvent) {
-    e.preventDefault();
-    if (refileTo && (await act(() => api.refile(partId, refileTo), 'Re-filed'))) dialogs.refile = false;
+  // IPN-01: file it in another category; the number stays, what's written beside it changes,
+  // so offer new labels for it and its stock.
+  const move = $state<{ to: string; from: string | null; done: boolean; items: ItemView[] }>({ to: '', from: null, done: false, items: [] });
+  function openMove() {
+    Object.assign(move, { to: '', from: detail?.summary.category_code ?? null, done: false, items: [] });
+    dialogs.move = true;
   }
+  async function doMove(e: SubmitEvent) {
+    e.preventDefault();
+    if (!move.to || !(await act(() => api.moveCategory(partId, move.to)))) return;
+    move.done = true;
+    move.items = (await api.partStock(partId, { status: 'ok' }).catch(() => null))?.items ?? [];
+  }
+  const moveLabels = $derived(
+    part && detail
+      ? [
+          { kind: 'part' as const, id: part.id, ipn: detail.summary.ipn, revision: part.kind === 'designed' ? (detail.summary.revision ?? null) : null, name: part.name, extra: detail.summary.category_code },
+          ...move.items.map((v) => ({ kind: 'item' as const, id: v.item.id, ipn: v.ipn, revision: v.letter ?? null, name: part!.name, extra: labelExtra(v.item, v.filed_code), detail: labelDetail(v.item) })),
+        ]
+      : [],
+  );
+  let moveLabelOpen = $state(false);
 
   async function loadHistory() {
     try {
@@ -290,8 +300,7 @@
   // re-filed), when it's filed in this year's tree.
   const missingParams = $derived.by(() => {
     if (!tree || !detail || !body) return [];
-    const [year, category] = designed && rev ? [rev.year, rev.category_id] : [detail.summary.year, detail.summary.category_id];
-    return year === tree.tree.year ? missingRequired(paramTemplates(tree.tree, category), body.parameters) : [];
+    return detail.summary.year === tree.tree.year ? missingRequired(paramTemplates(tree.tree, detail.summary.category_id), body.parameters) : [];
   });
   const categoryPath = $derived(tree && detail && tree.tree.year === detail.summary.year ? pathOf(tree.tree, detail.summary.category_id).map((c) => c.name).join(' › ') : '');
   const formInfo = $derived(FORMS.find((f) => f.value === body?.form));
@@ -361,6 +370,8 @@
         return `Voided: ${p.reason}`;
       case 'part.refiled':
         return `Re-filed from ${p.old_ipn} to ${p.new_ipn}`;
+      case 'part.moved':
+        return p.from ? `Moved from ${p.from} to ${p.to}` : `Filed in ${p.to}`;
       default:
         return e.type;
     }
@@ -419,10 +430,8 @@
         <span class="tag">{part!.kind === 'designed' ? 'Designed' : part!.kind === 'raw' ? 'Raw material' : 'Catalogue'}</span>
       {/snippet}
       {#snippet meta()}
-        <span class="mono" data-testid="ipn">{rev ? rev.ipn : detail!.summary.ipn}</span>
-        <!-- Older filings of a catalogue part are its other numbers; a designed part's other revisions are in the revision menu. -->
-        {#if !designed && detail!.ipns.length > 1}<span class="small muted"> · also {detail!.ipns.filter((i) => i !== detail!.summary.ipn).join(', ')}</span>{/if}
-        {#if formerIpns.length}<span class="small muted" title="Its number in the system it was imported from"> · was <span class="mono">{formerIpns.join(', ')}</span></span>{/if}
+        <span class="mono" data-testid="ipn">{rev ? rev.ipn : detail!.summary.ipn}</span>{#if detail!.summary.category_code}<span class="mono" data-testid="part-category" title={categoryPath || undefined}> · {detail!.summary.category_code}</span>{/if}
+        {#if formerIpns.length}<span class="small muted" title="Older numbers that still find it: from before part numbers dropped the category, or from the system it was imported from"> · was <span class="mono">{formerIpns.join(', ')}</span></span>{/if}
         {#if detail!.copied_from}<span class="small"> · copied from <a href={`/w/${id}/parts/${detail!.copied_from.id}`} onclick={navigate}>{detail!.copied_from.name}</a></span>{/if}
         {#if part!.imported_from}<span class="small"> · imported from <span class="mono">{part!.imported_from.ipn}</span>{part!.imported_from.workspace_name ? ` in ${part!.imported_from.workspace_name}` : ''}</span>{/if}
         {#if live.presence.filter((p) => p.key !== live.myKey).length}
@@ -440,7 +449,7 @@
           items={[
             { label: 'Start a new revision', onselect: () => startRevision(), hidden: !canEdit || !designed || !!draft || !part!.revisions.some((r) => r.locked) },
             { label: 'Copy to a new part', onselect: copy, hidden: !canEdit },
-            { label: 'Re-file in this year’s categories', onselect: () => ((refileTo = ''), (dialogs.refile = true)), hidden: !canEdit || designed || part!.filings.at(-1)?.year === tree!.tree.year },
+            { label: 'Change category…', onselect: openMove, hidden: !canEdit || part!.kind === 'raw' || !!part!.void },
             { label: 'Mark obsolete', onselect: () => setObsolete(true), hidden: !canEdit || part!.obsolete },
             { label: 'Not obsolete', onselect: () => setObsolete(false), hidden: !canEdit || !part!.obsolete },
             { label: 'History', onselect: () => ((dialogs.history = true), loadHistory()) },
@@ -663,8 +672,9 @@
       bind:open={labelOpen}
       workspaceId={id}
       title={`Label: ${part.name}`}
-      records={[{ kind: 'part', id: part.id, ipn: rev ? rev.ipn : detail.summary.ipn, revision: rev?.letter ?? null, name: part.name }]}
+      records={[{ kind: 'part', id: part.id, ipn: rev ? rev.ipn : detail.summary.ipn, revision: rev?.letter ?? null, name: part.name, extra: detail.summary.category_code }]}
     />
+    <LabelDialog bind:open={moveLabelOpen} workspaceId={id} title={`New labels: ${part.name}`} records={moveLabels} />
 
     {#if makesOlder.length}
       <div class="banner banner-warn stack-tight" role="status">
@@ -839,26 +849,28 @@
     </form>
   </Dialog>
 
-  <Dialog bind:open={dialogs.refile} title="Re-file in this year’s categories">
-    <form class="stack" onsubmit={doRefile}>
-      <p>The part keeps its number and gets a new part number with this year’s stamp. The old one still finds it.</p>
-      <CategoryPicker tree={tree.tree} bind:value={refileTo} />
-      <div class="row dialog-actions">
-        <button type="button" class="button" onclick={() => (dialogs.refile = false)}>Cancel</button>
-        <button class="button primary" disabled={!refileTo}>Re-file</button>
+  <Dialog bind:open={dialogs.move} title="Change category">
+    {#if move.done}
+      <div class="stack" data-testid="moved">
+        <p>{partCode(detail.summary)} is now in {categoryPath || detail.summary.category_code}.</p>
+        <p class="small muted">
+          Labels already printed{move.from ? ` say ${move.from}` : ''}. Print new ones for the part{move.items.length ? ` and its ${move.items.length} stock item${move.items.length === 1 ? '' : 's'}` : ''} when you can; the old ones still scan.
+        </p>
+        <div class="row dialog-actions">
+          <button type="button" class="button" onclick={() => (dialogs.move = false)}>Done</button>
+          <button type="button" class="button primary" onclick={() => ((dialogs.move = false), (moveLabelOpen = true))}>Print new labels</button>
+        </div>
       </div>
-    </form>
-  </Dialog>
-
-  <Dialog bind:open={dialogs.revision} title="New revision">
-    <form class="stack" onsubmit={(e) => (e.preventDefault(), startRevision(revCategory))}>
-      <p>The year stamp has changed since the last revision, so pick where the new revision goes in this year’s categories.</p>
-      <CategoryPicker tree={tree.tree} bind:value={revCategory} />
-      <div class="row dialog-actions">
-        <button type="button" class="button" onclick={() => (dialogs.revision = false)}>Cancel</button>
-        <button class="button primary" disabled={!revCategory}>Start revision</button>
-      </div>
-    </form>
+    {:else}
+      <form class="stack" onsubmit={doMove}>
+        <p>{detail.summary.ipn} keeps its number{move.from ? `; ${move.from} beside it changes` : ''}. The move is kept in its history.</p>
+        <CategoryPicker tree={tree.tree} bind:value={move.to} />
+        <div class="row dialog-actions">
+          <button type="button" class="button" onclick={() => (dialogs.move = false)}>Cancel</button>
+          <button class="button primary" disabled={!move.to}>Move</button>
+        </div>
+      </form>
+    {/if}
   </Dialog>
 {:else}
   <LoadState {error} onretry={load} />

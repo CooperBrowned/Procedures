@@ -48,7 +48,7 @@ test('lbl_02 print a label, open its QR link, find it, and scan to move', async 
   await axe(page);
   const pdf = page.waitForEvent('download');
   await dialog.getByRole('button', { name: 'PDF' }).click();
-  expect((await pdf).suggestedFilename()).toBe(`${part.summary.ipn}.pdf`);
+  expect((await pdf).suggestedFilename()).toBe(`${part.summary.ipn}_${part.summary.category_code}.pdf`);
   const stl = page.waitForEvent('download');
   await dialog.getByRole('button', { name: 'STL' }).click();
   const file = await (await stl).path();
@@ -56,7 +56,7 @@ test('lbl_02 print a label, open its QR link, find it, and scan to move', async 
   await dialog.getByLabel('Label size').selectOption({ label: 'Avery 5160 sheet (30 per page)' });
   const svg = page.waitForEvent('download');
   await dialog.getByRole('button', { name: 'SVG', exact: true }).click();
-  expect((await svg).suggestedFilename()).toBe(`${part.summary.ipn}.svg`);
+  expect((await svg).suggestedFilename()).toBe(`${part.summary.ipn}_${part.summary.category_code}.svg`);
   await page.keyboard.press('Escape');
 
   // LBL-01: the short link opens the record.

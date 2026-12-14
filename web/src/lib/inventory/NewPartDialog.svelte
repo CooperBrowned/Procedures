@@ -36,11 +36,18 @@
   let perKg = $state('');
   // PART-06: values for the chosen category's parameter templates, by name.
   let paramValues = $state<Record<string, string>>({});
-  const templates = $derived(categoryId ? paramTemplates(tree.tree, categoryId) : []);
+  // IPN-01: a material has no category; its pieces are filed when they're added (RAW-12).
+  const categorised = $derived(kind !== 'raw');
+  const templates = $derived(categoryId && categorised ? paramTemplates(tree.tree, categoryId) : []);
 
   const leaves = $derived(tree.tree.categories.filter((c) => tree.info[c.id]?.leaf));
+  // IPN-01: the number is the same whatever the category, which is written beside it.
   const preview = $derived(
-    categoryId && kind ? (kind === 'designed' ? (isMix ? tree.info[categoryId]?.next_mix : tree.info[categoryId]?.next_designed) : kind === 'raw' ? tree.info[categoryId]?.next_raw : tree.info[categoryId]?.next_catalogue) : null,
+    !kind
+      ? null
+      : [kind === 'raw' ? tree.next_raw : kind === 'designed' ? (isMix ? tree.next_mix : tree.next_designed) : tree.next_catalogue, categorised && categoryId ? tree.info[categoryId]?.code : null]
+          .filter(Boolean)
+          .join(' · ') || null,
   );
   const suggested = $derived(suggestTracking(kind ?? 'catalogue', isMix, expectedQty.trim() ? Number(expectedQty) : null, expires));
 
@@ -80,7 +87,7 @@
     if (!kind) return void (error = 'Choose Designed, Catalogue or Raw material.');
     if (kind === 'raw' && !shape) return void (error = 'Choose the material’s shape.');
     if (!name.trim()) return void (error = 'Give the part a name.');
-    if (!categoryId) return void (error = 'Pick a category. Parts go in the most specific ones (the leaves).');
+    if (categorised && !categoryId) return void (error = 'Pick a category. Parts go in the most specific ones (the leaves).');
     busy = true;
     error = '';
     try {
@@ -88,7 +95,7 @@
       const { part } = await inventory(workspaceId).create({
         kind,
         name: name.trim(),
-        category_id: categoryId,
+        category_id: raw ? '' : categoryId,
         form: raw ? 'count' : form,
         tracking: raw ? 'lot' : tracking,
         ...(raw ? { shape, factors: density.trim() ? (shape === 'sheet' ? { areal_density: density.trim() } : { density: density.trim() }) : {} } : {}),
@@ -162,7 +169,8 @@
         </span>
       </div>
       <label>Name <input bind:value={name} maxlength="200" required /></label>
-      <CategoryPicker tree={tree.tree} bind:value={categoryId} />
+      {#if categorised}<CategoryPicker tree={tree.tree} bind:value={categoryId} />
+      {:else}<p class="small muted">A material has no category of its own. Each lot of pieces is filed when it’s added, so a bar kept for fins goes under Fins.</p>{/if}
       {#if preview}<p class="small">Will be <strong class="mono">{preview}</strong></p>{/if}
       {#if templates.length}
         <fieldset class="stack-tight">

@@ -50,7 +50,7 @@ A collaborative, offline-capable web app for writing step-by-step **procedures**
 | **Inactive** | Soft-deleted. Hidden from default lists and searches, but still retrievable. Nothing is ever hard-deleted. |
 | **Workspace** | The container for procedures, folders, parts and stock, with its own members and roles (§20). |
 | **Part** | A definition of a thing: designed (revisioned) or catalogue (off-the-shelf) (§21). |
-| **IPN** | Internal part number, e.g. `S27LAV_00012_B` (§22). The 5-digit number is the identity. |
+| **IPN** | Internal part number, e.g. `S_00012_B`, written with its category beside it: `S_00012_B · 27LAV` (§22). The 5-digit number is the identity; the category can change. |
 | **Stock item** | Physical quantity of a part at a location: a serial unit, a lot, or an untracked quantity (§24). |
 | **Mix** | A designed part that is made and used up inside one run and never held in stock (PART-03). |
 | **Ledger** | A workspace's append-only, hash-chained record of part and stock changes (STK-11). |
@@ -560,12 +560,12 @@ Method: **A** = automated test (unit/integration/E2E in CI), **M** = manual test
 | PART-22 | Read-only until Edit mode; two clients see each other's field edits ≤ 1 s p95; field lease and commits as RT-04/05 | A+M |
 | PART-23 | Every committed change has a history event; no edit/delete path | A+I |
 | PART-24 | Copy gets a new number and a "copied from" link | A |
-| IPN-01..02 | Generated IPNs match the format; one counter across kinds; width fixed at creation; exhaustion refuses creation | A |
+| IPN-01..02 | Generated IPNs match `S_00012_A`, category beside them; one counter across kinds; width fixed at creation; exhaustion refuses creation; old-format parts renumbered once with former IPNs kept | A |
 | IPN-03 | All past IPNs listed; search finds by each and by bare number | A |
 | IPN-04 | No year control in part creation; admin-only year change | A |
-| IPN-05..06 | Fixed width per level enforced; sibling uniqueness; leaves only; rename always allowed; used category frozen (code, move, children); a level's width frozen down to the deepest level a part is filed at that year | A |
-| IPN-07 | New year copies the tree unfrozen; old tree read-only and still decodes its IPNs | A |
-| IPN-08..09 | Revision in a later year gets new year + category, same number; catalogue re-file keeps alias | A |
+| IPN-05..06 | Fixed width per level enforced; sibling uniqueness; leaves only; codes and names always editable; a used category can't be removed or gain children | A |
+| IPN-07 | New year copies the tree; old tree read-only; its parts keep showing its codes until moved | A |
+| IPN-08..09 | A revision keeps the number and category; Change category keeps the number, is in the history, and offers new labels | A+M |
 | IPN-10..11 | Cascading dropdowns show only children; live IPN preview; editor shows prefixes, next IPN and parts | A+M |
 | IPN-12 | Decoder diagram generated per year, matches the tree | A |
 | IPN-13 | Property test: generate → decode round trip over random trees | A |
@@ -708,7 +708,7 @@ Part II adds workspaces, a parts catalogue, part numbers, BOMs, stock, and proce
 - **PART-03** A designed part MAY be flagged **Mix** (an intermediate such as a propellant mix; a "phantom assembly"). The app SHALL call it a **Recipe** wherever users see it, since "mix" reads as a mix of parts and these are usually made by mass; "mix" stays the name in the data, the API and these requirements. A mix SHALL NOT hold stock: it has no Add stock action and never appears in stock lists or counts. Its BOM is a recipe per one canonical unit of the mix (§25, BOM-04). It is made and used up inside a single run (MAKE-09).
 - **PART-04** A part SHALL have: name (plain text, ≤ 200 chars), description (Markdown as EDIT-05/06, ≤ 50,000 chars), category (a leaf, §22), unit form and conversions (§23), tracking mode (PART-05), photos (D81, rules of §11), parameters (PART-06), notes (plain text, ≤ 10,000 chars), estimated price (PART-14), minimum quantity (STK-14), and, for designed parts, **design mass**, estimated **build time** (hours) and default **lead time** (days).
 - **PART-05** Every part SHALL have a **tracking mode**: **Serial** (each unit has its own serial number), **Lot** (stock comes in lots) or **None** (bulk; quantities only). When a part is created the app SHALL suggest one: Serial for designed parts with an expected quantity under 10; Lot for designed parts with 10 or more, and for catalogue parts marked *expires* or *flight-critical*; None otherwise. The user can always change the suggestion. Tracking mode can't change once the part has stock. **[ASSUMED]**
-- **PART-06** Parts SHALL support **parameters**: name, value (text or decimal) and optional unit, ≤ 50 per part. Admins MAY define **parameter templates** on a category; parts created in it are prompted for those parameters. A template MAY be marked **required**: a part can't be created in that category without a value for it, and its value can't be cleared or the parameter removed while the part is filed there. A part filed there before the template became required (or re-filed into it) SHALL show the parameter as **missing** in its Parameters section and on its page header, not be blocked. Parameters SHALL be searchable and filterable. A part with none SHALL show no Parameters section except while it's being edited. Parameter rows typed while an earlier row is saving SHALL NOT be lost: saves go one at a time, in the order the rows were left.
+- **PART-06** Parts SHALL support **parameters**: name, value (text or decimal) and optional unit, ≤ 50 per part. Admins MAY define **parameter templates** on a category; parts created in it are prompted for those parameters. A template MAY be marked **required**: a part can't be created in that category without a value for it, and its value can't be cleared or the parameter removed while the part is filed there. A part filed there before the template became required (or moved into it) SHALL show the parameter as **missing** in its Parameters section and on its page header, not be blocked. Parameters SHALL be searchable and filterable. A part with none SHALL show no Parameters section except while it's being edited. Parameter rows typed while an earlier row is saving SHALL NOT be lost: saves go one at a time, in the order the rows were left.
 
 ### 21.2 Identity, suppliers, price
 
@@ -742,35 +742,35 @@ Part II adds workspaces, a parts catalogue, part numbers, BOMs, stock, and proce
 
 ## 22. Part numbers and categories (`IPN`)
 
-- **IPN-01** Every part SHALL get an auto-generated **internal part number (IPN)** of the form
+- **IPN-01** Every part SHALL get an auto-generated **internal part number (IPN)** that never changes, with its **category** written beside it:
 
   ```
-  {kind}{year}{category codes}_{number}[_{revision}]
-  S 27 L AV _ 00012 _ B
+  {kind}_{number}[_{revision}] · {year}{category codes}
+  S _ 00012 _ B · 27 L AV
   ```
 
-  - **kind:** one character per kind, set by admins (default `S` designed, `C` catalogue, `R` raw material, `M` mixture, for recipes (PART-03), which are designed parts but never stocked; all different). The raw and mixture letters stay open until the first part of that kind. Recipes made before the mixture letter were renumbered once (same number and revision, the new letter), their old numbers kept as former IPNs so labels still scan.
-  - **year:** two digits, the workspace's current **year stamp** (IPN-04) when the revision or filing was created.
-  - **category codes:** the codes of the part's category path in that year's tree (IPN-05).
+  - **kind:** one character per kind, set by admins (default `S` designed, `C` catalogue, `M` material (raw material), `R` recipe or mixture (PART-03: designed, never stocked); all different). The material and recipe letters stay open until the first part of that kind.
   - **number:** the workspace counter (IPN-02), zero-padded to the workspace's width.
   - **revision:** designed parts only.
-- **IPN-02** The **number** SHALL come from a single counter per workspace shared by every kind. It is the part's identity: never reused (void included), never changed, and the same across all revisions and filings. Its width (4–6 digits, default 5) is set when the workspace is created and can't change. When the counter is exhausted, part creation SHALL be refused with an explanation.
-- **IPN-03** Every revision (designed) and every filing (catalogue, IPN-09) SHALL have a full IPN that never changes once created. A part's page SHALL list every IPN it has had. Search SHALL find a part by any of its IPNs and by its bare number.
-- **IPN-04** The **year stamp** SHALL be a workspace setting changed only by admins. It SHALL NOT be a choice in part creation (no year dropdown); it is stamped automatically. It never advances on its own.
+  - **category** (`27LAV`): where the part is filed now: a leaf of a year's tree, written as that year (two digits) and its path's codes (IPN-05). It is a field of the part, not part of its number: an editor can move the part to another category at any time (**Change category**), the number stays, and the move is recorded in its history. The part's page, the parts list, search, pickers and labels show it beside the number; after a move the app SHALL offer new labels for the part and its stock (old labels still scan: the QR code points at the record).
+  - **A material has no category:** its IPN is `M_00005` (6061 prismatic stock) and its pieces are filed instead (RAW-12), a piece written `M_00005 · 27CAS · LT3-1`: the material, the piece's filing (2027, Composites › Aerostructures) and its lot and offcut (RAW-06). Identical pieces bought together stay one lot with one label; a cut makes the next offcut number. A stock item of any other part is written with its part's category: `S_00012_A · 27LAV · SN4`.
+  - Parts numbered when the year and category were in the number (`S26LAV_00012_A`, a recipe's `S`, a material's `R26RAL_00005`) were renumbered once (`S_00012_A`, `R_00014_A`, `M_00005`), keeping their numbers and revisions; their old IPNs are kept as former IPNs, so old labels and searches still find them. Each was filed where its number said (a designed part: its latest locked revision's); a material's pieces were filed where the material had been.
+- **IPN-02** The **number** SHALL come from a single counter per workspace shared by every kind. It is the part's identity: never reused (void included), never changed, and the same across all revisions and categories. Its width (4–6 digits, default 5) is set when the workspace is created and can't change. When the counter is exhausted, part creation SHALL be refused with an explanation. The kind letters are fixed once the first part exists.
+- **IPN-03** Every revision SHALL have a full IPN that never changes once created. A part's page SHALL show its IPN and any former ones. Search SHALL find a part by any of its IPNs (former included) and by its bare number.
+- **IPN-04** The **year stamp** SHALL be a workspace setting changed only by admins. It SHALL NOT be a choice in part creation (no year dropdown); a part is filed in the current year's tree. It never advances on its own.
 - **IPN-05** Each year has a **category tree**, edited only by admins:
   - Arbitrary nesting, up to 6 levels.
-  - **Every code on the same level is the same width (1–3 characters) across the whole tree for that year**, so an IPN decodes by character count. Codes are uppercase letters and digits, unique among siblings.
+  - **Every code on the same level is the same width (1–3 characters) across the whole tree for that year.** Codes are uppercase letters and digits, unique among siblings.
   - Children belong to their parent: the same code under different parents can mean different things.
-  - **Parts sit only on leaf categories.** Branches may have different depths.
-  - Display names can be renamed at any time; codes, widths and structure are restricted by IPN-06.
-- **IPN-06** Once any part uses a category in a year's tree, that category's code, its position and its ancestors SHALL be frozen, and it can't gain children. A level's width SHALL freeze once a part is filed at that level or below it in that year (a part number holds codes for its own levels only, so deeper levels, and new ones, stay editable). Unused categories can be freely edited, moved or deleted (they hold nothing).
-- **IPN-07** When an admin sets a new year stamp, the app SHALL copy the current tree as the starting tree for the new year, with everything unfrozen. The previous year's tree is archived read-only, and its IPNs keep decoding against it. Changing the year stamp SHALL require a confirmation dialog that explains this.
-- **IPN-08** A new revision of a designed part created under a later year stamp SHALL get the new year and a category chosen in the current tree (pre-selected to the same code path if it exists). It keeps its number.
-- **IPN-09** Editors SHALL be able to **Re-file** a catalogue part filed under an earlier year into the current year: a new category in the current tree, a new IPN with the same number, the old IPN kept as an alias.
+  - **Parts sit only on leaf categories** (raw pieces may be filed on any, RAW-12). Branches may have different depths.
+- **IPN-06** Codes, names, code widths and positions SHALL always be editable: part numbers don't hold them, so a code change changes what's written beside the parts (and the app says to reprint their labels), never their numbers. A category that parts are filed in SHALL stay, and stay a leaf; one that raw pieces are filed in SHALL stay. Move them first.
+- **IPN-07** When an admin sets a new year stamp, the app SHALL copy the current tree as the starting tree for the new year. The previous year's tree is archived read-only; parts filed in it keep showing its codes (`26LAV`) until moved. Changing the year stamp SHALL require a confirmation dialog that explains this.
+- **IPN-08** A new revision keeps the part's number, with the next letter, and its category.
+- **IPN-09** Filing a part in the new year's tree is an ordinary category change (IPN-01): same number, recorded in its history.
 - **IPN-10** Part creation SHALL use **cascading dropdowns**: each level's choices are the children of the previous choice, ending at a leaf. The IPN the part will get SHALL be previewed live.
-- **IPN-11** The category editor SHALL show, for each category, the IPN prefix it produces, a preview of the next IPN, and the parts filed under it. It SHALL be the browse structure for parts (no separate part folders).
+- **IPN-11** The category editor SHALL show, for each category, its code as written beside part numbers and the parts filed under it; part creation SHALL preview the next IPN with the category beside it. It SHALL be the browse structure for parts (no separate part folders).
 - **IPN-12** The app SHALL auto-generate a **"How to read our part numbers"** diagram for each year (SVG; annotated example IPN with each segment's meaning and code table), viewable by all members and exportable.
-- **IPN-13** The IPN validation, generation and decoding logic SHALL live in `procedures-core` and be property-tested: every generated IPN decodes back to the same kind, year, category path, number and revision.
+- **IPN-13** The IPN validation, generation and decoding logic SHALL live in `procedures-core` and be property-tested: every generated IPN decodes back to the same kind, number and revision.
 
 ## 23. Units and materials (`UNIT`)
 
@@ -892,7 +892,7 @@ Part II adds workspaces, a parts catalogue, part numbers, BOMs, stock, and proce
 - **RAW-09** A BOM line or process material of a raw-material part SHALL give a **blank** (its shape's sizes) and a whole number of blanks. **Build check**, **Enough for** and the **pick panel** SHALL count how many blanks each piece that fits would give: round, tube and block by whole cuts with the kerf (a block by the best grid of blanks over its turnings), plate and sheet by a grid estimate shown as "about".
 - **RAW-10** A piece already the blank's size (every dimension cut to size is at most 0.010 in over; none under) is **preferred**: it needs no cut. Build check and the procedure's uses table SHALL say how many of the blanks available are preferred (`7 (4 preferred)`). A run's pick panel SHALL list, for a raw-material input, the pieces that fit, preferred first, then by the number of cuts each blank needs (a 1 × 2 × 13 bar for a 1 × 2 × 4 blank needs one, a 3 × 3 × 10 billet three), then smallest (offcuts before full lengths), pre-filled with as many as it needs across all the run's inputs, each with the cut drawing. Completion cuts the blanks as RAW-05/06, and the completion summary SHALL list the offcuts made, with **Print labels**.
 - **RAW-11** Runout dates (STK-16) don't apply to raw material, whose pieces change size rather than number; a minimum quantity (STK-14) counts pieces.
-- **RAW-12** Every raw-material piece SHALL be filed in a category: its part's when added, unless another is chosen (any level of the tree, so a whole branch). A piece MAY be **reserved**: then only parts filed in that category, or under it, can use it. Build check, Enough for, a procedure's uses table and a run's pick panel SHALL leave it out for any other part, and completion SHALL refuse it (the server decides). Re-filing or reserving is recorded in the piece's history with who did it; offcuts keep their piece's filing; a category pieces are filed in can't be removed from the tree.
+- **RAW-12** Every raw-material piece SHALL be filed in a category, chosen when it's added (any level of the tree, so a whole branch; the one last used for that material on the device to start with), since the material itself has none (IPN-01). A piece MAY be **reserved**: then only parts filed in that category, or under it, can use it. Build check, Enough for, a procedure's uses table and a run's pick panel SHALL leave it out for any other part, and completion SHALL refuse it (the server decides). Re-filing or reserving is recorded in the piece's history with who did it; offcuts keep their piece's filing; a category pieces are filed in can't be removed from the tree.
 ## 30. Later (not v1)
 
 Recorded so v1 doesn't design them out: tasking and a schedule/Gantt view built from build and lead times (D15); CAD upload, an in-browser viewer and STEP files required on release (D4); purchase orders and reordering (D57, D59); stocktake / count mode (D71); scoped MCP access for creating parts (D60); a stock-shortfall override (D55); sales, customers and invoicing (D1); supplier autofill from links; offline inventory.

@@ -25,19 +25,23 @@
   });
 
   type Seg = { text: string; label: string; detail: string; color: string };
+  // IPN-01: the part number (kind, number, revision) never changes; the category written beside
+  // it (year and codes) is where the part is filed now, and can change.
   const segments = $derived.by((): Seg[] => {
+    const m = scheme.raw_letter ?? 'M';
     const segs: Seg[] = [
-      { text: scheme.designed_letter, label: 'Kind', detail: `${scheme.designed_letter} = designed (has revisions), ${scheme.catalogue_letter} = catalogue (bought as-is), ${scheme.raw_letter ?? 'R'} = raw material, ${scheme.mix_letter ?? 'M'} = mixture or recipe (never stocked)`, color: color(0) },
-      { text: yy, label: 'Year', detail: `the year stamp when it was filed (${yy} = 20${yy})`, color: color(1) },
+      { text: scheme.designed_letter, label: 'Kind', detail: `${scheme.designed_letter} = designed (has revisions), ${scheme.catalogue_letter} = catalogue (bought as-is), ${scheme.mix_letter ?? 'R'} = recipe or mixture (never stocked), ${m} = material (its pieces are filed instead: ${m}_00005 · 27CAS · LT3-1)`, color: color(0) },
+      { text: '_', label: '', detail: '', color: '#888888' },
+      { text: '1'.padStart(scheme.number_width, '0'), label: 'Part number', detail: 'unique in the workspace, never reused; it stays when the part moves category', color: color(5) },
+      { text: '_', label: '', detail: '', color: '#888888' },
+      { text: 'A', label: 'Revision', detail: 'designed parts only: A, B, … Z, AA …; others end at the number', color: color(6) },
+      { text: ' · ', label: '', detail: '', color: '#888888' },
+      { text: yy, label: 'Category: year', detail: `the year of the categories it's filed in (${yy} = 20${yy})`, color: color(1) },
     ];
     tree.level_widths.forEach((w, i) => {
       const c = example[i];
       segs.push({ text: c?.code ?? 'X'.repeat(w), label: `Category, level ${i + 1}`, detail: c ? `${c.code} = ${c.name} (${w} character${w === 1 ? '' : 's'}; see the table)` : `${w} character${w === 1 ? '' : 's'}`, color: color(2 + (i % 3)) });
     });
-    segs.push({ text: '_', label: '', detail: '', color: '#888888' });
-    segs.push({ text: '1'.padStart(scheme.number_width, '0'), label: 'Part number', detail: 'unique in the workspace, never reused, kept across years and revisions', color: color(5) });
-    segs.push({ text: '_', label: '', detail: '', color: '#888888' });
-    segs.push({ text: 'A', label: 'Revision', detail: 'designed parts only: A, B, … Z, AA …; catalogue and raw parts end at the number', color: color(6) });
     return segs;
   });
 

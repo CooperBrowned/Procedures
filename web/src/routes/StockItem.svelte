@@ -5,7 +5,7 @@
   import Menu from '../lib/components/Menu.svelte';
   import LabelDialog from '../lib/labels/LabelDialog.svelte';
   import PageHeader from '../lib/components/PageHeader.svelte';
-  import { inventory, itemName, money, runoutText, STATUS_LABEL, unitMoney, type ItemDetail, type ItemView, type Location, type StockItem, type StockOpName } from '../lib/inventory/api';
+  import { fullCode, inventory, itemName, money, runoutText, STATUS_LABEL, unitMoney, type ItemDetail, type ItemView, type Location, type StockItem, type StockOpName } from '../lib/inventory/api';
   import { InventoryLive } from '../lib/inventory/live.svelte';
   import LiveField from '../lib/inventory/LiveField.svelte';
   import PartPhotos from '../lib/inventory/PartPhotos.svelte';
@@ -135,7 +135,7 @@
         </nav>
       {/snippet}
       {#snippet meta()}
-        <span class="mono">{detail!.ipn}</span>
+        <span class="mono" data-testid="item-code">{fullCode(detail!)}</span>
         {#if it!.status !== 'ok'}<span class="tag" class:tag-warn={it!.status === 'damaged'}>{STATUS_LABEL[it!.status]}</span>{/if}
         {#if it!.serial}<span class="small muted">Serial numbers continue across revisions and never restart.</span>{/if}
       {/snippet}
@@ -179,7 +179,7 @@
       bind:open={labelOpen}
       workspaceId={id}
       title={`Label: ${itemName(detail)}`}
-      records={[{ kind: 'item', id: it.id, ipn: detail.ipn, revision: detail.part?.kind === 'designed' ? (detail.part.revision ?? null) : null, name: detail.part?.name ?? 'Part', extra: labelExtra(it), detail: labelDetail(it) }]}
+      records={[{ kind: 'item', id: it.id, ipn: detail.ipn, revision: detail.part?.kind === 'designed' ? (detail.part.revision ?? null) : null, name: detail.part?.name ?? 'Part', extra: labelExtra(it, detail.filed_code), detail: labelDetail(it) }]}
     />
 
     <dl class="kv card">

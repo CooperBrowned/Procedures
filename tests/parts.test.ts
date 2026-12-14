@@ -35,10 +35,10 @@ const designed = (name: string, category_id = 'cat-av') => ({ kind: 'designed', 
 const catalogue = (name: string, category_id = 'cat-tl') => ({ kind: 'catalogue', name, category_id, form: 'count', tracking: 'none', manufacturer: 'Acme', mpn: 'AC-1' });
 
 describe('IPN settings and categories (IPN-01..07, IPN-11)', () => {
-  it('a new workspace starts with S/C/R/M letters, width 5, this year and counter 1', async () => {
+  it('a new workspace starts with S/C/M/R letters, width 5, this year and counter 1', async () => {
     const { admin, ws } = await team();
     const s = (await admin.get(inv(ws, 'settings'))).body;
-    expect(s.scheme).toEqual({ designed_letter: 'S', catalogue_letter: 'C', raw_letter: 'R', mix_letter: 'M', number_width: 5 });
+    expect(s.scheme).toEqual({ designed_letter: 'S', catalogue_letter: 'C', raw_letter: 'M', mix_letter: 'R', number_width: 5 });
     expect(s.year).toBe(new Date().getUTCFullYear() % 100);
     expect(s.next_number).toBe(1);
   });
@@ -53,37 +53,14 @@ describe('IPN settings and categories (IPN-01..07, IPN-11)', () => {
     await seedTree(admin, ws);
     const t = (await admin.get(inv(ws, 'tree'))).body;
     const yy = String(t.tree.year).padStart(2, '0');
-    expect(t.info['cat-av']).toMatchObject({ prefix: 'LAV', leaf: true, next_designed: `D${yy}LAV_00001_A`, next_catalogue: `B${yy}LAV_00001` });
-    expect(t.info['cat-l']).toMatchObject({ leaf: false, next_designed: null });
+    // IPN-01: the number is the same whatever the category, which is written beside it.
+    expect(t).toMatchObject({ next_designed: 'D_00001_A', next_catalogue: 'B_00001' });
+    expect(t.info['cat-av']).toEqual({ prefix: 'LAV', code: `${yy}LAV`, leaf: true });
+    expect(t.info['cat-l']).toMatchObject({ code: `${yy}L`, leaf: false });
     expect((await editor.post(inv(ws, 'parts'), designed('On a branch', 'cat-l'))).status).toBe(400);
     expect((await editor.post(inv(ws, 'parts'), designed('Flight computer'))).status).toBe(201);
     // IPN-02: letters and width are fixed once a part exists.
     expect((await admin.patch(inv(ws, 'settings'), { designed_letter: 'S' })).status).toBe(409);
-  });
-
-  it('IPN-06 used categories freeze; unused ones stay editable', async () => {
-    const { admin, editor, ws } = await team();
-    await seedTree(admin, ws);
-    await editor.post(inv(ws, 'parts'), designed('Flight computer'));
-    const tree = (await admin.get(inv(ws, 'tree'))).body.tree;
-    const recode = tree.categories.map((c: any) => (c.id === 'cat-av' ? { ...c, code: 'AX' } : c));
-    expect((await admin.put(inv(ws, 'tree'), { level_widths: [1, 2], categories: recode })).status).toBe(400);
-    const underUsed = [...tree.categories, { id: 'cat-sub', parent_id: 'cat-av', code: 'Z', name: 'Nope' }];
-    expect((await admin.put(inv(ws, 'tree'), { level_widths: [1, 2, 1], categories: underUsed })).status).toBe(400);
-    // Renaming is always fine; so is changing an unused category's code.
-    const ok = tree.categories.map((c: any) => (c.id === 'cat-av' ? { ...c, name: 'Flight electronics' } : c.id === 'cat-tl' ? { ...c, code: 'TO' } : c));
-    expect((await admin.put(inv(ws, 'tree'), { level_widths: [1, 2], categories: ok })).status).toBe(200);
-    // A level below every filed part can be added: no part number holds a code for it.
-    const deeper = [...ok, { id: 'cat-hx', parent_id: 'cat-tl', code: 'HX', name: 'Hex keys' }];
-    expect((await admin.put(inv(ws, 'tree'), { level_widths: [1, 2, 2], categories: deeper })).status).toBe(200);
-    // A level a part is filed at keeps its length.
-    const wider = deeper.map((c: any) => (c.parent_id && c.id !== 'cat-hx' ? { ...c, code: `${c.code}X` } : c));
-    const refused = await admin.put(inv(ws, 'tree'), { level_widths: [1, 3, 2], categories: wider });
-    expect(refused.status).toBe(400);
-    expect(refused.body.error).toMatch(/code length of level 2/);
-    // The filed part's number still reads the same in the deeper tree.
-    const yy = String(tree.year).padStart(2, '0');
-    expect((await admin.get(inv(ws, `parts?q=${encodeURIComponent(`S${yy}LAV_00001_A`)}`))).body.map((p: any) => p.name)).toEqual(['Flight computer']);
   });
 });
 
@@ -94,16 +71,18 @@ describe('parts (PART-01..24)', () => {
     const yy = String((await admin.get(inv(ws, 'settings'))).body.year).padStart(2, '0');
     const a = (await editor.post(inv(ws, 'parts'), designed('Flight computer'))).body;
     const b = (await editor.post(inv(ws, 'parts'), catalogue('Torque wrench'))).body;
-    expect(a.summary.ipn).toBe(`S${yy}LAV_00001_A`);
-    expect(b.summary.ipn).toBe(`C${yy}GTL_00002`);
+    expect(a.summary).toMatchObject({ ipn: 'S_00001_A', category_code: `${yy}LAV` });
+    expect(b.summary).toMatchObject({ ipn: 'C_00002', category_code: `${yy}GTL` });
     expect((await viewer.post(inv(ws, 'parts'), catalogue('Nope'))).status).toBe(403);
 
     const list = (await viewer.get(inv(ws, 'parts'))).body;
     expect(list.map((p: any) => p.name)).toEqual(['Torque wrench', 'Flight computer']);
     const byName = (await viewer.get(inv(ws, 'parts?q=torque'))).body;
     expect(byName.map((p: any) => p.id)).toEqual([b.part.id]);
-    const byIpn = (await viewer.get(inv(ws, `parts?q=${encodeURIComponent(`s${yy}lav_00001`)}`))).body;
+    const byIpn = (await viewer.get(inv(ws, `parts?q=${encodeURIComponent('s_00001')}`))).body;
     expect(byIpn.map((p: any) => p.id)).toEqual([a.part.id]);
+    // And by its category as written beside the number.
+    expect((await viewer.get(inv(ws, `parts?q=${yy}lav`))).body.map((p: any) => p.id)).toEqual([a.part.id]);
     const byNumber = (await viewer.get(inv(ws, 'parts?q=2'))).body;
     expect(byNumber.map((p: any) => p.id)).toContain(b.part.id);
     const byMpn = (await viewer.get(inv(ws, 'parts?q=ac-1'))).body;
@@ -172,8 +151,8 @@ describe('parts (PART-01..24)', () => {
     expect(next.number).toBe(summary.number + 1);
   });
 
-  it('IPN-07/08/09 a new year stamp archives the tree; revisions and re-filing take the new year', async () => {
-    const { admin, editor, ws } = await team();
+  it('IPN-07/08/09 a new year stamp archives the tree; parts keep their numbers and move category', async () => {
+    const { admin, editor, viewer, ws } = await team();
     await seedTree(admin, ws);
     const year = (await admin.get(inv(ws, 'settings'))).body.year as number;
     const d = (await editor.post(inv(ws, 'parts'), designed('Fin can', 'cat-st'))).body.part;
@@ -189,15 +168,50 @@ describe('parts (PART-01..24)', () => {
     expect(fresh.used).toEqual({});
     const st = fresh.tree.categories.find((x: any) => x.code === 'ST').id;
     const tl = fresh.tree.categories.find((x: any) => x.code === 'TL').id;
-    const yy = String(year + 1).padStart(2, '0');
+    const yy = String(year).padStart(2, '0');
+    const yy1 = String(year + 1).padStart(2, '0');
+    const n = (x: any) => String(x.number).padStart(5, '0');
 
-    const b = await editor.post(inv(ws, `parts/${d.id}/revisions`), { category_id: st });
-    expect(b.body.part.revisions[1].ipn).toBe(`S${yy}LST_${String(d.number).padStart(5, '0')}_B`);
-    const refiled = await editor.post(inv(ws, `parts/${c.id}/refile`), { category_id: tl });
-    expect(refiled.body.summary.ipn).toBe(`C${yy}GTL_${String(c.number).padStart(5, '0')}`);
-    // The old IPN still finds the part (IPN-03).
-    const oldIpn = c.filings[0].ipn;
-    expect((await editor.get(inv(ws, `ipn/${oldIpn}`))).body.part_id).toBe(c.id);
+    // A new revision keeps the number and the category it was in.
+    const b = await editor.post(inv(ws, `parts/${d.id}/revisions`), {});
+    expect(b.body.part.revisions[1].ipn).toBe(`S_${n(d)}_B`);
+    expect(b.body.summary.category_code).toBe(`${yy}LST`);
+    // Still filed in last year's tree, it locks (PART-18 needs a leaf: it was one).
+    expect((await editor.post(inv(ws, `parts/${d.id}/revisions/${b.body.part.revisions[1].id}/lock`))).status).toBe(200);
+    // Moving it is an ordinary category change: same number, recorded in its history.
+    expect((await viewer.post(inv(ws, `parts/${c.id}/category`), { category_id: tl })).status).toBe(403);
+    expect((await editor.post(inv(ws, `parts/${c.id}/category`), { category_id: 'nope' })).status).toBe(400);
+    const moved = await editor.post(inv(ws, `parts/${c.id}/category`), { category_id: tl });
+    expect(moved.status).toBe(200);
+    expect(moved.body.summary).toMatchObject({ ipn: `C_${n(c)}`, category_id: tl, year: year + 1, category_code: `${yy1}GTL` });
+    expect((await editor.post(inv(ws, `parts/${c.id}/category`), { category_id: tl })).status).toBe(409);
+    const hist = (await editor.get(inv(ws, `parts/${c.id}/history`))).body;
+    expect(hist.find((h: any) => h.type === 'part.moved')).toMatchObject({ type: 'part.moved', payload: { from: `${yy}GTL`, to: `${yy1}GTL`, to_id: tl } });
+    expect((await admin.get(inv(ws, 'tree'))).body.used).toEqual({ [tl]: 1 });
+    // Moving within the year too, and the number still finds it.
+    expect((await editor.post(inv(ws, `parts/${c.id}/category`), { category_id: st })).body.summary.category_code).toBe(`${yy1}LST`);
+    expect((await editor.get(inv(ws, `ipn/C_${n(c)}`))).body.part_id).toBe(c.id);
+  });
+
+  it('IPN-06 category codes change freely; a category in use stays and stays a leaf', async () => {
+    const { admin, editor, ws } = await team();
+    await seedTree(admin, ws);
+    const yy = String((await admin.get(inv(ws, 'settings'))).body.year).padStart(2, '0');
+    const p = (await editor.post(inv(ws, 'parts'), designed('Flight computer'))).body.part;
+    const t = (await admin.get(inv(ws, 'tree'))).body.tree;
+    // Rename the code of the category it's in, and its parent's: its number stays.
+    const recoded = t.categories.map((c: any) => (c.id === 'cat-av' ? { ...c, code: 'AX' } : c.id === 'cat-l' ? { ...c, code: 'Q' } : c));
+    expect((await admin.put(inv(ws, 'tree'), { level_widths: t.level_widths, categories: recoded })).status).toBe(200);
+    const after = (await editor.get(inv(ws, `parts/${p.id}`))).body.summary;
+    expect(after).toMatchObject({ ipn: p.revisions[0].ipn, category_code: `${yy}QAX` });
+    // Its new code finds it.
+    expect((await editor.get(inv(ws, `parts?q=${yy}qax`))).body.map((x: any) => x.id)).toEqual([p.id]);
+    // It can't go, or get sub-categories.
+    const gone = await admin.put(inv(ws, 'tree'), { level_widths: t.level_widths, categories: recoded.filter((c: any) => c.id !== 'cat-av') });
+    expect(gone.status).toBe(400);
+    expect(gone.body.error).toMatch(/Avionics has parts or pieces filed in it/);
+    const sub = [...recoded, { id: 'cat-av-x', parent_id: 'cat-av', code: 'XX', name: 'Sub' }];
+    expect((await admin.put(inv(ws, 'tree'), { level_widths: [...t.level_widths, 2], categories: sub })).status).toBe(400);
   });
 
   it('PART-23 every change is in the part history and the ledger chain verifies; TRC-08 audited', async () => {

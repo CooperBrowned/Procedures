@@ -763,7 +763,7 @@ impl WorkspaceRoom {
             if p.void.is_some() {
                 return Ok(Err((409, format!("{} is void, so it can't be exported", p.name))));
             }
-            let s = summary(&p, updated);
+            let s = self.sum(&p, updated)?;
             let rev = p.latest_locked().or(p.revisions.last());
             let (form, factors) = rev.map_or((p.form, p.factors.clone()), |r| (r.form, r.factors.clone()));
             let bom: Vec<BundleLine> = match (with_tree || pid == root, rev) {

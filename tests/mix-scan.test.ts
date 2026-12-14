@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { submit } from './fixtures';
 import { editMake, inv, line, procedure, spec, start, workspace } from './make-fixtures';
 
-// IPN-01: recipes and mixtures have their own letter (M), as designed, catalogue and raw do.
+// IPN-01: recipes and mixtures have their own letter (R), as designed, catalogue and raw do.
 // MAKE-04: a part check on raw material records pieces in blanks, picked or scanned, and the
 // completion screen starts from them rather than its own plan.
 
@@ -13,20 +13,21 @@ describe('Mixtures numbered apart (IPN-01)', () => {
     const { c, ws, part } = await workspace();
     const yy = String((await c.get(inv(ws, 'tree'))).body.tree.year).padStart(2, '0');
     const resin = await part({ kind: 'catalogue', name: 'Resin', form: 'liquid', tracking: 'none' });
-    expect(resin.filings[0].ipn).toMatch(new RegExp(`^C${yy}EPW_`));
+    expect(resin.filings[0].ipn).toMatch(/^C_\d{5}$/);
     let s = (await c.get(inv(ws, 'settings'))).body;
-    expect(s).toMatchObject({ scheme: { mix_letter: 'M' }, mix_parts: 0 });
-    expect((await c.get(inv(ws, 'tree'))).body.info['e-pw'].next_mix).toBe(`M${yy}EPW_00002_A`);
+    expect(s).toMatchObject({ scheme: { mix_letter: 'R', raw_letter: 'M' }, mix_parts: 0 });
+    expect((await c.get(inv(ws, 'tree'))).body.next_mix).toBe('R_00002_A');
     // Its own letter: not one of the others, and open while there's no recipe.
     expect((await c.patch(inv(ws, 'settings'), { mix_letter: 'S' })).status).toBe(400);
     expect((await c.patch(inv(ws, 'settings'), { mix_letter: 'x' })).status).toBe(200);
     const mix = await part({ kind: 'designed', name: 'Epoxy mix', form: 'liquid', tracking: 'none', is_mix: true });
-    expect(mix.revisions[0].ipn).toBe(`X${yy}EPW_00002_A`);
+    expect(mix.revisions[0].ipn).toBe('X_00002_A');
     const plain = await part({ kind: 'designed', name: 'Bracket', tracking: 'serial' });
-    expect(plain.revisions[0].ipn).toBe(`S${yy}EPW_00003_A`);
+    expect(plain.revisions[0].ipn).toBe('S_00003_A');
+    expect(plain.category).toEqual({ year: Number(yy), category_id: 'e-pw' });
     s = (await c.get(inv(ws, 'settings'))).body;
     expect(s.mix_parts).toBe(1);
-    expect((await c.patch(inv(ws, 'settings'), { mix_letter: 'M' })).body.error).toMatch(/fixed once the first recipe/);
+    expect((await c.patch(inv(ws, 'settings'), { mix_letter: 'R' })).body.error).toMatch(/fixed once the first recipe/);
     // Its number finds it.
     expect((await c.get(inv(ws, `ipn/${mix.revisions[0].ipn}`))).body.part_id).toBe(mix.id);
   });

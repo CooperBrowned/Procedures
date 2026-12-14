@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { inventory, type Kind, type PartSummary } from './api';
+  import { inventory, partCode, type Kind, type PartSummary } from './api';
 
   // Find a part by name, any IPN, bare number or MPN (UI-07) and pick it. Void and obsolete
   // parts aren't offered (PART-19/20).
@@ -82,7 +82,7 @@
       {#each results as p, i (p.id)}
         <li id={`${id}-${i}`} role="option" aria-selected={i === active}>
           <button type="button" class="picker-item" class:active={i === active} onmousedown={(e) => e.preventDefault()} onclick={() => pick(p)}>
-            <span class="mono small">{p.ipn}</span> <span>{p.name}</span>
+            <span class="mono small">{partCode(p)}</span> <span>{p.name}</span>
           </button>
         </li>
       {/each}

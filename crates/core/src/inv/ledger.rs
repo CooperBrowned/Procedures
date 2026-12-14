@@ -30,6 +30,9 @@ pub enum LedgerBody {
     PartVoided { part_id: String, reason: String },
     #[serde(rename = "part.refiled")]
     PartRefiled { part_id: String, old_ipn: String, new_ipn: String },
+    /// IPN-01: filed in another category; `from`/`to` are written as shown (`27CAS`).
+    #[serde(rename = "part.moved")]
+    PartMoved { part_id: String, from: Option<String>, to: String, from_id: Option<String>, to_id: String },
     /// Category tree, year stamp, kind letters (TRC-08).
     #[serde(rename = "settings.changed")]
     SettingsChanged { what: String, old: Value, new: Value },
@@ -52,6 +55,7 @@ impl LedgerBody {
             LedgerBody::PartObsoleteSet { .. } => "part.obsolete_set",
             LedgerBody::PartVoided { .. } => "part.voided",
             LedgerBody::PartRefiled { .. } => "part.refiled",
+            LedgerBody::PartMoved { .. } => "part.moved",
             LedgerBody::SettingsChanged { .. } => "settings.changed",
             LedgerBody::LocationChanged { .. } => "location.changed",
             LedgerBody::StockItemEdited { .. } => "stock.item_edited",
@@ -68,7 +72,8 @@ impl LedgerBody {
             | LedgerBody::RevisionInactiveSet { part_id, .. }
             | LedgerBody::PartObsoleteSet { part_id, .. }
             | LedgerBody::PartVoided { part_id, .. }
-            | LedgerBody::PartRefiled { part_id, .. } => Some(part_id),
+            | LedgerBody::PartRefiled { part_id, .. }
+            | LedgerBody::PartMoved { part_id, .. } => Some(part_id),
             _ => None,
         }
     }

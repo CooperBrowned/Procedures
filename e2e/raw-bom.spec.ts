@@ -33,8 +33,9 @@ test('raw_09 a BOM blank, the build check in blanks, and a run that cuts them', 
       { id: 'm-st', parent_id: 'm', code: 'ST', name: 'Structures' },
     ],
   });
+  const filed = { year: (await api(page, 'GET', inv('tree'))).body.tree.year as number, category_id: 'm-st', reserved: false };
   const rod = (await api(page, 'POST', inv('parts'), { kind: 'raw', name: '6061 round', category_id: 'm-st', form: 'count', tracking: 'lot', shape: 'round', factors: { density: '2.7' } })).body.part;
-  expect((await api(page, 'POST', inv('stock'), { part_id: rod.id, qty: '2', location_id: 'root', size: { shape: 'round', l: '914.4', d: '25.4' }, total_paid: '40' })).status).toBe(201);
+  expect((await api(page, 'POST', inv('stock'), { part_id: rod.id, qty: '2', location_id: 'root', filed, size: { shape: 'round', l: '914.4', d: '25.4' }, total_paid: '40' })).status).toBe(201);
   const fin = (await api(page, 'POST', inv('parts'), { kind: 'designed', name: 'Fin bracket', category_id: 'm-st', form: 'count', tracking: 'serial' })).body.part;
 
   // RAW-09: adding the rod to the BOM asks for the blank cut from it.
@@ -136,11 +137,12 @@ test('raw_10 pieces already the blank size count as preferred', async ({ page })
   const ws = (await api(page, 'POST', '/api/workspaces', { name: 'Machine shop' })).body.id as string;
   const inv = (p: string) => `/api/workspaces/${ws}/inv/${p}`;
   await api(page, 'PUT', inv('tree'), { level_widths: [1, 2], categories: [{ id: 'm', parent_id: null, code: 'M', name: 'Mechanical' }, { id: 'm-st', parent_id: 'm', code: 'ST', name: 'Structures' }] });
+  const filed = { year: (await api(page, 'GET', inv('tree'))).body.tree.year as number, category_id: 'm-st', reserved: false };
   const bar = (await api(page, 'POST', inv('parts'), { kind: 'raw', name: '6061 bar', category_id: 'm-st', form: 'count', tracking: 'lot', shape: 'block' })).body.part;
   const block = (l: string, w: string, h: string) => ({ shape: 'block', l, w, h });
   // Four 1 × 2 × 4 in blocks and one 1 × 2 × 13 in bar: 4 preferred, 3 more from the bar.
-  expect((await api(page, 'POST', inv('stock'), { part_id: bar.id, qty: '4', location_id: 'root', size: block('25.4', '50.8', '101.6') })).status).toBe(201);
-  expect((await api(page, 'POST', inv('stock'), { part_id: bar.id, qty: '1', location_id: 'root', size: block('25.4', '50.8', '330.2') })).status).toBe(201);
+  expect((await api(page, 'POST', inv('stock'), { part_id: bar.id, qty: '4', location_id: 'root', filed, size: block('25.4', '50.8', '101.6') })).status).toBe(201);
+  expect((await api(page, 'POST', inv('stock'), { part_id: bar.id, qty: '1', location_id: 'root', filed, size: block('25.4', '50.8', '330.2') })).status).toBe(201);
   const mount = (await api(page, 'POST', inv('parts'), { kind: 'designed', name: 'Motor mount', category_id: 'm-st', form: 'count', tracking: 'serial' })).body.part;
   const put = await api(page, 'PUT', inv(`parts/${mount.id}/revisions/${mount.revisions[0].id}/bom`), { lines: [{ child_part_id: bar.id, qty: '1', blank: block('25.4', '50.8', '101.6') }] });
   expect(put.status, JSON.stringify(put.body)).toBe(200);

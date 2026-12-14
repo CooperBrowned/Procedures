@@ -6,7 +6,7 @@
 //! entry (STK-11), the derived history rows (STK-12) and usage rows (STK-14), with no `await`
 //! in between, and tells everyone watching (STK-13).
 
-use super::{fail, id, now, part_fail, reply, summary, Caller, Settings, WorkspaceRoom};
+use super::{fail, id, now, part_fail, reply, Caller, Settings, WorkspaceRoom};
 use procedures_core::inv::bom::build_check;
 use procedures_core::inv::ipn::Kind;
 use procedures_core::inv::ledger::LedgerBody;
@@ -526,6 +526,11 @@ impl WorkspaceRoom {
     }
 
     /// RAW-12: the category names a piece is filed under, top first.
+    /// IPN-01: a piece's filing as it's written in its code: year and category codes, `27CAS`.
+    pub(super) fn filing_code(&self, f: &PieceFiling) -> Result<Option<String>> {
+        self.category_code(f.year, &f.category_id)
+    }
+
     pub(super) fn filing_names(&self, f: &PieceFiling) -> Result<Vec<String>> {
         Ok(self
             .tree(f.year)?
@@ -737,11 +742,18 @@ impl WorkspaceRoom {
         let rev = p.and_then(|(p, _)| it.revision_id.as_deref().and_then(|r| p.revision(r)));
         // RAW-04: a piece's mass from its size.
         let mass = it.size.as_ref().and_then(|s| p.and_then(|(p, _)| s.mass(p.factors.density, p.factors.areal_density)));
+        let part = p.map(|(p, u)| self.sum(p, *u)).transpose()?;
+        // IPN-01: where it's filed, as written after its number: a material's pieces have their
+        // own filing (RAW-12); anything else is where its part is.
+        let filed_code = match &it.filed {
+            Some(f) => self.filing_code(f)?,
+            None => part.as_ref().and_then(|s| s.category_code.clone()),
+        };
         Ok(json!({
             "item": it,
             "code": it.code(),
             "piece_mass": mass,
-            "part": p.map(|(p, u)| summary(p, *u)),
+            "part": part,
             "ipn": rev.map_or_else(|| p.map(|(p, _)| p.current_ipn().to_string()).unwrap_or_default(), |r| r.ipn.clone()),
             "letter": rev.map(|r| r.letter.clone()),
             "unit": p.map(|(p, _)| p.effective_form().0.canonical_unit()),
@@ -749,6 +761,7 @@ impl WorkspaceRoom {
             "available": StockState::is_available(it),
             // RAW-12: the category names it's filed under, top first.
             "filed_names": it.filed.as_ref().map(|f| self.filing_names(f)).transpose()?,
+            "filed_code": filed_code,
         }))
     }
 
@@ -968,7 +981,7 @@ impl WorkspaceRoom {
             let more = g.codes.len().saturating_sub(3);
             g.codes.truncate(3);
             out.push(json!({
-                "part": p.map(|(p, u)| summary(p, *u)),
+                "part": p.map(|(p, u)| self.sum(p, *u)).transpose()?,
                 "revision_id": it.revision_id,
                 "letter": rev.map(|r| r.letter.clone()),
                 "ipn": rev.map_or_else(|| p.map(|(p, _)| p.current_ipn().to_string()).unwrap_or_default(), |r| r.ipn.clone()),
@@ -1408,7 +1421,7 @@ impl WorkspaceRoom {
                     }
                     let projection = self.projection(&m.part_id, min, avail)?;
                     let days = projection.get("days").and_then(Value::as_f64);
-                    let row = json!({ "part": summary(&p, u), "available": avail, "min_qty": min, "projection": projection });
+                    let row = json!({ "part": self.sum(&p, u)?, "available": avail, "min_qty": min, "projection": projection });
                     let entry = (avail, min, p.name.clone(), days, row);
                     if avail <= min {
                         low.push(entry);
@@ -1581,7 +1594,7 @@ impl WorkspaceRoom {
         if let Err(e) = procedures_core::inv::part::check_photos(&b.photos) {
             return part_fail(e);
         }
-        // RAW-12: raw pieces are always filed somewhere: where asked, else with their part.
+        // RAW-12: raw pieces are always filed somewhere, chosen when they are added.
         let filed = match (&size, b.filed) {
             (None, Some(_)) => return fail(400, "only raw-material pieces are filed in a category of their own"),
             (None, None) => None,
@@ -1591,7 +1604,8 @@ impl WorkspaceRoom {
                 }
                 Some(f)
             }
-            (Some(_), None) => p.filed().map(|(year, c)| PieceFiling { year, category_id: c.to_string(), reserved: false }),
+            // RAW-12: a material has no category of its own, so its pieces must be given one.
+            (Some(_), None) => return fail(400, "choose the category these pieces are filed under"),
         };
         let t = now();
         let supplier =

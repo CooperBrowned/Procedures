@@ -4,10 +4,10 @@
   import { connection } from '../connection.svelte';
   import LabelDialog from '../labels/LabelDialog.svelte';
   import { router } from '../router.svelte';
-  import { inventory, locationOptions, type Location, type Part, type StockItem, type YearTree } from './api';
+  import { inventory, locationOptions, pathOf, type Location, type Part, type StockItem, type YearTree } from './api';
   import PieceFiling from './PieceFiling.svelte';
   import LocationSelect from './LocationSelect.svelte';
-  import { recentLocations, useLocation, useStockPart } from './remember';
+  import { lastFiling, recentLocations, useFiling, useLocation, useStockPart } from './remember';
   import { labelDetail, labelExtra, sizeFrom, sizeText } from './raw';
   import SizeFields from './SizeFields.svelte';
 
@@ -60,7 +60,8 @@
   // RAW-02: raw material comes as a number of pieces of one size.
   const shape = $derived(part.kind === 'raw' ? (part.shape ?? null) : null);
   let sizeMm = $state<Record<string, string | null>>({});
-  // RAW-12: filed with the part unless moved, and optionally reserved for that category.
+  // RAW-12: a material has no category, so its pieces are filed when added (last time's to
+  // start with), and optionally reserved for that category.
   let tree = $state<YearTree | null>(null);
   let filedCat = $state('');
   let reserved = $state(false);
@@ -90,26 +91,31 @@
           .tree()
           .then((t) => {
             tree = t.tree;
-            const f = part.filings.at(-1);
-            filedCat = f && f.year === t.tree.year ? f.category_id : '';
+            const last = lastFiling(workspaceId, part.id);
+            filedCat = t.tree.categories.some((c) => c.id === last) ? last : '';
           })
           .catch(() => (tree = null));
     }
   }
 
+  // IPN-01: `27CAS`, as the piece's code writes its filing.
+  // IPN-01: where it's filed, for its label: a piece's own filing (RAW-12), else its part's category.
+  const filedCodeOf = (it: StockItem) => {
+    const f = it.filed ?? part.category;
+    return f && tree && tree.year === f.year ? `${String(tree.year).padStart(2, '0')}${pathOf(tree, f.category_id).map((c) => c.code).join('')}` : null;
+  };
+
   async function submit(e: SubmitEvent) {
     e.preventDefault();
     const size = shape ? sizeFrom(shape, sizeMm) : null;
     if (shape && !size) return void (error = 'Give every dimension of the pieces.');
-    if (reserved && !filedCat) return void (error = 'Choose the category the pieces are reserved for.');
-    const own = part.filings.at(-1);
-    const moved = tree && filedCat && (reserved || own?.year !== tree.year || own?.category_id !== filedCat);
+    if (shape && (!tree || !filedCat)) return void (error = 'Choose the category these pieces are filed under.');
     busy = true;
     error = '';
     try {
       const r = await inventory(workspaceId).addStock({
         ...(size ? { size } : {}),
-        ...(size && moved && tree ? { filed: { year: tree.year, category_id: filedCat, reserved } } : {}),
+        ...(size && tree ? { filed: { year: tree.year, category_id: filedCat, reserved } } : {}),
         part_id: part.id,
         revision_id: part.kind === 'designed' ? revision : null,
         ...(mode === 'amount' ? { qty: qty.trim(), unit: qtyUnit.trim() } : { listing_id: listing, packs: packs.trim() }),
@@ -122,6 +128,7 @@
         notes: notes.trim() || undefined,
       });
       useLocation(workspaceId, location);
+      if (shape && filedCat) useFiling(workspaceId, part.id, filedCat);
       const rev = part.revisions.find((x) => x.id === revision);
       useStockPart(workspaceId, { id: part.id, name: part.name, ipn: rev?.ipn ?? part.filings.at(-1)?.ipn ?? '' });
       added = { items: r.items, where: locationOptions(locations).find((o) => o.id === location)?.label ?? '' };
@@ -235,7 +242,7 @@
       ipn: rev?.ipn ?? part.filings.at(-1)?.ipn ?? '',
       revision: rev?.letter ?? null,
       name: part.name,
-      extra: labelExtra(it),
+      extra: labelExtra(it, filedCodeOf(it)),
       detail: labelDetail(it),
     }))}
   />

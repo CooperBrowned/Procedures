@@ -19,7 +19,9 @@ async function setup() {
     expect(r.status, JSON.stringify(r.body)).toBe(201);
     return r.body.part;
   };
-  const add = (body: Record<string, unknown>) => c.post(inv(ws, 'stock'), { location_id: 'root', ...body });
+  const year = (await c.get(inv(ws, 'tree'))).body.tree.year as number;
+  const add = (body: Record<string, unknown>) =>
+    c.post(inv(ws, 'stock'), { location_id: 'root', ...(body.size && !('filed' in body) ? { filed: { year, category_id: 'm-al', reserved: false } } : {}), ...body });
   const op = (item: string, name: string, body: Record<string, unknown> = {}) => c.post(inv(ws, `stock/${item}/${name}`), body);
   const item = async (id: string) => (await c.get(inv(ws, `stock/${id}`))).body;
   return { c, ws, raw, add, op, item };
@@ -29,12 +31,18 @@ const block = (l: string, w: string, h: string) => ({ shape: 'block', l, w, h })
 const plate = (l: string, w: string, t: string) => ({ shape: 'plate', t, outline: [{ x: '0', y: '0', w: l, h: w }] });
 
 describe('Raw material (RAW-01..08)', () => {
-  it('RAW-01/02 a raw part gets an R number and a shape, is counted in pieces and always lot-tracked', async () => {
+  it('RAW-01/02 a raw part gets an M number (no category) and a shape, is counted in pieces and always lot-tracked', async () => {
     const { c, ws, raw, add } = await setup();
     const al = await raw('6061-T6 bar', 'block');
     expect(al).toMatchObject({ kind: 'raw', shape: 'block', tracking: 'lot', form: 'count' });
-    expect(al.filings[0].ipn).toMatch(/^R\d\dMAL_0+1$/);
+    expect(al.filings[0].ipn).toBe('M_00001');
     expect(al.revisions).toEqual([]);
+    // IPN-01: it has no category to move, and a copy needs none.
+    expect((await c.post(inv(ws, `parts/${al.id}/category`), { category_id: 'm-al' })).status).toBe(400);
+    const copy = await c.post(inv(ws, `parts/${al.id}/copy`), { name: '7075 bar' });
+    expect(copy.status).toBe(201);
+    expect(copy.body.summary).toMatchObject({ ipn: 'M_00002', category_code: null });
+    expect((await c.post(inv(ws, `parts/${copy.body.part.id}/void`), { ipn: 'M_00002', reason: 'test copy' })).status).toBe(200);
     // No shape, or a shape on another kind: refused.
     expect((await c.post(inv(ws, 'parts'), { kind: 'raw', name: 'x', category_id: 'm-al', form: 'count', tracking: 'lot' })).status).toBe(400);
     expect((await c.post(inv(ws, 'parts'), { kind: 'catalogue', name: 'x', category_id: 'm-al', form: 'count', tracking: 'none', shape: 'round' })).status).toBe(400);
@@ -131,15 +139,15 @@ describe('Raw material (RAW-01..08)', () => {
     const { c, ws, raw } = await setup();
     await c.post(inv(ws, 'parts'), { kind: 'catalogue', name: 'Nut', category_id: 'm-al', form: 'count', tracking: 'none' });
     let s = (await c.get(inv(ws, 'settings'))).body;
-    expect(s.scheme.raw_letter).toBe('R');
+    expect(s.scheme.raw_letter).toBe('M');
     expect((await c.patch(inv(ws, 'settings'), { ...s.scheme, raw_letter: 'B' })).status).toBe(200);
     expect((await c.patch(inv(ws, 'settings'), { ...s.scheme, raw_letter: 'S' })).status).toBe(400);
-    expect((await c.patch(inv(ws, 'settings'), { ...s.scheme, raw_letter: 'M' })).status, 'M is the mixture letter').toBe(400);
+    expect((await c.patch(inv(ws, 'settings'), { ...s.scheme, raw_letter: 'R' })).status, 'R is the recipe letter').toBe(400);
     expect((await c.patch(inv(ws, 'settings'), { ...s.scheme, designed_letter: 'Q', raw_letter: 'B' })).status).toBe(409);
     const p = await raw('Tube', 'tube');
     expect(p.filings[0].ipn).toMatch(/^B/);
     s = (await c.get(inv(ws, 'settings'))).body;
     expect(s.raw_parts).toBe(1);
-    expect((await c.patch(inv(ws, 'settings'), { ...s.scheme, raw_letter: 'R' })).status).toBe(409);
+    expect((await c.patch(inv(ws, 'settings'), { ...s.scheme, raw_letter: 'M' })).status).toBe(409);
   });
 });

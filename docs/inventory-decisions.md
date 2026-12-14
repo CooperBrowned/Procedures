@@ -122,3 +122,9 @@ Answers from the requirements grilling, in order. This becomes `requirements.md`
 |---|---|---|
 | D85 | Personal workspaces | Made only on request (WS-03 amended). Most people use the app with a team and arrive through an invite link; they should land in that team's workspace and never get, or accidentally make, a personal one. |
 | D86 | UI decisions | Every UI decision passes one test: easy for a new user, not annoying to a veteran. Navigation is designed from mapped task flows (`docs/ui-flows/`), one document per action. |
+
+## Round 8 — category beside the number (2026-12-13)
+
+| # | Topic | Decision |
+|---|---|---|
+| D87 | Category is a field, not part of the number | The IPN is `{kind}_{number}[_{rev}]` (`S_00012_B`, `C_00013`) and never changes. The category is a separate field written beside it, `S_00012_B · 27LAV` (year + codes). **Change category…** moves a part to any leaf of the current year's tree: same number, recorded in history, new labels offered (old ones still scan). Category codes, names and widths are always editable; a category with parts can't be removed or gain sub-categories. Starting a new revision keeps the part's category. Existing parts were renumbered once; old IPNs stay as former IPNs and still find the part. Reason: we already don't re-use the sequential number, so categories can change without changing the part number. Replaces the year-and-codes-in-the-number parts of D23, D33, D48–D50 and D63 (frozen codes, re-filing by new revision or "Re-file to current year", a new IPN per filing). |

@@ -24,16 +24,19 @@
     categoryId = source.categoryId && tree.info[source.categoryId]?.leaf ? source.categoryId : '';
     error = '';
   });
-  const preview = $derived(categoryId ? (source.kind === 'designed' ? (source.isMix ? tree.info[categoryId]?.next_mix : tree.info[categoryId]?.next_designed) : source.kind === 'raw' ? tree.info[categoryId]?.next_raw : tree.info[categoryId]?.next_catalogue) : null);
+  // IPN-01: the number doesn't depend on the category; a material has none.
+  const raw = $derived(source.kind === 'raw');
+  const preview = $derived(source.kind === 'designed' ? (source.isMix ? tree.next_mix : tree.next_designed) : raw ? tree.next_raw : tree.next_catalogue);
+  const code = $derived(!raw && categoryId ? tree.info[categoryId]?.code : null);
 
   async function submit(e: SubmitEvent) {
     e.preventDefault();
     if (!name.trim()) return void (error = 'Give the copy a name.');
-    if (!categoryId) return void (error = 'Pick a category for the copy.');
+    if (!categoryId && !raw) return void (error = 'Pick a category for the copy.');
     busy = true;
     error = '';
     try {
-      const r = await inventory(workspaceId).copy(source.id, { name: name.trim(), category_id: categoryId });
+      const r = await inventory(workspaceId).copy(source.id, { name: name.trim(), ...(raw ? {} : { category_id: categoryId }) });
       open = false;
       router.go(`/w/${workspaceId}/parts/${r.part.id}`);
     } catch (err) {
@@ -47,8 +50,8 @@
 <Dialog bind:open title="Copy to a new part">
   <form class="stack" onsubmit={submit}>
     <label>Name <input bind:value={name} maxlength="200" required /></label>
-    <CategoryPicker tree={tree.tree} bind:value={categoryId} />
-    {#if preview}<p class="small">Will be <strong class="mono">{preview}</strong></p>{/if}
+    {#if !raw}<CategoryPicker tree={tree.tree} bind:value={categoryId} />{/if}
+    {#if preview}<p class="small">Will be <strong class="mono">{[preview, code].filter(Boolean).join(' · ')}</strong></p>{/if}
     <p class="small muted">
       Copies the description, parameters, {source.kind === 'designed' ? 'BOM, ' : ''}notes and alternates. Stock, suppliers and history stay with {source.name}.
     </p>

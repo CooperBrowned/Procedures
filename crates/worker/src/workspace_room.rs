@@ -95,6 +95,8 @@ pub struct PartSummary {
     pub ipn: String,
     pub category_id: String,
     pub year: u8,
+    /// IPN-01: the category as written beside the number (`27CAS`).
+    pub category_code: Option<String>,
     pub is_mix: bool,
     pub tracking: procedures_core::inv::stock::Tracking,
     pub form: procedures_core::inv::units::Form,
@@ -121,10 +123,7 @@ fn ipn_and_letter(p: &Part, rev: Option<&str>) -> (String, String) {
 }
 
 fn summary(p: &Part, updated_ms: u64) -> PartSummary {
-    let (category_id, year) = match p.kind {
-        Kind::Catalogue | Kind::Raw => p.filings.last().map_or((String::new(), 0), |f| (f.category_id.clone(), f.year)),
-        Kind::Designed => p.latest_locked().or(p.revisions.last()).map_or((String::new(), 0), |r| (r.category_id.clone(), r.year)),
-    };
+    let (year, category_id) = p.filed().map_or((0, String::new()), |(y, c)| (y, c.to_string()));
     let price = p.unit_price();
     PartSummary {
         id: p.id.clone(),
@@ -134,6 +133,7 @@ fn summary(p: &Part, updated_ms: u64) -> PartSummary {
         ipn: p.current_ipn().to_string(),
         category_id,
         year,
+        category_code: None,
         is_mix: p.is_mix,
         tracking: p.tracking,
         form: p.effective_form().0,
@@ -172,6 +172,18 @@ pub struct WorkspaceRoom {
     /// INV-04: SQLite rows written while handling the current request (the free plan's daily
     /// budget counts these), reported in `X-Rows-Written`.
     writes: std::cell::Cell<usize>,
+    /// Every year's tree, for writing categories beside part numbers; dropped when one is saved.
+    trees: std::cell::RefCell<Option<std::rc::Rc<Codes>>>,
+}
+
+/// IPN-01: how categories are written beside part numbers (`27CAS`), from every year's tree.
+#[derive(Default)]
+pub(super) struct Codes(BTreeMap<u8, YearTree>);
+
+impl Codes {
+    pub(super) fn of(&self, year: u8, category_id: &str) -> Option<String> {
+        self.0.get(&year).and_then(|t| t.code(category_id))
+    }
 }
 
 /// The DO's SQL storage, counting rows written.
@@ -316,35 +328,50 @@ impl WorkspaceRoom {
             )?;
             sql.exec("INSERT OR REPLACE INTO meta (key, value) VALUES ('edits_v1', '1')", None)?;
         }
-        if sql.exec("SELECT value FROM meta WHERE key = 'mix_letter_v1'", None)?.to_array::<Done>()?.is_empty() {
-            self.renumber_mixes()?;
-            sql.exec("INSERT OR REPLACE INTO meta (key, value) VALUES ('mix_letter_v1', '1')", None)?;
+        if sql.exec("SELECT value FROM meta WHERE key = 'numbers_v3'", None)?.to_array::<Done>()?.is_empty() {
+            self.renumber_parts()?;
+            sql.exec("INSERT OR REPLACE INTO meta (key, value) VALUES ('numbers_v3', '1')", None)?;
         }
         Ok(())
     }
 
-    /// IPN-01: recipes got their own letter after some were made with the designed one. Each is
-    /// renumbered once (same number, mixture letter), keeping the old numbers so labels still scan.
-    fn renumber_mixes(&self) -> Result<()> {
+    /// IPN-01: part numbers lost their year and category (`S26LAV_00012_A` → `S_00012_A`; the
+    /// category is kept beside it, changeable), materials took M and recipes R. Done once per
+    /// workspace: the letters move (unless an admin chose others), every part is renumbered with
+    /// its number kept and its old IPNs kept so labels still scan, each part is filed where its
+    /// number said, and a material's pieces are filed where the material was (RAW-12).
+    fn renumber_parts(&self) -> Result<()> {
         let Some(mut settings) = self.settings()? else { return Ok(()) };
         let s = &mut settings.scheme;
+        let before = s.clone();
+        if s.raw_letter == 'R' && s.designed_letter != 'M' && s.catalogue_letter != 'M' {
+            s.raw_letter = 'M';
+        }
         let taken = [s.designed_letter, s.catalogue_letter, s.raw_letter];
-        if taken.contains(&s.mix_letter) {
-            let free = |c: &char| !taken.contains(c);
-            s.mix_letter = ('M'..='Z').find(free).or_else(|| ('A'..='Z').find(free)).unwrap_or('M');
+        let free = |c: &char| !taken.contains(c);
+        if !free(&s.mix_letter) || (s.mix_letter == 'M' && before.raw_letter == 'R') {
+            s.mix_letter = ('R'..='Z').find(free).or_else(|| ('A'..='Z').find(free)).unwrap_or('R');
+        }
+        if *s != before {
             self.save_settings(&settings)?;
         }
-        let (designed, mix) = (settings.scheme.designed_letter, settings.scheme.mix_letter);
         #[derive(Deserialize)]
         struct Row {
             json: String,
             updated_ms: f64,
         }
-        let rows =
-            self.sql().exec("SELECT json, updated_ms FROM parts WHERE json_extract(json, '$.is_mix') = 1", None)?.to_array::<Row>()?;
+        let rows = self.sql().exec("SELECT json, updated_ms FROM parts", None)?.to_array::<Row>()?;
         for r in rows {
             let mut p: Part = serde_json::from_str(&r.json)?;
-            if p.renumber_mix(designed, mix) {
+            let done = p.renumber(&settings.scheme);
+            if let Some(w) = &done.material_was {
+                let filing = json!({ "year": w.year, "category_id": w.category_id, "reserved": false }).to_string();
+                self.sql().exec(
+                    "UPDATE items SET json = json_set(json, '$.filed', json(?)) WHERE part_id = ? AND json_extract(json, '$.filed') IS NULL",
+                    vec![filing.into(), p.id.as_str().into()],
+                )?;
+            }
+            if done.changed {
                 self.save_part(&p, r.updated_ms as u64)?;
             }
         }
@@ -402,6 +429,7 @@ impl WorkspaceRoom {
     }
 
     fn save_tree(&self, t: &YearTree, archived: bool) -> Result<()> {
+        self.trees.replace(None);
         self.sql().exec(
             "INSERT OR REPLACE INTO trees (year, archived, json) VALUES (?, ?, ?)",
             vec![(t.year as i64).into(), (archived as i64).into(), serde_json::to_string(t)?.into()],
@@ -426,6 +454,37 @@ impl WorkspaceRoom {
         Ok(rows.into_iter().map(|r| (r.category_id, r.n)).collect())
     }
 
+    /// IPN-01: a category as written beside a part number (`27CAS`), from its year's tree.
+    pub(super) fn category_code(&self, year: u8, category_id: &str) -> Result<Option<String>> {
+        Ok(self.codes()?.of(year, category_id))
+    }
+
+    pub(super) fn codes(&self) -> Result<std::rc::Rc<Codes>> {
+        if let Some(c) = self.trees.borrow().as_ref() {
+            return Ok(c.clone());
+        }
+        #[derive(Deserialize)]
+        struct Row {
+            json: String,
+        }
+        let rows: Vec<Row> = self.sql().exec("SELECT json FROM trees", None)?.to_array()?;
+        let mut map = BTreeMap::new();
+        for r in rows {
+            let t: YearTree = serde_json::from_str(&r.json)?;
+            map.insert(t.year, t);
+        }
+        let c = std::rc::Rc::new(Codes(map));
+        self.trees.replace(Some(c.clone()));
+        Ok(c)
+    }
+
+    /// A part's summary for a reply: with its category written as shown.
+    pub(super) fn sum(&self, p: &Part, updated_ms: u64) -> Result<PartSummary> {
+        let mut s = summary(p, updated_ms);
+        s.category_code = self.codes()?.of(s.year, &s.category_id);
+        Ok(s)
+    }
+
     fn load_part(&self, part_id: &str) -> Result<Option<(Part, u64)>> {
         #[derive(Deserialize)]
         struct Row {
@@ -440,7 +499,7 @@ impl WorkspaceRoom {
 
     /// Write a part, its summary columns, every IPN it has, and where it's filed.
     fn save_part(&self, p: &Part, now: u64) -> Result<PartSummary> {
-        let sum = summary(p, now);
+        let sum = self.sum(p, now)?;
         let sql = self.sql();
         sql.exec(
             "INSERT OR REPLACE INTO parts (id, number, kind, name, ipn, category_id, year, obsolete, void, search, updated_ms, json)
@@ -455,7 +514,13 @@ impl WorkspaceRoom {
                 (sum.year as i64).into(),
                 (p.obsolete as i64).into(),
                 (p.void.is_some() as i64).into(),
-                search_text(p).into(),
+                // IPN-01: its category as written (27LAV) finds it too.
+                format!(
+                    "{}{}",
+                    search_text(p),
+                    sum.category_code.as_deref().map(|c| format!(" \u{1f} {}", c.to_lowercase())).unwrap_or_default()
+                )
+                .into(),
                 (now as i64).into(),
                 serde_json::to_string(p)?.into(),
             ],
@@ -465,11 +530,9 @@ impl WorkspaceRoom {
         for ipn in p.all_ipns().into_iter().chain(p.former_ipns.iter().map(|f| f.ipn.as_str())) {
             sql.exec("INSERT OR IGNORE INTO ipns (ipn, part_id) VALUES (?, ?)", vec![ipn.into(), p.id.as_str().into()])?;
         }
-        let filings: Vec<(u8, &str)> = match p.kind {
-            Kind::Catalogue | Kind::Raw => p.filings.iter().map(|f| (f.year, f.category_id.as_str())).collect(),
-            Kind::Designed => p.revisions.iter().map(|r| (r.year, r.category_id.as_str())).collect(),
-        };
-        for (year, cat) in filings {
+        // IPN-06: where it's filed now (a material: nowhere, its pieces are filed instead).
+        sql.exec("DELETE FROM filed WHERE part_id = ?", vec![p.id.as_str().into()])?;
+        if let Some((year, cat)) = p.filed() {
             sql.exec(
                 "INSERT OR IGNORE INTO filed (year, category_id, part_id) VALUES (?, ?, ?)",
                 vec![(year as i64).into(), cat.into(), p.id.as_str().into()],
@@ -932,7 +995,7 @@ impl WorkspaceRoom {
                 if changes_raw
                     && !self.sql().exec("SELECT 1 AS n FROM parts WHERE kind = 'raw' LIMIT 1", None)?.to_array::<Value>()?.is_empty()
                 {
-                    return fail(409, "the raw material letter is fixed once the first raw part exists");
+                    return fail(409, "the material letter is fixed once the first material exists");
                 }
                 if let Some(c) = body.raw_letter {
                     next.scheme.raw_letter = c.to_ascii_uppercase();
@@ -945,7 +1008,7 @@ impl WorkspaceRoom {
                         .to_array::<Value>()?
                         .is_empty()
                 {
-                    return fail(409, "the mixture letter is fixed once the first recipe exists");
+                    return fail(409, "the recipe letter is fixed once the first recipe exists");
                 }
                 if let Some(c) = body.mix_letter {
                     next.scheme.mix_letter = c.to_ascii_uppercase();
@@ -985,22 +1048,29 @@ impl WorkspaceRoom {
                 let year = query("year").and_then(|y| y.parse::<u8>().ok()).unwrap_or(settings.year);
                 let Some((tree, archived)) = self.tree(year)? else { return fail(404, "no tree for that year") };
                 let used = self.used(year)?;
-                // IPN-11: each category's prefix and the next IPN it would produce.
+                // IPN-11: each category's prefix and how it's written beside a part number.
                 let prefixes: BTreeMap<&str, Value> = tree
                     .categories
                     .iter()
-                    .map(|c| {
-                        let leaf = tree.is_leaf(&c.id);
-                        let prefix = tree.prefix(&c.id).unwrap_or_default();
-                        let next = |k: Kind| {
-                            procedures_core::inv::ipn::format_ipn(&settings.scheme, k, &tree, &c.id, settings.next_number, (k == Kind::Designed).then_some("A")).ok()
-                        };
-                        let mix = || procedures_core::inv::ipn::format_part_ipn(&settings.scheme, Kind::Designed, true, &tree, &c.id, settings.next_number, Some("A")).ok();
-                        (c.id.as_str(), json!({ "prefix": prefix, "leaf": leaf, "next_designed": if leaf { next(Kind::Designed) } else { None }, "next_catalogue": if leaf { next(Kind::Catalogue) } else { None }, "next_raw": if leaf { next(Kind::Raw) } else { None }, "next_mix": if leaf { mix() } else { None } }))
-                    })
+                    .map(|c| (c.id.as_str(), json!({ "prefix": tree.prefix(&c.id).unwrap_or_default(), "code": tree.code(&c.id), "leaf": tree.is_leaf(&c.id) })))
                     .collect();
+                // IPN-01: the next part's number, the same whatever its category.
+                let next = |k: Kind, mix: bool| {
+                    procedures_core::inv::ipn::format_part_ipn(
+                        &settings.scheme,
+                        k,
+                        mix,
+                        settings.next_number,
+                        (k == Kind::Designed).then_some("A"),
+                    )
+                    .ok()
+                };
                 reply(
-                    &json!({ "tree": tree, "archived": archived, "current": year == settings.year, "used": used, "info": prefixes, "scheme": settings.scheme }),
+                    &json!({
+                        "tree": tree, "archived": archived, "current": year == settings.year, "used": used, "info": prefixes, "scheme": settings.scheme,
+                        "next_designed": next(Kind::Designed, false), "next_catalogue": next(Kind::Catalogue, false),
+                        "next_raw": next(Kind::Raw, false), "next_mix": next(Kind::Designed, true),
+                    }),
                     200,
                 )
             }
@@ -1011,15 +1081,34 @@ impl WorkspaceRoom {
                 let body: TreeBody = req.json().await?;
                 let old = self.current_tree(&settings)?;
                 let next = YearTree { year: settings.year, level_widths: body.level_widths, categories: body.categories };
-                let used = self.used(settings.year)?;
-                let mut used_ids: BTreeSet<String> = used.keys().cloned().collect();
+                let parts: BTreeSet<String> = self.used(settings.year)?.into_keys().collect();
                 // RAW-12: a category raw pieces are filed in is in use too.
-                used_ids.extend(self.pieces_filed(settings.year)?);
-                if let Err(e) = old.check_edit(&next, &used_ids) {
+                let pieces: BTreeSet<String> = self.pieces_filed(settings.year)?.into_iter().collect();
+                if let Err(e) = old.check_edit(&next, &parts, &pieces) {
                     return fail(400, e.to_string());
                 }
                 let t = now();
                 self.save_tree(&next, false)?;
+                // IPN-01: parts in a category whose code changed are found by the new one.
+                let recoded: Vec<&String> = parts.iter().filter(|c| old.code(c) != next.code(c)).collect();
+                for cat in recoded {
+                    #[derive(Deserialize)]
+                    struct Row {
+                        part_id: String,
+                    }
+                    let rows: Vec<Row> = self
+                        .sql()
+                        .exec(
+                            "SELECT part_id FROM filed WHERE year = ? AND category_id = ?",
+                            vec![(settings.year as i64).into(), cat.as_str().into()],
+                        )?
+                        .to_array()?;
+                    for r in rows {
+                        if let Some((p, u)) = self.load_part(&r.part_id)? {
+                            self.save_part(&p, u)?;
+                        }
+                    }
+                }
                 self.append(
                     &settings,
                     &caller.user_id,
@@ -1104,7 +1193,7 @@ impl WorkspaceRoom {
                         "part" => {
                             if let Some((p, u)) = self.load_part(&e.id)? {
                                 if p.void.is_none() {
-                                    out.push(json!({ "kind": "part", "ms": e.ms, "part": summary(&p, u) }));
+                                    out.push(json!({ "kind": "part", "ms": e.ms, "part": self.sum(&p, u)? }));
                                 }
                             }
                         }
@@ -1200,7 +1289,7 @@ impl WorkspaceRoom {
                         if as_csv {
                             full.push((p, r.updated_ms as u64));
                         } else {
-                            out.push(summary(&p, r.updated_ms as u64));
+                            out.push(self.sum(&p, r.updated_ms as u64)?);
                         }
                         if out.len() + full.len() >= cap as usize {
                             break;
@@ -1208,7 +1297,7 @@ impl WorkspaceRoom {
                     }
                 }
                 if as_csv {
-                    full.sort_by(|a, b| summary(&a.0, a.1).ipn.cmp(&summary(&b.0, b.1).ipn));
+                    full.sort_by(|a, b| a.0.current_ipn().cmp(b.0.current_ipn()));
                     return self.parts_csv(full);
                 }
                 if by_name {
@@ -1288,7 +1377,7 @@ impl WorkspaceRoom {
                             None => None,
                         };
                         return reply(
-                            &json!({ "part": part, "summary": summary(&part, updated), "ipns": ipns, "copied_from": copied_from, "has_stock": self.has_stock(part_id)? }),
+                            &json!({ "part": part, "summary": self.sum(&part, updated)?, "ipns": ipns, "copied_from": copied_from, "has_stock": self.has_stock(part_id)? }),
                             200,
                         );
                     }
@@ -1316,15 +1405,10 @@ impl WorkspaceRoom {
                         };
                         // PART-06: a required parameter can't be cleared while filed where it's required.
                         if b.field == "parameters" {
-                            let (year, category, before, after) = match b.revision_id.as_deref().and_then(|r| part.revision(r)) {
-                                Some(r) => {
-                                    let was = before.revision(&r.id).map(|x| x.parameters.clone()).unwrap_or_default();
-                                    (r.year, r.category_id.clone(), was, r.parameters.clone())
-                                }
-                                None => match part.filings.last() {
-                                    Some(f) => (f.year, f.category_id.clone(), before.parameters.clone(), part.parameters.clone()),
-                                    None => (settings.year, String::new(), vec![], vec![]),
-                                },
+                            let (year, category) = part.filed().map_or((settings.year, String::new()), |(y, c)| (y, c.to_string()));
+                            let (before, after) = match b.revision_id.as_deref().and_then(|r| part.revision(r)) {
+                                Some(r) => (before.revision(&r.id).map(|x| x.parameters.clone()).unwrap_or_default(), r.parameters.clone()),
+                                None => (before.parameters.clone(), part.parameters.clone()),
                             };
                             if let Some((tree, _)) = self.tree(year)? {
                                 if let Err(e) = check_required(&tree.param_templates(&category), &before, &after) {
@@ -1333,7 +1417,7 @@ impl WorkspaceRoom {
                             }
                         }
                         if old == b.value {
-                            return reply(&json!({ "part": part, "summary": summary(&part, updated), "changed": false }), 200);
+                            return reply(&json!({ "part": part, "summary": self.sum(&part, updated)?, "changed": false }), 200);
                         }
                         let new = match &b.revision_id {
                             Some(r)
@@ -1401,7 +1485,7 @@ impl WorkspaceRoom {
                             return part_fail(PartError::Void);
                         }
                         if part.obsolete == b.value {
-                            return reply(&json!({ "part": part, "summary": summary(&part, updated), "changed": false }), 200);
+                            return reply(&json!({ "part": part, "summary": self.sum(&part, updated)?, "changed": false }), 200);
                         }
                         part.obsolete = b.value;
                         ("part.obsolete_set", LedgerBody::PartObsoleteSet { part_id: part.id.clone(), obsolete: b.value })
@@ -1416,15 +1500,29 @@ impl WorkspaceRoom {
                         }
                         ("part.voided", LedgerBody::PartVoided { part_id: part.id.clone(), reason: b.reason.trim().to_string() })
                     }
-                    (Method::Post, ["refile"]) => {
+                    // IPN-01: file it in another category of this year's tree; the number stays.
+                    (Method::Post, ["category"]) => {
                         let b: CategoryBody = req.json().await?;
                         let tree = self.current_tree(&settings)?;
-                        let old_ipn = part.current_ipn().to_string();
-                        let new_ipn = match part.refile(&settings.scheme, &tree, &b.category_id) {
-                            Ok(f) => f.ipn.clone(),
+                        let was = match part.move_to(&tree, &b.category_id) {
+                            Ok(w) => w,
                             Err(e) => return part_fail(e),
                         };
-                        ("part.refiled", LedgerBody::PartRefiled { part_id: part.id.clone(), old_ipn, new_ipn })
+                        let from = match &was {
+                            Some(w) => self.category_code(w.year, &w.category_id)?,
+                            None => None,
+                        };
+                        let to = tree.code(&b.category_id).unwrap_or_default();
+                        (
+                            "part.moved",
+                            LedgerBody::PartMoved {
+                                part_id: part.id.clone(),
+                                from,
+                                to,
+                                from_id: was.map(|w| w.category_id),
+                                to_id: b.category_id.clone(),
+                            },
+                        )
                     }
                     (Method::Get, ["where-used"]) => {
                         // PART-20, BOM-02: every part whose BOM (any revision) uses this one.
@@ -1470,7 +1568,7 @@ impl WorkspaceRoom {
                                 let per_one = per.values().try_fold(Qty::ZERO, |a, q| a.checked_add(*q));
                                 let blanks: Vec<_> = per.keys().filter_map(|(_, b)| *b).collect();
                                 out.push(json!({
-                                    "part": summary(&p, u),
+                                    "part": self.sum(&p, u)?,
                                     "revisions": letters,
                                     "per": per_one,
                                     "enough_for": enough.map(|e| e.to_string()),
@@ -1627,7 +1725,7 @@ impl WorkspaceRoom {
                             let mut rows = Vec::new();
                             for (l, m) in kl.iter().zip(&matched) {
                                 let m = match m {
-                                    Some(id) => self.load_part(id)?.map(|(p, u)| summary(&p, u)),
+                                    Some(id) => self.load_part(id)?.map(|(p, u)| self.sum(&p, u)).transpose()?,
                                     None => None,
                                 };
                                 rows.push(json!({ "line": l, "match": m, "new_name": kicad::suggested_name(l) }));
@@ -1751,27 +1849,20 @@ impl WorkspaceRoom {
                         let tree = self.current_tree(&settings)?;
                         let src = &part;
                         let base = src.latest_locked().or(src.revisions.last());
-                        let category_id = match src.kind {
-                            Kind::Catalogue | Kind::Raw => src.filings.last().map(|f| f.category_id.clone()),
-                            Kind::Designed => base.map(|r| r.category_id.clone()),
-                        }
-                        .filter(|c| tree.get(c).is_some())
-                        .or_else(|| {
-                            // Filed under an older year: the same code path in this year's tree, if any.
-                            let year = match src.kind {
-                                Kind::Catalogue | Kind::Raw => src.filings.last().map(|f| f.year),
-                                Kind::Designed => base.map(|r| r.year),
-                            }?;
+                        // IPN-01: the copy goes where the part is (in this year's tree: the same
+                        // code path if it's filed in an older year's), unless another is chosen.
+                        // A material has no category.
+                        let category_id = src.filed().and_then(|(year, cat)| {
+                            if year == tree.year {
+                                return tree.get(cat).map(|c| c.id.clone());
+                            }
                             let (old_tree, _) = self.tree(year).ok().flatten()?;
-                            let cat = match src.kind {
-                                Kind::Catalogue | Kind::Raw => src.filings.last()?.category_id.clone(),
-                                Kind::Designed => base?.category_id.clone(),
-                            };
-                            let codes: Vec<String> = old_tree.path(&cat)?.iter().map(|c| c.code.clone()).collect();
+                            let codes: Vec<String> = old_tree.path(cat)?.iter().map(|c| c.code.clone()).collect();
                             let refs: Vec<&str> = codes.iter().map(String::as_str).collect();
                             tree.find_by_codes(&refs).map(|c| c.id.clone())
                         });
                         let category_id = match opts.category_id.filter(|c| !c.is_empty()) {
+                            _ if src.kind == Kind::Raw => Some(String::new()),
                             Some(c) if tree.get(&c).is_some() => Some(c),
                             Some(_) => return fail(400, "that category isn't in this year's tree"),
                             None => category_id,
@@ -1837,7 +1928,7 @@ impl WorkspaceRoom {
                     _ => return fail(404, "not found"),
                 };
                 if part == before {
-                    return reply(&json!({ "part": part, "summary": summary(&part, updated), "changed": false }), 200);
+                    return reply(&json!({ "part": part, "summary": self.sum(&part, updated)?, "changed": false }), 200);
                 }
                 let sum = self.save_part(&part, t)?;
                 let audit_details = json!({ "ipn": sum.ipn, "type": body.type_name() });
@@ -1861,7 +1952,7 @@ impl WorkspaceRoom {
 
 impl DurableObject for WorkspaceRoom {
     fn new(state: State, env: Env) -> Self {
-        Self { state, env, writes: std::cell::Cell::new(0) }
+        Self { state, env, writes: std::cell::Cell::new(0), trees: std::cell::RefCell::new(None) }
     }
 
     async fn fetch(&self, req: Request) -> Result<Response> {

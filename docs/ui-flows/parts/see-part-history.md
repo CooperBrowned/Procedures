@@ -6,7 +6,7 @@
 ## Starting point
 
 A value looks wrong ("who changed the lead time?"), or an audit asks for the record of a part's
-changes: created, fields changed, revisions started and locked, obsolete, void, re-filed.
+changes: created, fields changed, revisions started and locked, obsolete, void, category changed.
 
 ## Today
 
@@ -14,7 +14,7 @@ Start: a team member's `/`. Find the part: top-bar search → tap (2 taps).
 
 1. On the part (`Part.svelte`): **⋯ › History** (everyone, viewers included).
 2. Dialog **History**: newest events with what happened ("Changed lead days", "Locked Rev A",
-   "Re-filed from … to …"), old → new values for field changes, who and when.
+   "Moved from 27LAV to 28LAV"), old → new values for field changes, who and when.
 3. **Export CSV** at the top downloads `<name>-history.csv` (When, Who, What, Before, After).
 
 The list updates live while open if someone edits the part.

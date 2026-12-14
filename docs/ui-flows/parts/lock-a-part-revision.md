@@ -28,8 +28,8 @@ Start: a team member's `/`. Find the part: top-bar search → tap (2 taps).
 
 5. **⋯ › Start a new revision** (only when no draft exists). No confirmation. Rev B appears as a
    copy of Rev A, edit mode turns on.
-6. If the year stamp changed since Rev A, dialog **New revision** asks for a category in this
-   year's tree → **Start revision**.
+6. Rev B keeps the part's number (`S_00012_B`) and category, whatever the year stamp; moving
+   it is **⋯ › Change category…** (IPN-01).
 7. An abandoned draft: **Mark inactive** in the revision bar.
 
 **Taps:** lock 4 (search, result, Lock, confirm) · next revision 4 (search, result, ⋯, Start a new
@@ -57,8 +57,7 @@ revision) · **Screens:** 2 + dialog
    ✗ "2 BOM lines use draft revisions: Fin can (Rev B draft), Motor mount (Rev A draft)", each a
    link. The confirm button is disabled until everything is ✓, and says **Lock Rev A. This cannot
    be undone.**
-4. **Start Rev B…** confirms once (PART-14 text) and opens Rev B in edit mode. The year-change
-   category step joins the same dialog when needed.
+4. **Start Rev B…** confirms once (PART-14 text) and opens Rev B in edit mode.
 5. After locking, the "procedures still make an older revision" banner stays as today.
 
 **Taps:** lock 4 (search, result, Lock, confirm) · next revision 4 (search, result, Start Rev B,

@@ -57,7 +57,7 @@ category edits (in-app links and closing the tab do).
 | The mix checkbox is offered for catalogue parts (PART-03 says designed only). | New part dialog | [create a catalogue part](parts/create-a-catalogue-part.md) |
 | The digits box allows 3–9, but the server accepts 4–6. | `Categories.svelte` | [part numbering settings](workspace/part-numbering-settings.md) |
 | The new-year box looks pre-filled (it's a placeholder), so **Start new year** stays disabled until you type. | `Categories.svelte` | [start a new year](parts/start-a-new-year.md) |
-| ~~Unsaved category edits are lost without warning.~~ Each change now saves from its own dialog; frozen codes show 🔒 instead of failing on save. | `Categories.svelte` | [set up categories](parts/set-up-categories.md) |
+| ~~Unsaved category edits are lost without warning.~~ Each change now saves from its own dialog; codes can always be edited, so nothing fails on save for a locked code. | `Categories.svelte` | [set up categories](parts/set-up-categories.md) |
 | Empty Parts and Stock pages say "set up categories first" / "add from a part" with no button. | `Parts.svelte`, `Stock.svelte` | [set up categories](parts/set-up-categories.md), [add stock](stock/add-stock-that-arrived.md) |
 | A Damaged item offers **Use up…**, which the server refuses. | `StockItem.svelte` | [use stock](stock/use-stock.md) |
 | Stock **Export CSV** ignores the search, location and status filters. | `Stock.svelte` | [export stock](stock/export-stock.md) |
@@ -185,7 +185,7 @@ category edits (in-app links and closing the tab do).
 | [Decode a part number](parts/decode-a-part-number.md) | 5 + scroll | 1 | Tap a part number to decode it |
 | [Copy a part](parts/copy-a-part.md) | 7 | 5 | Prefilled New part dialog |
 | [See part history](parts/see-part-history.md) | 4 | 3 | "Last changed by"; readable diffs |
-| [Start a new year](parts/start-a-new-year.md) | 8 | 4 · 2 | January line in Needs attention; bulk re-file |
+| [Start a new year](parts/start-a-new-year.md) | 8 | 4 · 2 | January line in Needs attention; bulk change category |
 
 ### Stock, locations and labels
 
