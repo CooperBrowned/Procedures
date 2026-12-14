@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from '../lib/components/Icon.svelte';
   import SortSelect from '../lib/components/SortSelect.svelte';
   import { onDestroy } from 'svelte';
   import { isNoAccess, workspaces, type WorkspaceDetail } from '../lib/api';
@@ -91,7 +92,7 @@
   // as drill-down rows, with breadcrumbs back up. Search ignores the drill-down position's rows.
   const crumbs = $derived(tree && category ? pathOf(tree.tree, category) : []);
   const subcats = $derived(
-    tree && !q.trim()
+    tree && !q.trim() && kind !== 'raw'
       ? childrenOf(tree.tree, category || null).map((c) => ({
           id: c.id,
           name: c.name,
@@ -100,7 +101,7 @@
         }))
       : [],
   );
-  const recent = $derived(!q.trim() && !category ? recentOpenedParts(id) : []);
+  const recent = $derived(!q.trim() && !category && kind !== 'raw' ? recentOpenedParts(id) : []);
   const filterCount = $derived((kind ? 1 : 0) + (showObsolete ? 1 : 0) + (showVoid ? 1 : 0));
   // Desktop: the search box has focus (a phone keyboard would cover the list).
   function autofocusFine(el: HTMLInputElement) {
@@ -108,7 +109,7 @@
   }
 
   const catName = (p: PartSummary) => (tree && tree.tree.year === p.year ? (pathOf(tree.tree, p.category_id).at(-1)?.name ?? '') : '');
-  const formIcon = (f: string) => FORMS.find((x) => x.value === f)?.icon ?? '#';
+  const formIcon = (f: string) => FORMS.find((x) => x.value === f)?.icon ?? 'count';
 
   // TRC-05/06/07
   // Home's Get started links here with ?import=1.
@@ -181,6 +182,13 @@
       <SortSelect options={PART_SORTS} label="Sort parts" value={sort} onchange={(v) => setParam('sort', v)} />
     </div>
 
+    {#if kind === 'raw' && !category}
+      <nav class="crumbs small" aria-label="Category">
+        <a href={`/w/${id}/parts`} onclick={(e) => { e.preventDefault(); setParam('kind', null, { push: true }); }}>All parts</a>
+        <span aria-hidden="true">›</span>
+        <span aria-current="page">Materials</span>
+      </nav>
+    {/if}
     {#if crumbs.length}
       <nav class="crumbs small" aria-label="Category">
         <a href={`/w/${id}/parts`} onclick={(e) => { e.preventDefault(); setParam('category', null, { push: true }); }}>All parts</a>
@@ -206,6 +214,19 @@
             </a>
           </li>
         {/each}
+        {#if !category && tree}
+          <!-- RAW-12: materials have no category; they get a row of their own, marked by shape rather than a code. -->
+          <li>
+            <a class="item" href={`/w/${id}/parts?kind=raw`} data-testid="materials-row" onclick={(e) => { e.preventDefault(); setParam('kind', 'raw', { push: true }); }}>
+              <span class="item-icon is-material" aria-hidden="true"><Icon name="block" size={18} /></span>
+              <span class="item-text">
+                <span class="item-name">Materials</span>
+                <span class="item-meta">{tree.materials} material{tree.materials === 1 ? '' : 's'} · stock you cut parts from</span>
+              </span>
+              <span class="chevron" aria-hidden="true">›</span>
+            </a>
+          </li>
+        {/if}
       </ul>
     {/if}
 
@@ -262,7 +283,7 @@
         {#each parts as p (p.id)}
           <li>
             <a class="item" href={`/w/${id}/parts/${p.id}`} onclick={navigate}>
-              <span class="item-icon" aria-hidden="true" title={p.form}>{formIcon(p.form)}</span>
+              <span class="item-icon" class:is-material={!!p.shape} aria-hidden="true" title={p.shape ?? p.form}><Icon name={p.shape ?? formIcon(p.form)} size={18} /></span>
               <span class="item-text">
                 <span class="item-title-line">
                   <span class="item-name">{p.name}</span>

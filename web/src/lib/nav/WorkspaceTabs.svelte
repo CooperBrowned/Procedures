@@ -5,7 +5,8 @@
   import type { WorkspaceSummary } from '../api';
   import { tabOfPath } from '../workspace/current.svelte';
 
-  // docs/ui-flows/navigation.md §3: Home · Procedures · Parts · Stock · More. A row under the top
+  // docs/ui-flows/navigation.md §3: Home · Procedures · Runs · Parts · Stock · More: each kind of
+  // thing next to its instances (a procedure and its runs, a part and its stock). A row under the top
   // bar on desktop; a bar at the bottom of a phone's screen, where a thumb reaches (UI-02).
   let { ws }: { ws: WorkspaceSummary } = $props();
 
@@ -34,6 +35,10 @@
     <a href={`${base}/procedures`} aria-current={tab === 'procedures' ? 'page' : undefined} onclick={navigate}>
       <Icon name="procedures" size={24} weight={2} />
       <span>Procedures</span>
+    </a>
+    <a href={`${base}/runs`} aria-current={tab === 'runs' ? 'page' : undefined} onclick={navigate}>
+      <Icon name="runs" size={24} weight={2} />
+      <span>Runs</span>
     </a>
     <a href={`${base}/parts`} aria-current={tab === 'parts' ? 'page' : undefined} onclick={navigate}>
       <Icon name="parts" size={24} weight={2} />

@@ -67,6 +67,8 @@ export interface TreeResponse {
   archived: boolean;
   current: boolean;
   used: Record<string, number>;
+  /** RAW-12: how many (non-void) materials there are; they have no category of their own. */
+  materials: number;
   info: Record<string, CategoryInfo>;
   scheme: Scheme;
   /** IPN-01: the next part's number, the same whatever its category (`S_00012_A`, `M_00006`). */
@@ -894,12 +896,12 @@ export function inventory(ws: string) {
 
 // ---- Presentation helpers --------------------------------------------------------------------
 
-/** UNIT-01: the four forms, with the icon, short label and the longer hover explanation. */
+/** UNIT-01: the four forms, with the icon (an Icon.svelte name), short label and the longer hover explanation. */
 export const FORMS: { value: Form; label: string; icon: string; unit: string; help: string }[] = [
-  { value: 'count', label: 'Count', icon: '#', unit: 'ea', help: 'Counted in whole items: bolts, boards, motors. Can also be entered by weight once the unit mass is set.' },
-  { value: 'length', label: 'Length', icon: '↔', unit: 'm', help: 'Bar, rod, tube, wire, filament, tape. Stored in metres; cutting 300 mm off a 1 m bar leaves the same bar at 700 mm.' },
-  { value: 'area', label: 'Area', icon: '▦', unit: 'm²', help: 'Sheet, plate, fabric, film. Stored in square metres.' },
-  { value: 'liquid', label: 'Liquid', icon: '💧', unit: 'g', help: 'Resin, solvent, oil. Stored and shown by mass (grams); can be entered by volume once the density is set.' },
+  { value: 'count', label: 'Count', icon: 'count', unit: 'ea', help: 'Counted in whole items: bolts, boards, motors. Can also be entered by weight once the unit mass is set.' },
+  { value: 'length', label: 'Length', icon: 'length', unit: 'm', help: 'Bar, rod, tube, wire, filament, tape. Stored in metres; cutting 300 mm off a 1 m bar leaves the same bar at 700 mm.' },
+  { value: 'area', label: 'Area', icon: 'area', unit: 'm²', help: 'Sheet, plate, fabric, film. Stored in square metres.' },
+  { value: 'liquid', label: 'Liquid', icon: 'liquid', unit: 'g', help: 'Resin, solvent, oil. Stored and shown by mass (grams); can be entered by volume once the density is set.' },
 ];
 
 export const TRACKING: { value: Tracking; label: string; help: string }[] = [

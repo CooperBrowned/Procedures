@@ -227,6 +227,6 @@
     bind:open={labelOpen}
     workspaceId={id}
     title={`Label: ${view.location.name}`}
-    records={[{ kind: 'location', id: view.location.id, ipn: '', revision: null, name: view.location.name, extra: view.path.length > 1 ? view.path.slice(0, -1).join(' › ') : null }]}
+    records={[{ kind: 'location', id: view.location.id, ipn: '', name: view.location.name, extra: view.path.length > 1 ? view.path.slice(0, -1).join(' › ') : null }]}
   />
 {/if}

@@ -166,6 +166,6 @@
     bind:open={labelOpen}
     {workspaceId}
     title={`Label: ${view.part?.name ?? 'Part'} ${pieceCode(leftover) ?? ''}`}
-    records={[{ kind: 'item', id: leftover.id, ipn: view.ipn, revision: null, name: view.part?.name ?? 'Part', extra: labelExtra(leftover), detail: labelDetail(leftover) }]}
+    records={[{ kind: 'item', id: leftover.id, ipn: view.ipn, name: view.part?.name ?? 'Part', code: pieceCode(leftover), extra: labelExtra(leftover), detail: labelDetail(leftover) }]}
   />
 {/if}

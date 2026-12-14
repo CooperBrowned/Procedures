@@ -35,7 +35,10 @@ to.
 
 ## 3. Workspace tabs
 
-**Home · Procedures · Parts · Stock · More**
+**Home · Procedures · Runs · Parts · Stock · More**
+
+Each kind of thing sits next to its instances: a procedure and its runs, a part and its stock. The
+icons say the same: a checklist and a stack of checklists, a machined block and a pile of blocks.
 
 - **Desktop:** a row under the top bar.
 - **Phone:** a bar at the bottom of the screen, where a thumb reaches (UI-02), with an icon and a
@@ -43,8 +46,8 @@ to.
 - Hidden on the run page, in the procedure draft editor and in a preview run. Those have their own
   bottom bars, and the screen belongs to the work.
 - A tab stays highlighted on the pages under it: a part's page highlights **Parts**.
-- **Procedures** has a **Procedures | Runs** switch. **Runs** is the whole workspace's runs (open,
-  assigned, overdue, done), so a lead can see everything in one place.
+- **Runs** is the whole workspace's runs (open, assigned, overdue, done), so a lead can see
+  everything in one place. A run's page highlights it.
 - **Parts** opens on the category tree plus **Recent parts**, with search and filters on top
   (IPN-11), and **All parts** for the flat list.
 - **Stock** opens on the stock list, with a **By location** view (a drill-down that carries the
@@ -123,7 +126,7 @@ itself, greyed with "Needs a connection", instead of failing after you tap.
 
 | Today | Proposed |
 |---|---|
-| Tabs **Personal · Workspaces · Shared with me** | The workspace switcher, then **Home · Procedures · Parts · Stock · More** |
+| Tabs **Personal · Workspaces · Shared with me** | The workspace switcher, then **Home · Procedures · Runs · Parts · Stock · More** |
 | Personal workspace at `/`, made for everyone | `/w/:id` like any other, made only on request |
 | `/` shows the personal workspace | `/` goes to the last workspace used |
 | Workspace page = its procedure list, plus small links to Members, Parts and Stock | Workspace **Home**, plus a **Procedures** tab with a **Runs** view |

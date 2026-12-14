@@ -44,6 +44,19 @@ impl Series {
         digits.parse().ok().filter(|n| *n > 0)
     }
 
+    /// A code given in an older, zero-padded format, written the current way: `SN004` → `SN4`,
+    /// `L0007-1` → `LT7-1`, `B0012` → `B12`. None when it's already current or isn't one of
+    /// this series' codes (a serial someone typed, like `SN-ab12`).
+    pub fn modernize(self, s: &str) -> Option<String> {
+        let (head, tail) = s.split_once('-').map_or((s, None), |(h, t)| (h, Some(t)));
+        let mut out = self.format(self.parse(head)?);
+        if let Some(t) = tail {
+            out.push('-');
+            out.push_str(t);
+        }
+        (out != s).then_some(out)
+    }
+
     /// The next number after the ones already issued for a part.
     pub fn next<'a>(self, issued: impl IntoIterator<Item = &'a str>) -> String {
         let max = issued.into_iter().filter_map(|s| self.parse(s)).max().unwrap_or(0);
@@ -134,6 +147,16 @@ mod tests {
         assert_eq!(Series::Lot.parse("LT0"), None);
         assert_eq!(Series::Serial.parse("SN-004"), None);
         assert_eq!(Series::Serial.parse("LT4"), None);
+        // Codes given in the old formats are rewritten once (an offcut keeps its piece number).
+        assert_eq!(Series::Serial.modernize("SN001").as_deref(), Some("SN1"));
+        assert_eq!(Series::Lot.modernize("L0003").as_deref(), Some("LT3"));
+        assert_eq!(Series::Lot.modernize("L0003-2").as_deref(), Some("LT3-2"));
+        assert_eq!(Series::Lot.modernize("LT03").as_deref(), Some("LT3"));
+        assert_eq!(Series::Batch.modernize("B0012").as_deref(), Some("B12"));
+        for current in ["SN1", "LT3-2", "SN-ab12", "LOT42", "fin stock"] {
+            assert_eq!(Series::Serial.modernize(current), None, "{current}");
+            assert_eq!(Series::Lot.modernize(current), None, "{current}");
+        }
     }
 
     #[test]

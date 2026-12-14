@@ -106,19 +106,21 @@ export function workspaceOfPath(path: string): string | null {
   return m ? decodeURIComponent(m[1]!) : null;
 }
 
-export type WsTab = 'home' | 'procedures' | 'parts' | 'stock' | 'more';
+export type WsTab = 'home' | 'procedures' | 'runs' | 'parts' | 'stock' | 'more';
 
 /** Which workspace tab a path belongs under (§3), or null for pages outside the tabs. */
 export function tabOfPath(path: string): WsTab | null {
-  if (/^\/(p|f|r)\//.test(path)) return 'procedures';
+  if (/^\/(p|f)\//.test(path)) return 'procedures';
+  if (/^\/r\//.test(path)) return 'runs';
   const m = /^\/w\/[^/]+(?:\/([^/]+))?/.exec(path);
   if (!m) return null;
   switch (m[1]) {
     case undefined:
       return 'home';
     case 'procedures':
-    case 'runs':
       return 'procedures';
+    case 'runs':
+      return 'runs';
     case 'parts':
       return 'parts';
     case 'stock':
@@ -139,6 +141,8 @@ export function sameTabIn(id: string, path: string): string {
   switch (tabOfPath(path)) {
     case 'procedures':
       return `/w/${id}/procedures`;
+    case 'runs':
+      return `/w/${id}/runs`;
     case 'parts':
       return `/w/${id}/parts`;
     case 'stock':

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from '../lib/components/Icon.svelte';
   import NewProcedureDialog from '../lib/components/NewProcedureDialog.svelte';
   import { onDestroy, tick } from 'svelte';
   import { isNoAccess, workspaces, type Member, type WorkspaceDetail } from '../lib/api';
@@ -20,7 +21,7 @@
   import CategoryPicker from '../lib/inventory/CategoryPicker.svelte';
   import LiveField from '../lib/inventory/LiveField.svelte';
   import SuppliersDialog from '../lib/inventory/SuppliersDialog.svelte';
-  import { blankText, DEFAULT_KERF_MM, fmtLen, labelDetail, labelExtra, lenIn, lenUnit, parseLen, shapeInfo } from '../lib/inventory/raw';
+  import { blankText, DEFAULT_KERF_MM, fmtLen, labelDetail, labelExtra, pieceCode, lenIn, lenUnit, parseLen, shapeInfo } from '../lib/inventory/raw';
   import { navigate, router } from '../lib/router.svelte';
   import { formatTime } from '../lib/time';
   import { confirmAction, feedback } from '../lib/ui/feedback.svelte';
@@ -252,8 +253,8 @@
   const moveLabels = $derived(
     part && detail
       ? [
-          { kind: 'part' as const, id: part.id, ipn: detail.summary.ipn, revision: part.kind === 'designed' ? (detail.summary.revision ?? null) : null, name: part.name, extra: detail.summary.category_code },
-          ...move.items.map((v) => ({ kind: 'item' as const, id: v.item.id, ipn: v.ipn, revision: v.letter ?? null, name: part!.name, extra: labelExtra(v.item, v.filed_code), detail: labelDetail(v.item) })),
+          { kind: 'part' as const, id: part.id, ipn: detail.summary.ipn, name: part.name, extra: detail.summary.category_code },
+          ...move.items.map((v) => ({ kind: 'item' as const, id: v.item.id, ipn: v.ipn, name: part!.name, code: pieceCode(v.item), extra: labelExtra(v.item, v.filed_code), detail: labelDetail(v.item) })),
         ]
       : [],
   );
@@ -429,7 +430,7 @@
         <span class="tag">{part!.is_mix ? 'Recipe' : part!.kind === 'designed' ? 'Designed' : part!.kind === 'raw' ? 'Raw material' : 'Catalogue'}</span>
       {/snippet}
       {#snippet meta()}
-        <span class="mono" data-testid="ipn">{rev ? rev.ipn : detail!.summary.ipn}</span>{#if detail!.summary.category_code}<span class="mono" data-testid="part-category" title={categoryPath || undefined}> · {detail!.summary.category_code}</span>{/if}
+        <span class="mono" data-testid="ipn">{rev ? rev.ipn : detail!.summary.ipn}</span>{#if detail!.summary.category_code}<span class="mono" data-testid="part-category" title={categoryPath || undefined}>{' · '}{detail!.summary.category_code}</span>{/if}
         {#if formerIpns.length}<span class="small muted" title="Older numbers that still find it: from before part numbers dropped the category, or from the system it was imported from"> · was <span class="mono">{formerIpns.join(', ')}</span></span>{/if}
         {#if detail!.copied_from}<span class="small"> · copied from <a href={`/w/${id}/parts/${detail!.copied_from.id}`} onclick={navigate}>{detail!.copied_from.name}</a></span>{/if}
         {#if part!.imported_from}<span class="small"> · imported from <span class="mono">{part!.imported_from.ipn}</span>{part!.imported_from.workspace_name ? ` in ${part!.imported_from.workspace_name}` : ''}</span>{/if}
@@ -523,7 +524,7 @@
         {#if raw}
           <!-- RAW-01/02: a shape instead of a unit form; always lot-tracked. -->
           <dt>Shape</dt>
-          <dd data-testid="shape">{shapeInfo(part.shape!).icon} {shapeInfo(part.shape!).label} <span class="small muted">(counted in pieces, each with its size)</span></dd>
+          <dd data-testid="shape"><span class="with-icon"><Icon name={shapeInfo(part.shape!).icon} size={18} /> {shapeInfo(part.shape!).label}</span> <span class="small muted">(counted in pieces, each with its size)</span></dd>
           <dt>Tracking</dt><dd>Lot <span class="small muted">(an offcut is its lot and a piece number: LT3-1)</span></dd>
         {:else}
         <dt>Unit form</dt>
@@ -531,10 +532,10 @@
           {#if (designed ? revEditable : partEditable) && !detail.has_stock && (!designed || part.is_mix || body?.form !== 'count')}
             <select aria-label="Unit form" value={body?.form} onchange={(e) => save('form', designed)((e.currentTarget as HTMLSelectElement).value).catch((err) => feedback.toast(err.message, 'error'))}>
               <!-- PART-02: a designed part is counted (one made before keeps its form until changed). -->
-              {#each FORMS.filter((f) => !designed || part!.is_mix || f.value === 'count' || f.value === body?.form) as f (f.value)}<option value={f.value}>{f.icon} {f.label}</option>{/each}
+              {#each FORMS.filter((f) => !designed || part!.is_mix || f.value === 'count' || f.value === body?.form) as f (f.value)}<option value={f.value}>{f.label}</option>{/each}
             </select>
           {:else}
-            {formInfo?.icon} {formInfo?.label} <span class="small muted">({formInfo?.unit})</span>
+            <span class="with-icon">{#if formInfo}<Icon name={formInfo.icon} size={18} />{/if} {formInfo?.label}</span> <span class="small muted">({formInfo?.unit})</span>
           {/if}
         </dd>
         <dt>Tracking</dt>
@@ -672,7 +673,7 @@
       bind:open={labelOpen}
       workspaceId={id}
       title={`Label: ${part.name}`}
-      records={[{ kind: 'part', id: part.id, ipn: rev ? rev.ipn : detail.summary.ipn, revision: rev?.letter ?? null, name: part.name, extra: detail.summary.category_code }]}
+      records={[{ kind: 'part', id: part.id, ipn: rev ? rev.ipn : detail.summary.ipn, name: part.name, extra: detail.summary.category_code }]}
     />
     <LabelDialog bind:open={moveLabelOpen} workspaceId={id} title={`New labels: ${part.name}`} records={moveLabels} />
 

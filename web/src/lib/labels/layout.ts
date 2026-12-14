@@ -7,10 +7,14 @@ export interface LabelData {
   id: string;
   /** The short link the QR code opens (LBL-01). */
   url: string;
+  /** The part number, which carries the revision (`S_00012_A`), so no revision line is printed. */
   ipn: string;
-  revision: string | null;
+  /** What tells this one apart from others with the same IPN: a serial, lot or piece (`SN1`,
+   * `LT3-1`). IPN and code are what's needed to look it up, so each gets a line of its own. */
+  code?: string | null;
   name: string;
-  /** Serial or lot number, or a location's path. */
+  /** Nice to have, under those: the category or filing (`27CAS`), a piece's own name and size;
+   * a location's path. */
   extra?: string | null;
   /** A last small line where there's room: a raw piece's supplier and date received (RAW-07). */
   detail?: string | null;
@@ -96,7 +100,7 @@ function qrShapes(url: string, x: number, y: number, side: number): Shape[] {
   return qrRuns(m).map((r) => ({ t: 'rect' as const, x: x + (r.x + quiet) * cell, y: y + (r.y + quiet) * cell, w: r.w * cell, h: cell }));
 }
 
-/** One label at (x, y): QR on the left, IPN, revision and name on the right. */
+/** One label at (x, y): QR on the left; on the right the IPN and code, then the nice-to-haves. */
 export function labelShapes(l: LabelData, size: Size, x = 0, y = 0, qr = true): Shape[] {
   const pad = Math.min(2, size.h * 0.08);
   const side = qr ? size.h - pad * 2 : 0;
@@ -112,10 +116,11 @@ export function labelShapes(l: LabelData, size: Size, x = 0, y = 0, qr = true): 
     cy += s * 1.3;
   };
   // The IPN is what people read off a shelf: shrink it to fit rather than cut it.
-  if (l.ipn) line(l.ipn, Math.max(small * 0.8, Math.min(big, tw / (l.ipn.length * MONO_ADVANCE))), true, true);
+  const shrink = (t: string, s: number) => Math.max(small * 0.8, Math.min(s, tw / (t.length * MONO_ADVANCE)));
+  if (l.ipn) line(l.ipn, shrink(l.ipn, big), true, true);
   else line(l.name, big, true, false);
-  if (l.revision) line(`Rev ${l.revision}`, small, false, false);
-  if (l.extra) line(l.extra, small, true, true);
+  if (l.code) line(l.code, shrink(l.code, big * 0.85), true, true);
+  if (l.extra) line(l.extra, small, false, false);
   // The name gets whatever lines are left, up to two (one when there's a detail line after it).
   const room = Math.floor((y + size.h - pad - cy) / (small * 1.3)) + 1;
   const detail = l.detail && room >= 2 ? l.detail : null;
@@ -182,7 +187,7 @@ export function toSvg(ps: Page[]): string {
   return `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="${r3(w)}mm" height="${r3(h)}mm" viewBox="0 0 ${r3(w)} ${r3(h)}">${body}</svg>\n`;
 }
 
-/** LBL-02 .txt: IPN, revision and name, tab-separated, one label per line. */
+/** LBL-02 .txt: IPN, code, name and the rest, tab-separated, one label per line. */
 export function toText(labels: LabelData[]): string {
-  return labels.map((l) => [l.ipn, l.revision ?? '', l.name, l.extra ?? '', ...(l.detail ? [l.detail] : [])].map((x) => x.replace(/[\t\r\n]+/g, ' ')).join('\t')).join('\n') + '\n';
+  return labels.map((l) => [l.ipn, l.code ?? '', l.name, l.extra ?? '', ...(l.detail ? [l.detail] : [])].map((x) => x.replace(/[\t\r\n]+/g, ' ')).join('\t')).join('\n') + '\n';
 }

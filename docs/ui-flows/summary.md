@@ -231,8 +231,8 @@ category edits (in-app links and closing the tab do).
   `/make`).
 - **Start run** shows "✓ Stock for N runs" or "Short for this run: …" for procedures that make or use
   parts. Name, deadline and people sit under **More options**; focus starts on **Start run**.
-- **Runs view** at `/w/:id/runs` (`GET /api/workspaces/:id/runs`), reached by the Procedures | Runs
-  switch: Open/Completed, assigned to me/nobody, overdue, with issues; filters remembered. Home's
+- **Runs view** at `/w/:id/runs` (`GET /api/workspaces/:id/runs`), reached by the **Runs** tab
+  (a Procedures | Runs switch until 2026-12-13): Open/Completed, assigned to me/nobody, overdue, with issues; filters remembered. Home's
   Needs attention counts the workspace's overdue runs and runs with issues, each linking to the
   filtered view.
 - **After completion:** each made item is linked, with **Print label(s)**. What's made goes to the

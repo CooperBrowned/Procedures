@@ -10,10 +10,10 @@ const label: LabelData = {
   kind: 'item',
   id: 'x',
   url: 'https://procedures.example.test/q/ab3k9mzt',
-  ipn: 'S26EPW_00002_A',
-  revision: 'A',
+  ipn: 'S_00002_A',
+  code: 'SN1',
   name: 'Battery pack <4S> & harness',
-  extra: 'SN001',
+  extra: '27EPW',
 };
 
 describe('labels (LBL-01..03)', () => {
@@ -36,12 +36,14 @@ describe('labels (LBL-01..03)', () => {
     expect(jsQR(px, side, side)?.data).toBe(label.url);
   });
 
-  it('LBL-02 SVG, PDF and text show the IPN, revision and name at the label size', () => {
+  it('LBL-02 SVG, PDF and text show the IPN, the serial and the rest at the label size', () => {
     const size = sizeOf('dk62');
     const svg = toSvg(pages([label], size));
     expect(svg).toContain('width="62mm" height="29mm"');
-    expect(svg).toContain('>S26EPW_00002_A<');
-    expect(svg).toContain('>Rev A<');
+    expect(svg).toContain('>S_00002_A<');
+    expect(svg).toContain('>SN1<');
+    expect(svg).toContain('>27EPW<');
+    expect(svg).not.toContain('Rev ');
     expect(svg).toContain('&lt;4S&gt;');
     expect(svg).toContain('&amp; harness');
     expect(svg).not.toContain('<4S>');
@@ -52,7 +54,7 @@ describe('labels (LBL-01..03)', () => {
       if (s.t === 'rect') expect(s.x + s.w).toBeLessThanOrEqual(62);
     }
 
-    const pdf = strFromU8(toPdf(pages([label, { ...label, extra: 'SN002' }], size)));
+    const pdf = strFromU8(toPdf(pages([label, { ...label, code: 'SN2' }], size)));
     expect(pdf.startsWith('%PDF-1.4\n')).toBe(true);
     expect(pdf).toContain('/Count 2');
     expect(pdf).toContain('/MediaBox [0 0 175.748 82.205]');
@@ -61,21 +63,21 @@ describe('labels (LBL-01..03)', () => {
     const entries = pdf.slice(xref).split('\n').slice(3).filter((l) => / n $/.test(l));
     entries.forEach((e, i) => expect(pdf.slice(Number(e.slice(0, 10)), Number(e.slice(0, 10)) + 12)).toMatch(new RegExp(`^${i + 1} 0 obj`)));
 
-    expect(toText([label])).toBe('S26EPW_00002_A\tA\tBattery pack <4S> & harness\tSN001\n');
+    expect(toText([label])).toBe('S_00002_A\tSN1\tBattery pack <4S> & harness\t27EPW\n');
     expect(toSvg([qrOnlyPage(label.url)])).toContain('width="30mm"');
   });
 
   it('LBL-02 a sheet holds 30 labels a page', () => {
-    const many = Array.from({ length: 31 }, (_, i) => ({ ...label, extra: `SN${String(i + 1).padStart(3, '0')}` }));
+    const many = Array.from({ length: 31 }, (_, i) => ({ ...label, code: `SN${i + 1}` }));
     const ps = pages(many, sizeOf('avery5160'));
     expect(ps).toHaveLength(2);
     expect(ps[0]!.w).toBeCloseTo(215.9);
     const texts = ps[1]!.shapes.filter((s) => s.t === 'text').map((s) => (s.t === 'text' ? s.text : ''));
-    expect(texts).toContain('SN031');
+    expect(texts).toContain('SN31');
   });
 
   it('LBL-03 3D text is a closed mesh at 4 mm cap height and the chosen thickness', () => {
-    expect(textLines(label)).toEqual(['S26EPW_00002_A', 'REV A', 'SN001', 'Battery pack <4S> & harness']);
+    expect(textLines(label)).toEqual(['S_00002_A', 'SN1', '27EPW', 'Battery pack <4S> & harness']);
     const one = triangles(dots(['H']), 0.2);
     const zs = one.flatMap((t) => t.map((p) => p[2]));
     const ys = one.flatMap((t) => t.map((p) => p[1]));
@@ -83,7 +85,7 @@ describe('labels (LBL-01..03)', () => {
     expect(Math.min(...zs)).toBe(0);
     expect(Math.max(...ys) - Math.min(...ys)).toBeCloseTo(CAP_HEIGHT);
 
-    const tris = labelMesh([label, { ...label, extra: 'SN002' }], 0.1);
+    const tris = labelMesh([label, { ...label, code: 'SN2' }], 0.1);
     // Closed and consistently wound: every directed edge has its reverse, as often.
     const edges = new Map<string, number>();
     const key = (a: number[], b: number[]) => `${a.map((x) => x.toFixed(4))}|${b.map((x) => x.toFixed(4))}`;

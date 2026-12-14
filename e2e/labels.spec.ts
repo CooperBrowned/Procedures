@@ -59,6 +59,17 @@ test('lbl_02 print a label, open its QR link, find it, and scan to move', async 
   expect((await svg).suggestedFilename()).toBe(`${part.summary.ipn}_${part.summary.category_code}.svg`);
   await page.keyboard.press('Escape');
 
+  // LBL-02: an item's label: IPN and serial on lines of their own, no revision line.
+  await page.goto(`/w/${ws}/stock/${item.id}`);
+  await page.getByRole('button', { name: 'Label', exact: true }).click();
+  const itemLabel = page.getByRole('dialog');
+  await expect(itemLabel.getByRole('img', { name: /Preview/ })).toBeVisible();
+  if (process.env.AUDIT) await page.screenshot({ path: `ui-audit-shots/raw/${test.info().project.name}/28-item-label.jpg`, quality: 80 });
+  const itemPdf = page.waitForEvent('download');
+  await itemLabel.getByRole('button', { name: 'PDF' }).click();
+  expect((await itemPdf).suggestedFilename()).toBe(`${part.summary.ipn}_SN1.pdf`);
+  await page.keyboard.press('Escape');
+
   // LBL-01: the short link opens the record.
   const codes = (await api(page, 'POST', `/api/workspaces/${ws}/qr`, { records: [{ kind: 'part', id: part.part.id }, { kind: 'item', id: item.id }, { kind: 'location', id: shelf.id }] })).body;
   await page.goto(`/q/${codes[0].code}`);

@@ -4,7 +4,6 @@
   import PageHeader from '../lib/components/PageHeader.svelte';
   import SortSelect from '../lib/components/SortSelect.svelte';
   import RunList from '../lib/components/RunList.svelte';
-  import ProceduresSwitch from '../lib/nav/ProceduresSwitch.svelte';
   import { navigate } from '../lib/router.svelte';
   import { RUN_SORTS, runsApi, type RunSummary } from '../lib/run/api';
 
@@ -55,7 +54,6 @@
 {:else}
   <section class="stack">
     <PageHeader title="Runs" />
-    <ProceduresSwitch workspaceId={id} current="runs" />
 
     <div class="row wrap">
       <div class="seg" role="group" aria-label="Open or completed">

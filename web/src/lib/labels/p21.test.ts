@@ -8,10 +8,10 @@ const label: LabelData = {
   kind: 'item',
   id: 'i1',
   url: 'https://procedures.rockets.wiki/q/ab3k9mzt',
-  ipn: '1-0042-B',
-  revision: 'B',
+  ipn: 'S_00042_B',
+  code: 'SN12',
   name: 'Igniter harness assembly',
-  extra: 'SN-12',
+  extra: '27EPW',
 };
 
 describe('LBL-06 Nelko P21', () => {
@@ -51,9 +51,15 @@ describe('LBL-06 Nelko P21', () => {
     }
   });
 
-  it('says the IPN biggest, then revision and serial, then the name', () => {
-    expect(textLines(label).map((l) => l.text)).toEqual(['1-0042-B', 'Rev B · SN-12', 'Igniter harness assembly']);
-    expect(textLines({ ...label, ipn: '', revision: null, extra: null }).map((l) => l.text)).toEqual(['Igniter harness assembly']);
+  it('LBL-02 says the IPN and the serial on lines of their own, then category and name', () => {
+    const lines = textLines(label);
+    expect(lines.map((l) => l.text)).toEqual(['S_00042_B', 'SN12', '27EPW · Igniter harness assembly']);
+    // The two that look it up are bold and bigger than the nice-to-haves; no revision line (it's in the IPN).
+    expect(lines.map((l) => [l.bold, l.size > 16])).toEqual([[true, true], [true, true], [false, false]]);
+    expect(lines.some((l) => /Rev/.test(l.text))).toBe(false);
+    // A part label has no code; a location has no IPN.
+    expect(textLines({ ...label, code: null }).map((l) => l.text)).toEqual(['S_00042_B', '27EPW · Igniter harness assembly']);
+    expect(textLines({ ...label, ipn: '', code: null, extra: null }).map((l) => l.text)).toEqual(['Igniter harness assembly']);
   });
 
   it('turns status bytes into words', () => {

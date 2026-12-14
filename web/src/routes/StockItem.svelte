@@ -12,7 +12,7 @@
   import StockHistory from '../lib/inventory/StockHistory.svelte';
   import Traceability from '../lib/exchange/Traceability.svelte';
   import StockOpDialog from '../lib/inventory/StockOpDialog.svelte';
-  import { labelDetail, labelExtra, sizeText } from '../lib/inventory/raw';
+  import { labelDetail, labelExtra, pieceCode, sizeText } from '../lib/inventory/raw';
   import CutDialog from '../lib/inventory/CutDialog.svelte';
   import Dialog from '../lib/components/Dialog.svelte';
   import PieceFiling from '../lib/inventory/PieceFiling.svelte';
@@ -179,7 +179,7 @@
       bind:open={labelOpen}
       workspaceId={id}
       title={`Label: ${itemName(detail)}`}
-      records={[{ kind: 'item', id: it.id, ipn: detail.ipn, revision: detail.part?.kind === 'designed' ? (detail.part.revision ?? null) : null, name: detail.part?.name ?? 'Part', extra: labelExtra(it, detail.filed_code), detail: labelDetail(it) }]}
+      records={[{ kind: 'item', id: it.id, ipn: detail.ipn, name: detail.part?.name ?? 'Part', code: pieceCode(it), extra: labelExtra(it, detail.filed_code), detail: labelDetail(it) }]}
     />
 
     <dl class="kv card">

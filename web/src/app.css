@@ -1292,6 +1292,11 @@ textarea.invalid {
   cursor: pointer;
 }
 
+.seg-btn .icon {
+  vertical-align: -4px;
+  margin-right: 2px;
+}
+
 .seg-btn[aria-pressed='true'] {
   background: var(--surface);
   color: var(--text);
@@ -1406,43 +1411,12 @@ textarea.invalid {
   font-weight: 600;
 }
 
-/* The Procedures tab's two views (navigation.md §3), as links styled like a segmented control. */
-.view-switch {
-  display: inline-flex;
-  padding: 3px;
-  gap: 2px;
-  border-radius: 11px;
-  background: var(--surface-2);
-  align-self: flex-start;
-}
-
-.view-switch a {
-  min-height: 32px;
+/* Text with an icon from Icon.svelte in front of it (unit forms, shapes). */
+.with-icon {
   display: inline-flex;
   align-items: center;
-  padding: 0 14px;
-  border-radius: 8px;
-  color: var(--muted);
-  font-size: var(--fs-sm);
-  font-weight: 500;
-}
-
-.view-switch a:hover {
-  text-decoration: none;
-  color: var(--text);
-}
-
-.view-switch a[aria-current='page'] {
-  background: var(--surface);
-  color: var(--text);
-  font-weight: 600;
-  box-shadow: 0 1px 2px rgb(0 0 0 / 12%);
-}
-
-@media (pointer: coarse) {
-  .view-switch a {
-    min-height: 44px;
-  }
+  gap: 6px;
+  vertical-align: middle;
 }
 
 /* One-tap choices: recent locations, reasons, "All of it" (remembered defaults). */
@@ -1632,6 +1606,12 @@ a.tag {
 .item-icon.is-folder {
   background: var(--folder-bg);
   color: var(--folder);
+}
+
+/* RAW-12: the Materials row among the parts categories, marked by a shape rather than a code. */
+.item-icon.is-material {
+  background: var(--surface-2);
+  color: var(--text);
 }
 
 .rev-icon {

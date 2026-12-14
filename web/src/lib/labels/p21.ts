@@ -57,14 +57,16 @@ export interface TextLine {
   mono: boolean;
 }
 
-/** What the text area says, biggest first: IPN (or name), revision and serial, then the name. */
+/** What the text area says, by priority: the IPN (which carries the revision) and the serial or
+ * lot, each on its own line since both are needed to look it up; then the nice-to-haves (category,
+ * then name) on one smaller line, cut or wrapped as room allows. A location: its name, then path. */
 export function textLines(l: LabelData): TextLine[] {
   const out: TextLine[] = [];
   if (l.ipn) out.push({ text: l.ipn, size: 24, bold: true, mono: true });
   else out.push({ text: l.name, size: 22, bold: true, mono: false });
-  const meta = [l.revision ? `Rev ${l.revision}` : '', l.extra ?? ''].filter(Boolean).join(' · ');
-  if (meta) out.push({ text: meta, size: 17, bold: true, mono: false });
-  if (l.ipn && l.name) out.push({ text: l.name, size: 17, bold: false, mono: false });
+  if (l.code) out.push({ text: l.code, size: 21, bold: true, mono: true });
+  const rest = [l.extra ?? '', l.ipn ? l.name : ''].filter(Boolean).join(' · ');
+  if (rest) out.push({ text: rest, size: 16, bold: false, mono: false });
   return out;
 }
 

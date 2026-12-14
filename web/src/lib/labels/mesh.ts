@@ -1,4 +1,4 @@
-// LBL-03: 3D text labels (IPN, revision, name; no QR) as STL and 3MF, made in the browser. The
+// LBL-03: 3D text labels (IPN, code, name; no QR) as STL and 3MF, made in the browser. The
 // dot-matrix text stands on the build plate, `thickness` mm tall, at a 4 mm cap height; scale
 // it in the slicer. Each dot is a closed box face-joined to its neighbours, so the mesh is
 // closed and consistently wound.
@@ -15,9 +15,9 @@ export type Vec = [number, number, number];
 export type Tri = [Vec, Vec, Vec];
 
 /** The text lines of a label, each cut to a printable length. */
-export function textLines(l: { ipn: string; revision: string | null; name: string; extra?: string | null }): string[] {
+export function textLines(l: { ipn: string; code?: string | null; name: string; extra?: string | null }): string[] {
   const cut = (s: string) => (s.length > MAX_CHARS ? `${s.slice(0, MAX_CHARS - 1)}~` : s);
-  return [l.ipn, l.revision ? `REV ${l.revision}` : '', l.extra ?? '', l.name].map((s) => cut(s.trim())).filter(Boolean);
+  return [l.ipn, l.code ?? '', l.extra ?? '', l.name].map((s) => cut(s.trim())).filter(Boolean);
 }
 
 /** Lit dots of the lines, x right and y up, in dots. */
@@ -57,7 +57,7 @@ export function triangles(on: Set<string>, thickness: number): Tri[] {
 }
 
 /** Several labels' text, one block under another. */
-export function labelMesh(labels: { ipn: string; revision: string | null; name: string; extra?: string | null }[], thickness: number): Tri[] {
+export function labelMesh(labels: { ipn: string; code?: string | null; name: string; extra?: string | null }[], thickness: number): Tri[] {
   const all = new Set<string>();
   let base = 0;
   for (const l of [...labels].reverse()) {

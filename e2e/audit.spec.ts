@@ -135,7 +135,13 @@ test('audit every page and state', async ({ browser }) => {
   await shot('run-start-full', { full: true });
 
   // --- Runs view, Home ------------------------------------------------------------------------
-  await page.goto(`/w/${ws}/runs`);
+  // Runs is a tab of its own next to Procedures (navigation.md §3).
+  const tabs = page.getByRole('navigation', { name: 'Workspace' });
+  await page.goto(`/w/${ws}`);
+  await tabs.getByRole('link', { name: 'Runs' }).click();
+  await expect(page).toHaveURL(new RegExp(`/w/${ws}/runs$`));
+  await expect(tabs.getByRole('link', { name: 'Runs' })).toHaveAttribute('aria-current', 'page');
+  await expect(tabs.getByRole('link', { name: 'Procedures' })).not.toHaveAttribute('aria-current', 'page');
   await shot('runs-view');
   await page.goto(`/w/${ws}`);
   await shot('home-populated', { full: true });

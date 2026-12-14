@@ -1,5 +1,7 @@
 <script lang="ts">
   import Dialog from '../components/Dialog.svelte';
+  import Icon from '../components/Icon.svelte';
+  import { session } from '../session.svelte';
   import CategoryPicker from './CategoryPicker.svelte';
   import { router } from '../router.svelte';
   import { toast } from '../ui/feedback.svelte';
@@ -57,7 +59,7 @@
 
   // Remembered on this device per workspace (create-a-catalogue-part.md): a run of similar parts
   // shouldn't mean re-picking category and form every time. Kind is never pre-picked.
-  const KEY = $derived(`procedures.newPart:${workspaceId}`);
+  const KEY = $derived(`procedures.newPart:${workspaceId}:${session.me?.id ?? ''}`);
   function lastChoice(): { categoryId?: string; form?: Form } {
     try {
       return JSON.parse(localStorage.getItem(KEY) ?? '{}');
@@ -194,7 +196,7 @@
           <span class="small muted" id="shape-label">Shape</span>
           <div class="seg wrap" role="group" aria-labelledby="shape-label">
             {#each SHAPES as sh (sh.value)}
-              <button type="button" class="seg-btn" aria-pressed={shape === sh.value} title={sh.help} onclick={() => (shape = sh.value)}><span aria-hidden="true">{sh.icon}</span> {sh.label}</button>
+              <button type="button" class="seg-btn" aria-pressed={shape === sh.value} title={sh.help} onclick={() => (shape = sh.value)}><Icon name={sh.icon} size={18} /> {sh.label}</button>
             {/each}
           </div>
           <span class="small muted">{shape ? shapeInfo(shape).help : 'It can’t be changed later. Counted in pieces; every delivery is a lot (LT1, LT2…).'}</span>
@@ -211,7 +213,7 @@
         <span class="small muted" id="form-label">Unit form</span>
         <div class="seg wrap" role="group" aria-labelledby="form-label">
           {#each FORMS as f (f.value)}
-            <button type="button" class="seg-btn" aria-pressed={form === f.value} title={f.help} onclick={() => (form = f.value)}><span aria-hidden="true">{f.icon}</span> {f.label}</button>
+            <button type="button" class="seg-btn" aria-pressed={form === f.value} title={f.help} onclick={() => (form = f.value)}><Icon name={f.icon} size={18} /> {f.label}</button>
           {/each}
         </div>
         <span class="small muted">{FORMS.find((f) => f.value === form)?.help}</span>

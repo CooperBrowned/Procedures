@@ -52,6 +52,22 @@ test('raw_01 raw material: shape, sizes in inches, a cut with its drawing, the o
   await expect(page.getByTestId('kerf')).toHaveText('0.125 in (3.18 mm) (default)');
   await shot(page, '02-raw-part-page', true);
 
+  // RAW-12: with no category of its own, a material is found under the Materials row.
+  await page.goto(`/w/${ws}/parts`);
+  const row = page.getByTestId('materials-row');
+  await expect(row).toContainText('1 material');
+  await expect(row.locator('svg.icon-block')).toBeVisible();
+  await shot(page, '02b-materials-row');
+  await row.click();
+  await expect(page).toHaveURL(/kind=raw/);
+  await expect(page.getByRole('navigation', { name: 'Category' })).toContainText('Materials');
+  await expect(page.getByRole('list', { name: 'Categories' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: /6061-T6 round/ }).first()).toBeVisible();
+  await page.getByRole('navigation', { name: 'Category' }).getByRole('link', { name: 'All parts' }).click();
+  await expect(page.getByTestId('materials-row')).toBeVisible();
+  await page.getByRole('link', { name: /6061-T6 round/ }).first().click();
+  await expect(page.getByTestId('shape')).toContainText('Round');
+
   // Add 3 pieces of 1 in × 36 in, typed as a fraction and in mm.
   await page.getByRole('button', { name: 'Add stock' }).click();
   const add = page.getByRole('dialog');

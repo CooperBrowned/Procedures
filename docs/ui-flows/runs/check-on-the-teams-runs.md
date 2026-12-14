@@ -37,8 +37,8 @@ Using the model in [navigation.md](../navigation.md), plus a **Runs** view it do
 
 1. Workspace Home, **Needs attention**: runs past their deadline and runs with issues, shown only
    when there are some (navigation.md §4). Tap one to open it.
-2. **Procedures** tab, which has two views at the top: **Procedures | Runs**. **Runs** lists every
-   run in the workspace, open ones first, soonest deadline first.
+2. **Runs** tab (next to Procedures, the way Stock sits next to Parts). It lists every run in the
+   workspace, open ones first, soonest deadline first.
 3. Filters: **Open / Completed**, **Assigned to** (anyone, a person, nobody), **Overdue**, **With
    issues**, **Procedure**. Remembered on the device.
 4. Each row: run title, procedure, assignees, deadline (red when past), progress, issue count.
@@ -58,7 +58,7 @@ Using the model in [navigation.md](../navigation.md), plus a **Runs** view it do
 ## Changes needed
 
 - [ ] Workspace runs endpoint with filters (`crates/worker/src/runs.rs`).
-- [ ] **Procedures | Runs** switch and the runs list (new view under the Procedures tab, reusing
+- [ ] **Runs** tab and the runs list (its own workspace tab since 2026-12-13, reusing
       `RunList.svelte` with assignees and overdue styling).
 - [ ] Overdue and issues lines in workspace Home's **Needs attention**.
 - [ ] Add the **Runs** view to `navigation.md` §3.

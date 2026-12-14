@@ -41,11 +41,11 @@ export interface Dim {
 
 /** RAW-01: the shapes, what each is for, and the dimensions a piece (and a blank) has. */
 export const SHAPES: { value: Shape; label: string; icon: string; help: string; dims: Dim[] }[] = [
-  { value: 'block', label: 'Block', icon: '▣', help: 'Bar and block stock: length × width × height. A demand fits any piece at least that big, any way round.', dims: [{ key: 'l', label: 'Length' }, { key: 'w', label: 'Width' }, { key: 'h', label: 'Height' }] },
-  { value: 'plate', label: 'Plate', icon: '▭', help: 'Plate with a fixed thickness: a demand needs exactly that thickness (¼ in won’t do for 6 mm). Cuts leave one L-shaped piece.', dims: [{ key: 'l', label: 'Length' }, { key: 'w', label: 'Width' }, { key: 't', label: 'Thickness' }] },
-  { value: 'sheet', label: 'Sheet', icon: '▢', help: 'Sheet, cloth and film, by length × width (carbon fibre, G10, foil). Cuts leave one L-shaped piece.', dims: [{ key: 'l', label: 'Length' }, { key: 'w', label: 'Width' }] },
-  { value: 'round', label: 'Round', icon: '●', help: 'Round bar and rod: length and diameter. A demand fits any piece at least that long and thick.', dims: [{ key: 'l', label: 'Length' }, { key: 'd', label: 'Diameter' }] },
-  { value: 'tube', label: 'Tube', icon: '◎', help: 'Tube: length, outside diameter and wall. A demand needs exactly that OD and wall, and at least its length.', dims: [{ key: 'l', label: 'Length' }, { key: 'od', label: 'Outside diameter' }, { key: 'wall', label: 'Wall' }] },
+  { value: 'block', label: 'Block', icon: 'block', help: 'Bar and block stock: length × width × height. A demand fits any piece at least that big, any way round.', dims: [{ key: 'l', label: 'Length' }, { key: 'w', label: 'Width' }, { key: 'h', label: 'Height' }] },
+  { value: 'plate', label: 'Plate', icon: 'plate', help: 'Plate with a fixed thickness: a demand needs exactly that thickness (¼ in won’t do for 6 mm). Cuts leave one L-shaped piece.', dims: [{ key: 'l', label: 'Length' }, { key: 'w', label: 'Width' }, { key: 't', label: 'Thickness' }] },
+  { value: 'sheet', label: 'Sheet', icon: 'sheet', help: 'Sheet, cloth and film, by length × width (carbon fibre, G10, foil). Cuts leave one L-shaped piece.', dims: [{ key: 'l', label: 'Length' }, { key: 'w', label: 'Width' }] },
+  { value: 'round', label: 'Round', icon: 'round', help: 'Round bar and rod: length and diameter. A demand fits any piece at least that long and thick.', dims: [{ key: 'l', label: 'Length' }, { key: 'd', label: 'Diameter' }] },
+  { value: 'tube', label: 'Tube', icon: 'tube', help: 'Tube: length, outside diameter and wall. A demand needs exactly that OD and wall, and at least its length.', dims: [{ key: 'l', label: 'Length' }, { key: 'od', label: 'Outside diameter' }, { key: 'wall', label: 'Wall' }] },
 ];
 
 export const shapeInfo = (s: Shape) => SHAPES.find((x) => x.value === s)!;
@@ -242,13 +242,13 @@ export function pieceCode(it: { serial: string | null; lot: string | null; piece
   return it.serial ?? (it.lot ? (it.piece ? `${it.lot}-${it.piece}` : it.lot) : null);
 }
 
-/** RAW-07: what a raw piece's label says under its number: its code and size. */
+/** LBL-02: the nice-to-have line under an item label's IPN and code: where it's filed (`27CAS`),
+ * its own name (STK-17) and, for a raw piece, its size (RAW-07). The code has its own line. */
 export function labelExtra(
   it: { serial: string | null; lot: string | null; piece?: number | null; size?: Size | null; name?: string | null },
   filedCode?: string | null,
 ): string | null {
-  // IPN-01: a piece's filing (`27CAS`) and lot; STK-17: its own name, if it has one.
-  return [filedCode, pieceCode(it), it.name?.trim(), it.size ? sizeShort(it.size) : null].filter(Boolean).join(' · ') || null;
+  return [filedCode, it.name?.trim(), it.size ? sizeShort(it.size) : null].filter(Boolean).join(' · ') || null;
 }
 
 /** RAW-07: and, on labels with room, where it came from and when. */

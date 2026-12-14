@@ -67,7 +67,7 @@
     });
   });
 
-  const base = $derived(fileName(labels.length === 1 ? `${labels[0]!.ipn || labels[0]!.name}${labels[0]!.extra ? `_${labels[0]!.extra}` : ''}` : `${labels.length}_labels`));
+  const base = $derived(fileName(labels.length === 1 ? [labels[0]!.ipn || labels[0]!.name, labels[0]!.code ?? labels[0]!.extra].filter(Boolean).join('_') : `${labels.length}_labels`));
   const preview = $derived(
     !labels.length ? '' : p21 ? dotsPreview(labelDots(labels[0]!, canvasText)) : `data:image/svg+xml;charset=utf-8,${encodeURIComponent(toSvg(pages(labels.slice(0, 1), sizeOf(size))))}`,
   );

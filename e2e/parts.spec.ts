@@ -79,7 +79,7 @@ test('part_22 categories, a designed part, live editing and locking', async ({ b
   await admin.getByRole('button', { name: 'Create' }).click();
   await expect(admin.getByRole('heading', { name: 'Flight computer' })).toBeVisible();
   await expect(admin.getByTestId('ipn')).toHaveText('S_00001_A');
-  await expect(admin.getByTestId('part-category')).toHaveText(/^· \d\dLAV$/);
+  await expect(admin.getByTestId('part-category')).toHaveText(/^\s*· \d\dLAV$/);
   const partPath = new URL(admin.url()).pathname;
   await axe(admin);
 

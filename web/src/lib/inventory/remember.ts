@@ -1,7 +1,9 @@
-// What this device remembers per workspace, so repeat work is quick (docs/ui-flows/README.md,
-// "remembered defaults"): the last locations stock went to, and the last reasons typed.
+// What this device remembers per workspace and per person, so repeat work is quick
+// (docs/ui-flows/README.md, "remembered defaults"): the last locations stock went to, and the last
+// reasons typed. Per person, so on a shared shop tablet nobody is offered someone else's reasons.
+import { session } from '../session.svelte';
 
-const key = (ws: string, what: string) => `procedures.${what}:${ws}`;
+const key = (ws: string, what: string) => `procedures.${what}:${ws}:${session.me?.id ?? ''}`;
 
 function read(ws: string, what: string): string[] {
   try {

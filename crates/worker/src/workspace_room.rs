@@ -332,6 +332,67 @@ impl WorkspaceRoom {
             self.renumber_parts()?;
             sql.exec("INSERT OR REPLACE INTO meta (key, value) VALUES ('numbers_v3', '1')", None)?;
         }
+        if sql.exec("SELECT value FROM meta WHERE key = 'codes_v1'", None)?.to_array::<Done>()?.is_empty() {
+            self.modernize_codes()?;
+            sql.exec("INSERT OR REPLACE INTO meta (key, value) VALUES ('codes_v1', '1')", None)?;
+        }
+        Ok(())
+    }
+
+    /// STK-09: serials and lots given before they lost their leading zeros (`SN001`, `L0003-1`)
+    /// are written the current way (`SN1`, `LT3-1`), once per workspace. Labels scan by their
+    /// QR code, which names the item, so printed ones still open it. A code is left alone if its
+    /// new form is already taken on that part.
+    fn modernize_codes(&self) -> Result<()> {
+        use procedures_core::inv::serials::Series;
+        #[derive(Deserialize)]
+        struct Row {
+            id: String,
+            part_id: String,
+            serial: Option<String>,
+            lot: Option<String>,
+        }
+        let sql = self.sql();
+        let rows: Vec<Row> =
+            sql.exec("SELECT id, part_id, serial, lot FROM items WHERE serial IS NOT NULL OR lot IS NOT NULL", None)?.to_array()?;
+        let taken: std::collections::BTreeSet<(String, String)> =
+            rows.iter().flat_map(|r| [r.serial.clone(), r.lot.clone()].into_iter().flatten().map(|c| (r.part_id.clone(), c))).collect();
+        let fresh = |part: &str, c: Option<String>| c.filter(|c| !taken.contains(&(part.to_string(), c.clone())));
+        for r in &rows {
+            let serial = fresh(&r.part_id, r.serial.as_deref().and_then(|s| Series::Serial.modernize(s)));
+            let lot = fresh(&r.part_id, r.lot.as_deref().and_then(|l| Series::Lot.modernize(l).or_else(|| Series::Batch.modernize(l))));
+            if serial.is_none() && lot.is_none() {
+                continue;
+            }
+            let Some(mut it) = self.load_item(&r.id)? else { continue };
+            if let Some(s) = serial {
+                it.serial = Some(s);
+            }
+            if let Some(l) = lot {
+                it.lot = Some(l);
+            }
+            self.save_item(&it)?;
+        }
+        // Numbers held for runs that haven't finished become the item's code when they do.
+        #[derive(Deserialize)]
+        struct Held {
+            part_id: String,
+            series: String,
+            number: String,
+        }
+        let held: Vec<Held> = sql.exec("SELECT part_id, series, number FROM reserved", None)?.to_array()?;
+        for h in held {
+            let new = match h.series.as_str() {
+                "serial" => Series::Serial.modernize(&h.number),
+                _ => Series::Lot.modernize(&h.number).or_else(|| Series::Batch.modernize(&h.number)),
+            };
+            if let Some(n) = fresh(&h.part_id, new) {
+                sql.exec(
+                    "UPDATE OR IGNORE reserved SET number = ? WHERE part_id = ? AND series = ? AND number = ?",
+                    vec![n.into(), h.part_id.as_str().into(), h.series.as_str().into(), h.number.as_str().into()],
+                )?;
+            }
+        }
         Ok(())
     }
 
@@ -1048,6 +1109,12 @@ impl WorkspaceRoom {
                 let year = query("year").and_then(|y| y.parse::<u8>().ok()).unwrap_or(settings.year);
                 let Some((tree, archived)) = self.tree(year)? else { return fail(404, "no tree for that year") };
                 let used = self.used(year)?;
+                // RAW-12: materials have no category; the parts page lists them as a row of their own.
+                #[derive(Deserialize)]
+                struct N {
+                    n: i64,
+                }
+                let materials = self.sql().exec("SELECT COUNT(*) AS n FROM parts WHERE kind = 'raw' AND void = 0", None)?.one::<N>()?.n;
                 // IPN-11: each category's prefix and how it's written beside a part number.
                 let prefixes: BTreeMap<&str, Value> = tree
                     .categories
@@ -1067,7 +1134,7 @@ impl WorkspaceRoom {
                 };
                 reply(
                     &json!({
-                        "tree": tree, "archived": archived, "current": year == settings.year, "used": used, "info": prefixes, "scheme": settings.scheme,
+                        "tree": tree, "archived": archived, "current": year == settings.year, "used": used, "materials": materials, "info": prefixes, "scheme": settings.scheme,
                         "next_designed": next(Kind::Designed, false), "next_catalogue": next(Kind::Catalogue, false),
                         "next_raw": next(Kind::Raw, false), "next_mix": next(Kind::Designed, true),
                     }),
