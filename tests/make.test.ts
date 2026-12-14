@@ -24,7 +24,7 @@ describe('Make (MAKE-01..11)', () => {
   it('MAKE-01..08, INV-02: lock checks, part checks, pick panel, atomic and idempotent completion', async () => {
     const { c, ws, part, lock, add } = await workspace();
     const cell = await part({ kind: 'catalogue', name: '18650 cell', tracking: 'lot' });
-    const wire = await part({ kind: 'catalogue', name: 'Silicone wire', form: 'length', tracking: 'none' });
+    const wire = await part({ kind: 'raw', name: 'Potting compound', form: 'liquid', tracking: 'lot' });
     const flux = await part({ kind: 'catalogue', name: 'Flux pen', tracking: 'none' });
     let pack = await part({ kind: 'designed', name: 'Battery pack', tracking: 'serial' });
     await c.put(inv(ws, `parts/${pack.id}/revisions/${pack.revisions[0].id}/bom`), {
@@ -41,7 +41,7 @@ describe('Make (MAKE-01..11)', () => {
     // MAKE-03: a draft part revision blocks locking.
     const d = await procedure(c, ws, spec({ outputs: [line(pack, '2')], materials: [line(flux, '2', false)], build_hours: '1.5' }), {
       part: cell.id,
-      number: { input: wire.id, unit: 'mm' },
+      number: { input: wire.id, unit: 'g' },
     });
     let locked = await c.post(`/api/revisions/${d.revisionId}/lock`);
     expect(locked.status).toBe(409);
@@ -51,7 +51,7 @@ describe('Make (MAKE-01..11)', () => {
     const derived = (await c.post(inv(ws, 'make/derive'), { spec: spec({ outputs: [line(pack, '2')], materials: [line(flux, '2', false)] }) })).body;
     expect(derived.inputs.map((i: any) => [i.name, i.qty, i.mode, i.short])).toEqual([
       ['18650 cell', '8', 'consume', '0'],
-      ['Silicone wire', '1', 'consume', '0'],
+      ['Potting compound', '1', 'consume', '0'],
       ['Flux pen', '2', 'consume', '0'],
     ]);
     await editMake(c, d.revisionId, spec({ outputs: [line(pack, '2'), line(harness, '1')] }));
@@ -65,14 +65,14 @@ describe('Make (MAKE-01..11)', () => {
     expect((await c.get(inv(ws, `parts/${pack.id}/procedures`))).body.map((p: any) => [p.title, p.role])).toEqual([['Build a battery pack', 'output']]);
 
     const { dev, runId } = await start(c, d.revisionId, locked.body.hash);
-    // MAKE-04/05: pick 8 cells at the step, and cut 1000 mm of wire.
+    // MAKE-04/05: pick 8 cells at the step, and weigh out 1 g of potting compound.
     const lot = (await c.get(inv(ws, `parts/${cell.id}/stock`))).body.items[0].item;
     let r = await submit(
       c,
       dev,
       runId,
       { type: 'verify.part_set', payload: { node_id: d.step, verification_id: d.partCheck!, picks: [{ code: 'l0001', qty: '8' }] } },
-      { type: 'verify.number_set', payload: { node_id: d.step, verification_id: d.numberCheck!, value: '1000' } },
+      { type: 'verify.number_set', payload: { node_id: d.step, verification_id: d.numberCheck!, value: '1' } },
       { type: 'node.completed', payload: { node_id: d.step } },
     );
     expect(r.results.map((x) => x.status)).toEqual(['accepted', 'accepted', 'accepted']);
@@ -180,8 +180,8 @@ describe('Make (MAKE-01..11)', () => {
 
   it('MAKE-09 a run that uses a mix makes a batch record and the outputs link to it', async () => {
     const { c, ws, part, lock, add } = await workspace();
-    const resin = await part({ kind: 'catalogue', name: 'Resin', form: 'liquid', tracking: 'lot' });
-    const hardener = await part({ kind: 'catalogue', name: 'Hardener', form: 'liquid', tracking: 'lot' });
+    const resin = await part({ kind: 'raw', name: 'Resin', form: 'liquid', tracking: 'lot' });
+    const hardener = await part({ kind: 'raw', name: 'Hardener', form: 'liquid', tracking: 'lot' });
     let mix = await part({ kind: 'designed', name: 'Epoxy mix', form: 'liquid', tracking: 'none', is_mix: true });
     await c.put(inv(ws, `parts/${mix.id}/revisions/${mix.revisions[0].id}/bom`), {
       lines: [

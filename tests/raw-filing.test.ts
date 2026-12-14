@@ -23,7 +23,8 @@ describe('Raw pieces filed and reserved (RAW-12)', () => {
       ],
     });
     const year = (await c.get(inv(ws, 'tree'))).body.tree.year as number;
-    const rod = await part({ kind: 'raw', name: '6061 round', shape: 'round', tracking: 'lot' });
+    // No default category for its pieces (RAW-13), so each lot must be given one.
+    const rod = await part({ kind: 'raw', name: '6061 round', shape: 'round', tracking: 'lot', category_id: '' });
     const screw = await part({ kind: 'catalogue', name: 'M3 screw', tracking: 'none' });
     const bar = round('914.4', '25.4');
     // Only raw pieces are filed, in categories that exist.

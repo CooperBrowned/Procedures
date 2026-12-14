@@ -12,8 +12,8 @@ describe('Mixtures numbered apart (IPN-01)', () => {
   it('a recipe is numbered with the mixture letter, which is set until the first recipe', async () => {
     const { c, ws, part } = await workspace();
     const yy = String((await c.get(inv(ws, 'tree'))).body.tree.year).padStart(2, '0');
-    const resin = await part({ kind: 'catalogue', name: 'Resin', form: 'liquid', tracking: 'none' });
-    expect(resin.filings[0].ipn).toMatch(/^C_\d{5}$/);
+    const resin = await part({ kind: 'raw', name: 'Resin', form: 'liquid', tracking: 'lot' });
+    expect(resin.filings[0].ipn).toMatch(/^M_\d{5}$/);
     let s = (await c.get(inv(ws, 'settings'))).body;
     expect(s).toMatchObject({ scheme: { mix_letter: 'R', raw_letter: 'M' }, mix_parts: 0 });
     expect((await c.get(inv(ws, 'tree'))).body.next_mix).toBe('R_00002_A');
@@ -34,14 +34,19 @@ describe('Mixtures numbered apart (IPN-01)', () => {
     const ids = async (k: string) => (await c.get(inv(ws, `parts?kind=${k}`))).body.map((p: any) => p.id);
     expect(await ids('recipe')).toEqual([mix.id]);
     expect(await ids('designed')).toEqual([plain.id]);
-    // PART-02: a designed part is counted; a recipe is measured any way.
+    // PART-02: designed and catalogue parts are counted; a recipe is a liquid.
     expect((await part({ kind: 'designed', name: 'Bracket', tracking: 'serial', form: 'count' })).revisions[0].form).toBe('count');
     const long = await c.post(inv(ws, 'parts'), { kind: 'designed', name: 'Harness', category_id: 'e-pw', form: 'length', tracking: 'none' });
     expect(long.status).toBe(400);
     expect(long.body.error).toMatch(/counted in whole items/);
+    const wire = await c.post(inv(ws, 'parts'), { kind: 'catalogue', name: 'Wire', category_id: 'e-pw', form: 'length', tracking: 'none' });
+    expect(wire.status).toBe(400);
+    expect(wire.body.error).toMatch(/catalogue part is counted.*a liquid is a raw material/);
+    const counted = await c.post(inv(ws, 'parts'), { kind: 'designed', is_mix: true, name: 'Pucks', category_id: 'e-pw', form: 'count', tracking: 'none' });
+    expect(counted.body.error).toMatch(/a recipe is a liquid/);
     const rev = plain.revisions[0].id;
     expect((await c.patch(inv(ws, `parts/${plain.id}`), { field: 'form', revision_id: rev, value: 'liquid' })).status).toBe(400);
-    expect((await c.patch(inv(ws, `parts/${mix.id}`), { field: 'form', revision_id: mix.revisions[0].id, value: 'count' })).status).toBe(200);
+    expect((await c.patch(inv(ws, `parts/${mix.id}`), { field: 'form', revision_id: mix.revisions[0].id, value: 'count' })).status).toBe(400);
     // In a CSV it's "recipe", both ways.
     const csv = (await c.get(inv(ws, 'parts?format=csv&kind=recipe'))).body as string;
     expect(csv.split('\r\n')[1]).toMatch(/^X_00002_A,Epoxy mix,recipe,A,/);

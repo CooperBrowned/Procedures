@@ -79,16 +79,21 @@ pub fn check(r: &RowIn) -> Result<Row, String> {
         "" | "catalogue" | "catalog" | "c" | "buy" | "purchased" => (Kind::Catalogue, false),
         "designed" | "d" | "make" | "assembly" => (Kind::Designed, false),
         "recipe" | "mixture" | "mix" => (Kind::Designed, true),
-        other => return Err(format!("kind \"{other}\" isn't catalogue, designed or recipe")),
+        "raw" | "raw material" | "material" | "m" => (Kind::Raw, false),
+        other => return Err(format!("kind \"{other}\" isn't catalogue, designed, raw or recipe")),
     };
-    let tracking = match t(&r.tracking).to_lowercase().as_str() {
+    let mut tracking = match t(&r.tracking).to_lowercase().as_str() {
         "" | "none" | "no" | "false" | "0" => Tracking::None,
         "lot" | "batch" => Tracking::Lot,
         "serial" | "yes" | "true" | "1" => Tracking::Serial,
         other => return Err(format!("tracking \"{other}\" isn't none, lot or serial")),
     };
     let unit = t(&r.unit);
-    let (form, unit) = if unit.is_empty() {
+    // PART-02, RAW-15: a recipe and a liquid raw material are liquids, in grams unless given.
+    let liquid_kind = is_mix || kind == Kind::Raw;
+    let (form, unit) = if unit.is_empty() && liquid_kind {
+        (Form::Liquid, "g".to_string())
+    } else if unit.is_empty() {
         (Form::Count, "ea".to_string())
     } else {
         let Some(def) = lookup(unit) else { return Err(format!("\"{unit}\" isn't a unit this app knows")) };
@@ -109,9 +114,28 @@ pub fn check(r: &RowIn) -> Result<Row, String> {
             _ => return Err(format!("quantity \"{q}\" isn't a positive number")),
         },
     };
-    // PART-02: a designed part is counted; a recipe is never stocked or tracked.
-    if kind == Kind::Designed && !is_mix && form != Form::Count {
-        return Err(format!("a designed part is counted in whole items, not \"{unit}\"; leave the unit blank"));
+    // PART-02: designed and catalogue parts are counted, a recipe is a liquid; a bought liquid
+    // is a raw material (RAW-15), always lot-tracked. Cut stock has a shape, so it's added in the app.
+    let kind = if kind == Kind::Catalogue && form == Form::Liquid { Kind::Raw } else { kind };
+    match (kind, is_mix, form) {
+        (Kind::Designed, false, f) if f != Form::Count => {
+            return Err(format!("a designed part is counted in whole items, not \"{unit}\"; leave the unit blank"))
+        }
+        (Kind::Catalogue, _, f) if f != Form::Count => {
+            return Err(format!(
+                "a catalogue part is counted in whole items, not \"{unit}\"; stock cut to size is a raw material, added in the app"
+            ))
+        }
+        (Kind::Designed, true, f) if f != Form::Liquid => return Err(format!("a recipe is a liquid, given in g or kg, not \"{unit}\"")),
+        (Kind::Raw, _, f) if f != Form::Liquid => {
+            return Err(format!(
+                "only a liquid raw material can be imported (in g or kg, not \"{unit}\"); add stock cut to size in the app"
+            ))
+        }
+        _ => {}
+    }
+    if kind == Kind::Raw {
+        tracking = Tracking::Lot;
     }
     if is_mix && (qty.is_some() || tracking != Tracking::None) {
         return Err("a recipe is never stocked or tracked; leave the quantity and tracking blank".into());
@@ -181,8 +205,13 @@ mod tests {
         assert_eq!(r.qty, Qty::parse("100"));
         assert_eq!(r.total_paid, Qty::parse("2"));
 
-        let r = check(&row(&[("name", "Epoxy"), ("unit", "kg"), ("qty", "1.5"), ("tracking", "lot")])).unwrap();
-        assert_eq!((r.form, r.tracking), (Form::Liquid, Tracking::Lot));
+        // RAW-15: a bought liquid is a raw material, lot-tracked whatever the row says.
+        let r = check(&row(&[("name", "Epoxy"), ("unit", "kg"), ("qty", "1.5")])).unwrap();
+        assert_eq!((r.kind, r.form, r.tracking), (Kind::Raw, Form::Liquid, Tracking::Lot));
+        let r = check(&row(&[("name", "Acetone"), ("kind", "raw")])).unwrap();
+        assert_eq!((r.kind, r.form, r.unit.as_str()), (Kind::Raw, Form::Liquid, "g"));
+        // A recipe with no unit is a liquid in grams.
+        assert_eq!(check(&row(&[("name", "Potting"), ("kind", "recipe")])).unwrap().form, Form::Liquid);
         assert_eq!(check(&row(&[("name", "Board"), ("tracking", "True")])).unwrap().tracking, Tracking::Serial);
         // PART-03: a recipe is its own kind in a CSV.
         let r = check(&row(&[("name", "Epoxy mix"), ("kind", "Recipe"), ("unit", "g")])).unwrap();
@@ -190,7 +219,10 @@ mod tests {
 
         for (bad, why) in [
             (row(&[]), "needs a name"),
-            (row(&[("name", "x"), ("kind", "virtual")]), "isn't catalogue, designed or recipe"),
+            (row(&[("name", "x"), ("kind", "virtual")]), "isn't catalogue, designed, raw or recipe"),
+            (row(&[("name", "x"), ("unit", "m")]), "catalogue part is counted"),
+            (row(&[("name", "x"), ("kind", "raw"), ("unit", "m")]), "only a liquid raw material"),
+            (row(&[("name", "x"), ("kind", "recipe"), ("unit", "ea")]), "a recipe is a liquid"),
             (row(&[("name", "x"), ("kind", "designed"), ("unit", "m")]), "counted in whole items"),
             (row(&[("name", "x"), ("kind", "recipe"), ("unit", "g"), ("qty", "5")]), "never stocked"),
             (row(&[("name", "x"), ("kind", "recipe"), ("tracking", "lot")]), "never stocked"),

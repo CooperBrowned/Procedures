@@ -911,6 +911,12 @@ export const FORMS: { value: Form; label: string; icon: string; unit: string; he
   { value: 'liquid', label: 'Liquid', icon: 'liquid', unit: 'g', help: 'Resin, solvent, oil. Stored and shown by mass (grams); can be entered by volume once the density is set.' },
 ];
 
+/** PART-02, RAW-15: the one unit form a part of each kind has (the core checks it too). */
+export function requiredForm(p: { kind: Kind; is_mix?: boolean; shape?: string | null }): Form {
+  if (p.kind === 'raw') return p.shape ? 'count' : 'liquid';
+  return p.kind === 'designed' && p.is_mix ? 'liquid' : 'count';
+}
+
 export const TRACKING: { value: Tracking; label: string; help: string }[] = [
   { value: 'serial', label: 'Serial', help: 'Each unit gets its own serial number (SN1, SN2…). Best for things you make or track one by one.' },
   { value: 'lot', label: 'Lot', help: 'Stock comes in lots (LT1, LT2…), each with its own quantity. Best for batches, things that expire, or flight-critical consumables.' },

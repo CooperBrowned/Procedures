@@ -272,6 +272,33 @@ fn describe_blocker(b: &LockBlocker) -> String {
 }
 
 /// PART-05: the suggested tracking mode for a new part.
+/// PART-02, RAW-15: the one unit form each kind has. A designed or catalogue part is counted in
+/// whole items; a recipe is a liquid; raw material is pieces of a shape, or a liquid.
+pub fn required_form(kind: Kind, is_mix: bool, shape: Option<super::raw::Shape>) -> super::units::Form {
+    use super::units::Form;
+    match kind {
+        Kind::Raw if shape.is_some() => Form::Count,
+        Kind::Raw => Form::Liquid,
+        Kind::Designed if is_mix => Form::Liquid,
+        Kind::Designed | Kind::Catalogue => Form::Count,
+    }
+}
+
+fn check_form(kind: Kind, is_mix: bool, shape: Option<super::raw::Shape>, form: super::units::Form) -> Result<(), PartError> {
+    if form == required_form(kind, is_mix, shape) {
+        return Ok(());
+    }
+    Err(PartError::BadValue(
+        match (kind, is_mix) {
+            (Kind::Designed, true) => "a recipe is a liquid",
+            (Kind::Catalogue, _) => "a catalogue part is counted in whole items; a liquid is a raw material",
+            (Kind::Raw, _) => "a raw material's form is fixed by its shape",
+            (Kind::Designed, false) => "a designed part is counted in whole items",
+        }
+        .into(),
+    ))
+}
+
 pub fn suggest_tracking(kind: Kind, is_mix: bool, expected_qty: Option<u32>, expires_or_critical: bool) -> Tracking {
     if is_mix {
         return Tracking::None;
@@ -384,16 +411,19 @@ pub fn create(
     if new.is_mix && new.tracking != Tracking::None {
         return Err(PartError::MixTracking);
     }
-    // RAW-01/02: raw material has a shape, is counted in pieces and always lot-tracked.
+    // RAW-01/02: raw material has a shape and is counted in pieces, or is a liquid (RAW-15);
+    // either way it's always lot-tracked. PART-02: designed and catalogue parts are counted in
+    // whole items, and a recipe is a liquid.
     let (form, tracking) = match (new.kind, new.shape) {
-        (Kind::Raw, None) => return Err(PartError::BadValue("choose the material's shape".into())),
-        (Kind::Raw, Some(_)) => (super::units::Form::Count, Tracking::Lot),
-        (_, Some(_)) => return Err(PartError::NotForKind("a shape", new.kind.name())),
-        // PART-02: a designed part is counted in whole items (a recipe is measured any way).
-        (Kind::Designed, None) if !new.is_mix && new.form != super::units::Form::Count => {
-            return Err(PartError::BadValue("a designed part is counted in whole items".into()))
+        (Kind::Raw, None) if new.form != super::units::Form::Liquid => {
+            return Err(PartError::BadValue("choose the material's shape, or Liquid".into()))
         }
-        (_, None) => (new.form, new.tracking),
+        (Kind::Raw, _) => (required_form(new.kind, new.is_mix, new.shape), Tracking::Lot),
+        (_, Some(_)) => return Err(PartError::NotForKind("a shape", new.kind.name())),
+        (_, None) => {
+            check_form(new.kind, new.is_mix, None, new.form)?;
+            (new.form, new.tracking)
+        }
     };
     let parameters: Vec<Parameter> = new.parameters.into_iter().filter(|p| !p.value.trim().is_empty()).collect();
     check_parameters(&parameters)?;
@@ -573,6 +603,11 @@ impl Part {
     }
 
     /// The form used for stock and BOMs: the latest locked revision's, else the draft's.
+    /// RAW-01: raw material cut from pieces of a shape (not a liquid, RAW-15).
+    pub fn is_pieces(&self) -> bool {
+        self.kind == Kind::Raw && self.shape.is_some()
+    }
+
     pub fn effective_form(&self) -> (Form, &Factors) {
         match self.kind {
             Kind::Catalogue | Kind::Raw => (self.form, &self.factors),
@@ -781,7 +816,7 @@ impl Part {
                 if field == "tracking" && self.kind == Kind::Raw {
                     return Err(PartError::BadValue("raw material is always lot-tracked".into()));
                 }
-                if field == "kerf" && self.kind != Kind::Raw {
+                if field == "kerf" && !self.is_pieces() {
                     return Err(PartError::NotForKind("a kerf", self.kind.name()));
                 }
                 if matches!(field, "manufacturer" | "mpn") && self.kind == Kind::Designed {
@@ -852,10 +887,9 @@ impl Part {
                 }
                 "form" => {
                     let form: super::units::Form = serde_json::from_value(value).map_err(|_| bad("unknown unit form"))?;
-                    // PART-02: a designed part is counted (one made before keeps its form until changed).
-                    if !mix && form != super::units::Form::Count {
-                        return Err(bad("a designed part is counted in whole items"));
-                    }
+                    // PART-02: a designed part is counted, a recipe is a liquid (one made before
+                    // keeps its form until changed).
+                    check_form(Kind::Designed, mix, None, form)?;
                     ser(to_value(std::mem::replace(&mut rev.form, form)))?
                 }
                 "factors" => ser(to_value(std::mem::replace(
@@ -929,7 +963,10 @@ impl Part {
                 ser(to_value(std::mem::replace(&mut self.description, text(&value, MAX_DESCRIPTION_CHARS, "the description")?)))?
             }
             "form" => {
-                ser(to_value(std::mem::replace(&mut self.form, serde_json::from_value(value).map_err(|_| bad("unknown unit form"))?)))?
+                let form: super::units::Form = serde_json::from_value(value).map_err(|_| bad("unknown unit form"))?;
+                // PART-02: a catalogue part is counted (one made before keeps its form until changed).
+                check_form(self.kind, false, self.shape, form)?;
+                ser(to_value(std::mem::replace(&mut self.form, form)))?
             }
             "factors" => ser(to_value(std::mem::replace(
                 &mut self.factors,
@@ -1086,8 +1123,8 @@ impl Part {
             return Some((p, PriceSource::Manual));
         }
         // RAW-04: raw material's estimated price is per kilogram, set by hand; listings are per
-        // piece, and pieces differ.
-        if self.kind == Kind::Raw {
+        // piece, and pieces differ. A liquid (RAW-15) is priced per gram, like any measured part.
+        if self.is_pieces() {
             return None;
         }
         let l = self.suppliers.iter().find(|l| l.preferred).or(self.suppliers.first())?;
@@ -1385,6 +1422,7 @@ mod tests {
     fn ipn_01_mixtures_have_their_own_letter() {
         let mut n = new(Kind::Designed);
         n.is_mix = true;
+        n.form = Form::Liquid;
         n.tracking = Tracking::None;
         let (mut p, _) = create(&scheme(), &tree(27), 12, n, "p".into(), "r".into()).unwrap();
         assert_eq!(p.revisions[0].ipn, "R_00012_A");
@@ -1399,6 +1437,7 @@ mod tests {
         // where its latest locked revision was.
         let mut n = new(Kind::Designed);
         n.is_mix = true;
+        n.form = Form::Liquid;
         n.tracking = Tracking::None;
         let (mut p, _) = create(&scheme(), &tree(27), 12, n, "p".into(), "r".into()).unwrap();
         p.lock(&catalog_of(&[&p]), &tree(27), "r").unwrap();
@@ -1640,19 +1679,44 @@ mod tests {
         p.apply_field("lead_days", None, json!("14"), false).unwrap();
     }
 
+    /// PART-02, RAW-15: designed and catalogue parts are counted, a recipe is a liquid, and raw
+    /// material is pieces of a shape or a liquid.
     #[test]
-    fn part_02_a_designed_part_is_counted_a_recipe_any_way() {
+    fn part_02_each_kind_has_its_form() {
         use serde_json::json;
+        let bad = |r: Result<(Part, u32), PartError>| matches!(r, Err(PartError::BadValue(_)));
         let mut n = new(Kind::Designed);
         n.form = Form::Length;
-        assert!(matches!(create(&scheme(), &tree(27), 1, n.clone(), "p".into(), "r".into()), Err(PartError::BadValue(_))));
+        assert!(bad(create(&scheme(), &tree(27), 1, n.clone(), "p".into(), "r".into())));
         n.is_mix = true;
         n.tracking = Tracking::None;
+        assert!(bad(create(&scheme(), &tree(27), 1, n.clone(), "p".into(), "r".into())), "a recipe isn't measured in metres");
+        n.form = Form::Liquid;
         let (mut mix, _) = create(&scheme(), &tree(27), 1, n, "p".into(), "r".into()).unwrap();
-        mix.apply_field("form", Some("r"), json!("liquid"), false).unwrap();
+        assert!(matches!(mix.apply_field("form", Some("r"), json!("count"), false), Err(PartError::BadValue(_))));
         let (mut d, _) = create(&scheme(), &tree(27), 2, new(Kind::Designed), "q".into(), "r".into()).unwrap();
         assert!(matches!(d.apply_field("form", Some("r"), json!("area"), false), Err(PartError::BadValue(_))));
         d.apply_field("form", Some("r"), json!("count"), false).unwrap();
+
+        let mut c = new(Kind::Catalogue);
+        c.tracking = Tracking::None;
+        for f in [Form::Length, Form::Area, Form::Liquid] {
+            c.form = f;
+            assert!(bad(create(&scheme(), &tree(27), 3, c.clone(), "c".into(), "r".into())), "catalogue {f:?}");
+        }
+        c.form = Form::Count;
+        let (mut cat, _) = create(&scheme(), &tree(27), 3, c, "c".into(), "r".into()).unwrap();
+        assert!(matches!(cat.apply_field("form", None, json!("liquid"), false), Err(PartError::BadValue(_))));
+
+        // A liquid raw material: no shape, measured by mass, lot-tracked.
+        let mut l = new(Kind::Raw);
+        l.form = Form::Count;
+        assert!(bad(create(&scheme(), &tree(27), 4, l.clone(), "l".into(), "r".into())), "no shape and not a liquid");
+        l.form = Form::Liquid;
+        l.tracking = Tracking::None;
+        let (resin, _) = create(&scheme(), &tree(27), 4, l, "l".into(), "r".into()).unwrap();
+        assert_eq!((resin.form, resin.tracking, resin.shape, resin.is_pieces()), (Form::Liquid, Tracking::Lot, None, false));
+        assert_eq!(resin.current_ipn(), "M_00004");
     }
 
     #[test]
@@ -1660,18 +1724,16 @@ mod tests {
         use serde_json::json;
         let mut n = new(Kind::Catalogue);
         n.tracking = Tracking::None;
-        n.form = Form::Liquid;
-        n.factors = Factors { density: Some(Qty::parse("1.1").unwrap()), ..Factors::default() };
         let (mut p, _) = create(&scheme(), &tree(27), 7, n, "p".into(), "r".into()).unwrap();
         p.apply_field("alternates", None, json!([{ "manufacturer": "West System", "mpn": "105" }]), false).unwrap();
         let listing = json!([{
-            "id": "s1", "supplier": "McMaster", "url": "https://example.test/resin", "pack_amount": "200", "pack_unit": "g",
+            "id": "s1", "supplier": "McMaster", "url": "https://example.test/rivets", "pack_amount": "200", "pack_unit": "ea",
             "price_breaks": [{ "qty": "1", "usd": "18.40" }, { "qty": "10", "usd": "15" }], "preferred": true
         }]);
         p.apply_field("suppliers", None, listing, false).unwrap();
         assert_eq!(p.suppliers[0].currency, "USD");
         assert_eq!(p.listing_price(), Some(Qty::parse("18.4").unwrap()));
-        // PART-11: $18.40 per 200 g pack is $0.092/g, unless a price is set by hand.
+        // PART-11: $18.40 per pack of 200 is $0.092 each, unless a price is set by hand.
         assert_eq!(p.unit_price(), Some((Qty::parse("0.092").unwrap(), PriceSource::Supplier)));
         p.apply_field("est_price", None, json!("0.1"), false).unwrap();
         assert_eq!(p.unit_price(), Some((Qty::parse("0.1").unwrap(), PriceSource::Manual)));
@@ -1680,11 +1742,11 @@ mod tests {
         let wrong = json!([{ "id": "s2", "supplier": "X", "pack_amount": "2", "pack_unit": "m" }]);
         assert!(matches!(p.apply_field("suppliers", None, wrong, false), Err(PartError::BadValue(_))));
         let two_preferred = json!([
-            { "id": "a", "supplier": "A", "pack_amount": "1", "pack_unit": "kg", "preferred": true },
-            { "id": "b", "supplier": "B", "pack_amount": "1", "pack_unit": "kg", "preferred": true }
+            { "id": "a", "supplier": "A", "pack_amount": "1", "pack_unit": "ea", "preferred": true },
+            { "id": "b", "supplier": "B", "pack_amount": "1", "pack_unit": "ea", "preferred": true }
         ]);
         assert!(matches!(p.apply_field("suppliers", None, two_preferred, false), Err(PartError::BadValue(_))));
-        let js = json!([{ "id": "c", "supplier": "C", "url": "javascript:alert(1)", "pack_amount": "1", "pack_unit": "kg" }]);
+        let js = json!([{ "id": "c", "supplier": "C", "url": "javascript:alert(1)", "pack_amount": "1", "pack_unit": "ea" }]);
         assert!(matches!(p.apply_field("suppliers", None, js, false), Err(PartError::BadValue(_))));
     }
 }

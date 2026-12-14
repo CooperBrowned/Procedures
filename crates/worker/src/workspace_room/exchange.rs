@@ -614,6 +614,11 @@ impl WorkspaceRoom {
                         err(format!("{} has no locked revision, so it can't hold stock yet", p.name));
                         continue;
                     }
+                    // RAW-12/13: a material's stock is filed where its stock goes by default.
+                    if p.kind == Kind::Raw && row.qty.is_some() && (p.shape.is_some() || p.piece_category.is_none()) {
+                        err(format!("{} is raw material: add its stock in the app, where it's filed (and sized)", p.name));
+                        continue;
+                    }
                     let (f, x) = p.effective_form();
                     (f, x.clone(), p.tracking, p.name.clone())
                 }

@@ -1007,7 +1007,7 @@ impl WorkspaceRoom {
                 "damaged": g.damaged,
                 "expiry": g.expiry,
                 // RAW-11: raw material's pieces change size, not number.
-                "runout": if p.is_some_and(|(p, _)| p.kind == Kind::Raw) { Value::Null } else { self.runout(&it.part_id, Some(it.revision_id.as_deref()))? },
+                "runout": if p.is_some_and(|(p, _)| p.is_pieces()) { Value::Null } else { self.runout(&it.part_id, Some(it.revision_id.as_deref()))? },
             }));
         }
         Ok(out)
@@ -1608,18 +1608,22 @@ impl WorkspaceRoom {
         if let Err(e) = procedures_core::inv::part::check_photos(&b.photos) {
             return part_fail(e);
         }
-        // RAW-12: raw pieces are always filed somewhere, chosen when they are added.
-        let filed = match (&size, b.filed) {
-            (None, Some(_)) => return fail(400, "only raw-material pieces are filed in a category of their own"),
-            (None, None) => None,
-            (Some(_), Some(f)) => {
+        // RAW-12: raw material (pieces, or a liquid's lots, RAW-15) is always filed somewhere,
+        // chosen when it's added.
+        // RAW-13: left out, it goes where the material's stock goes by default, if it has one.
+        let default_filing =
+            p.piece_category.as_ref().map(|c| PieceFiling { year: c.year, category_id: c.category_id.clone(), reserved: false });
+        let filed = match (p.kind == Kind::Raw, b.filed.or(default_filing.filter(|_| p.kind == Kind::Raw))) {
+            (false, Some(_)) => return fail(400, "only raw material is filed in a category of its own"),
+            (false, None) => None,
+            (true, Some(f)) => {
                 if let Err(e) = self.check_filing(&f) {
                     return fail(400, e);
                 }
                 Some(f)
             }
             // RAW-12: a material has no category of its own, so its pieces must be given one.
-            (Some(_), None) => return fail(400, "choose the category these pieces are filed under"),
+            (true, None) => return fail(400, "choose the category this stock is filed under"),
         };
         let t = now();
         let supplier =

@@ -247,7 +247,7 @@ describe('parts (PART-01..24)', () => {
   it('PART-06/08/09/11 parameters are searchable; suppliers set the estimated price unless one is typed', async () => {
     const { admin, editor, ws } = await team();
     await seedTree(admin, ws);
-    const { part } = (await editor.post(inv(ws, 'parts'), { ...catalogue('Laminating resin'), form: 'liquid', tracking: 'lot' })).body;
+    const { part } = (await editor.post(inv(ws, 'parts'), { ...catalogue('Laminating resin'), kind: 'raw', form: 'liquid', tracking: 'lot' })).body;
     await editor.patch(inv(ws, `parts/${part.id}`), { field: 'parameters', value: [{ name: 'Pot life', value: '25', unit: 'min' }] });
     expect((await editor.get(inv(ws, 'parts?q=pot%20life')).then((r) => r.body)).map((p: any) => p.id)).toEqual([part.id]);
     await editor.patch(inv(ws, `parts/${part.id}`), { field: 'alternates', value: [{ manufacturer: 'West System', mpn: '105' }] });

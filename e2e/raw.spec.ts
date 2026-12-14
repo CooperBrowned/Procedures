@@ -62,7 +62,7 @@ test('raw_01 raw material: shape, sizes in inches, a cut with its drawing, the o
   await expect(pcDlg.getByLabel('Filed under, level 2')).toHaveValue('m-al');
   await shot(page, '02a-piece-category-dialog');
   await pcDlg.getByRole('button', { name: 'No default' }).click();
-  await expect(pc).toContainText('Chosen each time stock is added');
+  await expect(pc).toContainText('Not set');
   await pc.getByRole('button', { name: 'Change…' }).click();
   await pcDlg.getByLabel('Filed under', { exact: true }).selectOption('m');
   await pcDlg.getByLabel('Filed under, level 2').selectOption('m-al');
@@ -218,4 +218,54 @@ test('raw_05 a block is cut across one side: the piece cut off keeps the whole c
   await shot(page, '06d-kept-piece');
   await page.goto(`/w/${ws}/stock/${item.id}`);
   await expect(page.getByTestId('item-size')).toContainText('2.875 × 2.000 × 0.375 in');
+});
+
+test('raw_15 a liquid is a raw material: measured in grams, its lots filed', async ({ page }) => {
+  await page.goto('/');
+  const email = `liquid-${test.info().project.name}-${Date.now()}@example.test`;
+  expect(await page.evaluate(async (email) => (await fetch('/auth/test-login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, name: 'Sam' }) })).status, email)).toBe(200);
+  const ws = (await api(page, 'POST', '/api/workspaces', { name: 'Layup bench' })).body.id as string;
+  const inv = (p: string) => `/api/workspaces/${ws}/inv/${p}`;
+  await api(page, 'PUT', inv('tree'), {
+    level_widths: [1, 2],
+    categories: [
+      { id: 'c', parent_id: null, code: 'C', name: 'Composites' },
+      { id: 'c-rs', parent_id: 'c', code: 'RS', name: 'Resins' },
+    ],
+  });
+
+  // PART-02: a catalogue part is counted; a bought liquid is a raw material instead.
+  await page.goto(`/w/${ws}/parts`);
+  await page.getByRole('button', { name: 'New part' }).first().click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByRole('button', { name: 'Catalogue' }).click();
+  await expect(dlg.getByRole('group', { name: 'Unit form' })).toHaveCount(0);
+  await expect(dlg).toContainText('A liquid you buy is a raw material.');
+  await dlg.getByRole('button', { name: 'Raw material' }).click();
+  await dlg.getByLabel('Name').fill('Laminating epoxy');
+  await dlg.getByRole('button', { name: /Liquid/ }).click();
+  await expect(dlg).toContainText('measured by mass (grams)');
+  await dlg.getByLabel('Density (g/mL)').fill('1.15');
+  await dlg.getByLabel('Stock filed under (optional)', { exact: true }).selectOption('c');
+  await dlg.getByLabel('Stock filed under (optional), level 2').selectOption('c-rs');
+  expect(await noSideScroll(page)).toBe(true);
+  await shot(page, '15a-new-liquid');
+  await dlg.getByRole('button', { name: 'Create' }).click();
+  await expect(page.locator('.tag', { hasText: 'Raw material' })).toBeVisible();
+  await expect(page.getByTestId('piece-category')).toContainText(/\d\dCRS Composites › Resins/);
+  await shot(page, '15b-liquid-part', true);
+
+  // RAW-15: its stock is a lot in grams, filed under its default.
+  await page.getByRole('button', { name: 'Add stock' }).click();
+  const add = page.getByRole('dialog');
+  await expect(add.getByRole('group', { name: 'Size of each piece' })).toHaveCount(0);
+  await expect(add.getByRole('group', { name: 'Filed under' }).getByLabel('Filed under, level 2')).toHaveValue('c-rs');
+  await add.getByLabel('Quantity').fill('500');
+  await shot(page, '15c-add-liquid');
+  await add.getByRole('button', { name: 'Add stock' }).click();
+  await expect(add).toContainText('Added 500 g of Laminating epoxy');
+  await add.getByRole('button', { name: 'Open item' }).click();
+  await expect(page.getByTestId('item-code')).toHaveText(/^M_00001 · \d\dCRS · LT1$/);
+  await expect(page.getByTestId('item-filed')).toContainText('Composites › Resins');
+  await shot(page, '15d-liquid-lot', true);
 });

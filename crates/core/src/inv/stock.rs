@@ -168,7 +168,8 @@ impl StockItem {
             }
             // RAW-12: raw-material pieces only, and always somewhere (the category is checked
             // against the tree by the caller).
-            "filed" if self.size.is_some() => {
+            // RAW-12/15: raw material is filed: its pieces, or a liquid's lots (added filed).
+            "filed" if self.size.is_some() || self.filed.is_some() => {
                 let v: PieceFiling = serde_json::from_value(value).map_err(|_| StockError::BadField(field.into()))?;
                 if v.category_id.is_empty() || v.category_id.len() > 100 {
                     return Err(StockError::BadField(field.into()));

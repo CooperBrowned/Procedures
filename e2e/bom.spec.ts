@@ -35,34 +35,34 @@ test('bom_01 a BOM built in the browser, with roll-ups and a KiCad import', asyn
   const screw = (await api(page, 'POST', inv('parts'), { kind: 'catalogue', name: 'M4 button screw', category_id: 'l-st', form: 'count', tracking: 'none' })).body.part;
   await api(page, 'PATCH', inv(`parts/${screw.id}`), { field: 'est_price', value: '0.30' });
   await api(page, 'PATCH', inv(`parts/${screw.id}`), { field: 'factors', value: { unit_mass: '2' } });
-  const tube = (await api(page, 'POST', inv('parts'), { kind: 'catalogue', name: 'Carbon tube 54 mm', category_id: 'l-st', form: 'length', tracking: 'none' })).body.part;
-  await api(page, 'PATCH', inv(`parts/${tube.id}`), { field: 'est_price', value: '80' });
+  // RAW-15: a liquid raw material is measured in grams and priced per gram.
+  const epoxy = (await api(page, 'POST', inv('parts'), { kind: 'raw', name: 'Laminating epoxy', category_id: 'l-st', form: 'liquid', tracking: 'lot' })).body.part;
+  await api(page, 'PATCH', inv(`parts/${epoxy.id}`), { field: 'est_price', value: '0.08' });
   const fincan = (await api(page, 'POST', inv('parts'), { kind: 'designed', name: 'Fin can', category_id: 'l-st', form: 'count', tracking: 'serial' })).body.part;
 
   await page.goto(`/w/${ws}/parts/${fincan.id}`);
   await expect(page.getByRole('heading', { name: 'Bill of materials' })).toBeVisible();
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
 
-  // Add the screw with the picker (typing part of an IPN-less name), then the tube.
+  // Add the screw with the picker (typing part of an IPN-less name), then the epoxy.
   const picker = page.getByRole('combobox', { name: 'Add a part to the BOM' });
   await picker.fill('button screw');
   await page.getByRole('option', { name: /M4 button screw/ }).click();
   await expect(page.getByRole('link', { name: /M4 button screw/ })).toBeVisible();
   await page.getByLabel('Quantity of M4 button screw').fill('8');
   await page.getByLabel('Quantity of M4 button screw').press('Enter');
-  await picker.fill('carbon');
+  await picker.fill('epoxy');
   await page.keyboard.press('Enter');
-  const tubeQty = page.getByLabel('Quantity of Carbon tube 54 mm');
-  await expect(tubeQty).toHaveValue('1 m');
-  await tubeQty.fill('250 mm');
-  await tubeQty.press('Tab');
-  await expect(tubeQty).toHaveValue('0.25 m');
+  const epoxyQty = page.getByLabel('Quantity of Laminating epoxy');
+  await expect(epoxyQty).toHaveValue('1 g');
+  await epoxyQty.fill('0.25 kg');
+  await epoxyQty.press('Tab');
+  await expect(epoxyQty).toHaveValue('250 g');
 
-  // Roll-up: 8 × $0.30 + 0.25 m × $80 = $22.40; only the screws have a mass, so the tube is named.
+  // Roll-up: 8 × $0.30 + 250 g × $0.08 = $22.40, and 8 × 2 g + 250 g = 266 g.
   const foot = page.locator('.bom-table tfoot');
   await expect(foot).toContainText('$22.40');
-  await expect(foot).toContainText('16 g');
-  await expect(page.getByTestId('rollup-missing')).toContainText('Carbon tube 54 mm (no mass)');
+  await expect(foot).toContainText('266 g');
   // Downloads and the KiCad import live in the BOM's ⋯ menu, not on the page.
   await expect(page.getByText('CSV (indented)')).toHaveCount(0);
   await page.getByRole('button', { name: 'More BOM actions' }).click();

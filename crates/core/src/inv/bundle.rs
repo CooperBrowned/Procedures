@@ -123,8 +123,11 @@ pub fn order(b: &Bundle) -> Result<Vec<usize>, String> {
         if p.kind != Kind::Designed && !p.bom.is_empty() {
             return Err(format!("{} is a {} part but has a BOM", p.name, p.kind.name()));
         }
-        if (p.kind == Kind::Raw) != p.shape.is_some() {
-            return Err(format!("{}: only raw material has a shape, and it always does", p.name));
+        if p.kind != Kind::Raw && p.shape.is_some() {
+            return Err(format!("{}: only raw material has a shape", p.name));
+        }
+        if p.kind == Kind::Raw && p.shape.is_none() && p.form != crate::inv::units::Form::Liquid {
+            return Err(format!("{}: raw material has a shape, or is a liquid", p.name));
         }
     }
     if !index.contains_key(b.root.as_str()) {

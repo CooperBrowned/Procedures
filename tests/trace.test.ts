@@ -11,8 +11,8 @@ describe('Traceability (TRC-01..04)', () => {
   it('TRC-01..03 where-used, genealogy and reverse trace across a mix, a run and an install', async () => {
     const { c, ws, part, lock, add } = await workspace();
     const cell = await part({ kind: 'catalogue', name: '18650 cell', tracking: 'lot' });
-    const resin = await part({ kind: 'catalogue', name: 'Resin', form: 'liquid', tracking: 'lot' });
-    const hardener = await part({ kind: 'catalogue', name: 'Hardener', form: 'liquid', tracking: 'lot' });
+    const resin = await part({ kind: 'raw', name: 'Resin', form: 'liquid', tracking: 'lot' });
+    const hardener = await part({ kind: 'raw', name: 'Hardener', form: 'liquid', tracking: 'lot' });
     let mix = await part({ kind: 'designed', name: 'Potting mix', form: 'liquid', tracking: 'none', is_mix: true });
     await c.put(inv(ws, `parts/${mix.id}/revisions/${mix.revisions[0].id}/bom`), {
       lines: [

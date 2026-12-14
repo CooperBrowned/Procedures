@@ -133,10 +133,10 @@ test('ipn_01 a recipe is numbered with the recipe letter, a material is M_', asy
   await expect(dlg.getByRole('group', { name: 'Unit form' })).toHaveCount(0);
   await expect(dlg.getByText(/^Tracking:/)).toBeVisible();
   await shot(page, '23-new-designed-part');
-  // PART-03: a recipe is its own kind: measured (liquid to start with), never tracked.
+  // PART-03: a recipe is its own kind: a liquid (no unit to choose), never tracked.
   await dlg.getByRole('button', { name: 'Recipe', exact: true }).click();
   await expect(dlg.getByText(/Will be R_00001_A · \d\dMST$/)).toBeVisible();
-  await expect(dlg.getByRole('group', { name: 'Unit form' }).getByRole('button', { name: /Liquid/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(dlg.getByRole('group', { name: 'Unit form' })).toHaveCount(0);
   await expect(dlg.getByText(/^Tracking:/)).toHaveCount(0);
   await expect(dlg).toContainText('Never stocked.');
   await shot(page, '23-new-recipe-number');
@@ -157,7 +157,7 @@ test('ipn_01 a recipe is numbered with the recipe letter, a material is M_', asy
   await dlg.getByRole('button', { name: 'Raw material' }).click();
   await expect(dlg.getByRole('combobox', { name: 'Category', exact: true })).toHaveCount(0);
   await expect(dlg.getByText('Will be M_00002', { exact: true })).toBeVisible();
-  await expect(dlg).toContainText('each lot of pieces is filed when it’s added');
+  await expect(dlg).toContainText('each lot is filed when it’s added');
   await shot(page, '25-new-material-number');
   await dlg.getByRole('button', { name: 'Cancel' }).click();
   // The format settings show the letters; the recipe letter is fixed now a recipe exists.

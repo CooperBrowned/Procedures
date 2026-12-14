@@ -59,6 +59,8 @@
   let busy = $state(false);
   // RAW-02: raw material comes as a number of pieces of one size.
   const shape = $derived(part.kind === 'raw' ? (part.shape ?? null) : null);
+  // RAW-15: a liquid material has no shape, but its lots are filed like pieces.
+  const material = $derived(part.kind === 'raw');
   let sizeMm = $state<Record<string, string | null>>({});
   // RAW-12: a material has no category, so its pieces are filed when added (its default if it
   // has one, RAW-13, else last time's on this device), and optionally reserved for that category.
@@ -86,7 +88,7 @@
       location = [location, ...recent].find((l) => l && live.includes(l)) ?? 'root';
       reserved = false;
       filedCat = '';
-      if (shape)
+      if (material)
         inventory(workspaceId)
           .tree()
           .then((t) => {
@@ -110,13 +112,13 @@
     e.preventDefault();
     const size = shape ? sizeFrom(shape, sizeMm) : null;
     if (shape && !size) return void (error = 'Give every dimension of the pieces.');
-    if (shape && (!tree || !filedCat)) return void (error = 'Choose the category these pieces are filed under.');
+    if (material && (!tree || !filedCat)) return void (error = shape ? 'Choose the category these pieces are filed under.' : 'Choose the category this stock is filed under.');
     busy = true;
     error = '';
     try {
       const r = await inventory(workspaceId).addStock({
         ...(size ? { size } : {}),
-        ...(size && tree ? { filed: { year: tree.year, category_id: filedCat, reserved } } : {}),
+        ...(material && tree ? { filed: { year: tree.year, category_id: filedCat, reserved } } : {}),
         part_id: part.id,
         revision_id: part.kind === 'designed' ? revision : null,
         ...(mode === 'amount' ? { qty: qty.trim(), unit: qtyUnit.trim() } : { listing_id: listing, packs: packs.trim() }),
@@ -129,7 +131,7 @@
         notes: notes.trim() || undefined,
       });
       useLocation(workspaceId, location);
-      if (shape && filedCat) useFiling(workspaceId, part.id, filedCat);
+      if (material && filedCat) useFiling(workspaceId, part.id, filedCat);
       const rev = part.revisions.find((x) => x.id === revision);
       useStockPart(workspaceId, { id: part.id, name: part.name, ipn: rev?.ipn ?? part.filings.at(-1)?.ipn ?? '' });
       added = { items: r.items, where: locationOptions(locations).find((o) => o.id === location)?.label ?? '' };
@@ -178,7 +180,9 @@
       {/if}
       {#if shape}
         {#key resets}<SizeFields {shape} bind:values={sizeMm} legend="Size of each piece" />{/key}
-        {#if tree}<PieceFiling {tree} bind:category={filedCat} bind:reserved />{/if}
+      {/if}
+      {#if material && tree}
+        <PieceFiling {tree} bind:category={filedCat} bind:reserved />
       {/if}
       {#if part.suppliers.length && !shape}
         <div class="seg" role="group" aria-label="How much">

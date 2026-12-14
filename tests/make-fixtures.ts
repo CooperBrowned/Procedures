@@ -21,16 +21,19 @@ export async function workspace() {
       { id: 'e-pw', parent_id: 'e', code: 'PW', name: 'Power' },
     ],
   });
+  // RAW-15: liquid raw material's lots are filed too, so `add` files them like pieces.
+  const materials = new Set<string>();
   const part = async (body: Record<string, unknown>) => {
     const r = await c.post(inv(ws, 'parts'), { category_id: 'e-pw', form: 'count', ...body });
     if (r.status !== 201) throw new Error(JSON.stringify(r.body));
+    if (r.body.part.kind === 'raw') materials.add(r.body.part.id);
     return r.body.part;
   };
   const lock = async (p: any) => (await c.post(inv(ws, `parts/${p.id}/revisions/${p.revisions.at(-1).id}/lock`))).body.part ?? p;
   // RAW-12: material pieces must be filed; tests that care about where pass `filed` themselves.
   const year = (await c.get(inv(ws, 'tree'))).body.tree.year as number;
   const add = (body: Record<string, unknown>) =>
-    c.post(inv(ws, 'stock'), { location_id: 'root', ...(body.size && !('filed' in body) ? { filed: { year, category_id: 'e-pw', reserved: false } } : {}), ...body });
+    c.post(inv(ws, 'stock'), { location_id: 'root', ...((body.size || materials.has(body.part_id as string)) && !('filed' in body) ? { filed: { year, category_id: 'e-pw', reserved: false } } : {}), ...body });
   return { c, ws, part, lock, add, year };
 }
 

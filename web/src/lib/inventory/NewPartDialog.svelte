@@ -5,8 +5,10 @@
   import CategoryPicker from './CategoryPicker.svelte';
   import { router } from '../router.svelte';
   import { toast } from '../ui/feedback.svelte';
-  import { FORMS, inventory, paramTemplates, suggestTracking, TRACKING, type Form, type Kind, type Source, type Tracking, type TreeResponse } from './api';
+  import { inventory, paramTemplates, requiredForm, suggestTracking, TRACKING, type Form, type Kind, type Source, type Tracking, type TreeResponse } from './api';
   import { SHAPES, shapeInfo, type Shape } from './raw';
+
+  const LIQUID_HELP = 'Resin, solvent, oil: measured by mass (grams), and by volume once the density is set. Each delivery is a lot.';
 
   // PART-02..05, UNIT-01: a part needs a kind, a name, a leaf category, a unit form and tracking.
   // The IPN it will get is shown before it's created (IPN-11).
@@ -17,11 +19,8 @@
   let pick = $state<Kind | 'recipe' | null>(null);
   const kind = $derived<Kind | null>(pick === 'recipe' ? 'designed' : pick);
   const isMix = $derived(pick === 'recipe');
-  // PART-02: a designed part is counted; recipes and catalogue parts are measured any way.
-  const measured = $derived(pick === 'recipe' || pick === 'catalogue');
   let name = $state('');
   let categoryId = $state('');
-  let form = $state<Form>('count');
   let tracking = $state<Tracking>('serial');
   let trackingTouched = $state(false);
   let source = $state<Source | ''>('');
@@ -37,7 +36,12 @@
   let error = $state('');
   let busy = $state(false);
   // §30: raw material's shape, density (g/cm³, or g/m² for sheet) and price per kg.
-  let shape = $state<Shape | null>(null);
+  // RAW-15: or a liquid (resin, solvent), which has no shape and is measured by mass.
+  let shape = $state<Shape | 'liquid' | null>(null);
+  const liquid = $derived(shape === 'liquid');
+  const pieceShape = $derived<Shape | null>(shape === 'liquid' ? null : shape);
+  // PART-02, RAW-15: each kind has one unit form.
+  const form = $derived<Form>(kind ? requiredForm({ kind, is_mix: isMix, shape: pieceShape }) : 'count');
   // RAW-13: optionally, where its pieces are filed unless someone picks another.
   let pieceCat = $state('');
   let density = $state('');
@@ -62,7 +66,7 @@
   // Remembered on this device per workspace (create-a-catalogue-part.md): a run of similar parts
   // shouldn't mean re-picking category and form every time. Kind is never pre-picked.
   const KEY = $derived(`procedures.newPart:${workspaceId}:${session.me?.id ?? ''}`);
-  function lastChoice(): { categoryId?: string; form?: Form } {
+  function lastChoice(): { categoryId?: string } {
     try {
       return JSON.parse(localStorage.getItem(KEY) ?? '{}');
     } catch {
@@ -79,7 +83,6 @@
       shape = null;
       pieceCat = '';
       density = perKg = '';
-      if (last.form) form = last.form;
       const remembered = last.categoryId && tree.info[last.categoryId]?.leaf ? last.categoryId : '';
       categoryId = category && tree.info[category]?.leaf ? category : remembered;
       expires = trackingTouched = false;
@@ -94,7 +97,7 @@
   async function submit(e: SubmitEvent) {
     e.preventDefault();
     if (!kind) return void (error = 'Choose Designed, Catalogue, Raw material or Recipe.');
-    if (kind === 'raw' && !shape) return void (error = 'Choose the material’s shape.');
+    if (kind === 'raw' && !shape) return void (error = 'Choose the material’s shape, or Liquid.');
     if (!name.trim()) return void (error = 'Give the part a name.');
     if (categorised && !categoryId) return void (error = 'Pick a category. Parts go in the most specific ones (the leaves).');
     busy = true;
@@ -105,17 +108,18 @@
         kind,
         name: name.trim(),
         category_id: raw ? pieceCat : categoryId,
-        form: measured ? form : 'count',
+        form,
         tracking: raw ? 'lot' : isMix ? 'none' : tracking,
-        ...(raw ? { shape, factors: density.trim() ? (shape === 'sheet' ? { areal_density: density.trim() } : { density: density.trim() }) : {} } : {}),
+        ...(raw ? { shape: pieceShape, factors: density.trim() ? (shape === 'sheet' ? { areal_density: density.trim() } : { density: density.trim() }) : {} } : {}),
         is_mix: isMix,
         source: isMix ? 'make' : source || null,
         manufacturer: kind === 'catalogue' ? manufacturer.trim() : '',
         mpn: kind === 'catalogue' ? mpn.trim() : '',
         parameters: templates.map((t) => ({ name: t.name, value: (paramValues[t.name] ?? '').trim(), unit: t.unit || null })).filter((p) => p.value),
       });
-      localStorage.setItem(KEY, JSON.stringify({ categoryId, ...(measured ? { form } : lastChoice().form ? { form: lastChoice().form } : {}) }));
-      if (raw && perKg.trim()) {
+      localStorage.setItem(KEY, JSON.stringify({ categoryId }));
+      // A liquid's price is per gram, like any measured part: set on its page or from a supplier.
+      if (raw && !liquid && perKg.trim()) {
         try {
           await inventory(workspaceId).setField(part.id, 'est_price', perKg.trim());
         } catch (err) {
@@ -123,7 +127,7 @@
         }
       }
       if (kind === 'catalogue' && supplier.trim()) {
-        const unit = FORMS.find((f) => f.value === form)?.unit ?? 'ea';
+        const unit = 'ea';
         try {
           await inventory(workspaceId).setField(part.id, 'suppliers', [
             {
@@ -166,25 +170,25 @@
         <span class="small muted" id="kind-label">Kind</span>
         <div class="seg" role="group" aria-labelledby="kind-label">
           <button type="button" class="seg-btn" aria-pressed={pick === 'designed'} title="Something you design and make, counted in whole items: has revisions (A, B…) that are locked when released." onclick={() => (pick = 'designed')}>Designed</button>
-          <button type="button" class="seg-btn" aria-pressed={pick === 'catalogue'} title="Something you buy as-is: no revisions; a manufacturer and part number." onclick={() => (pick = 'catalogue')}>Catalogue</button>
-          <button type="button" class="seg-btn" aria-pressed={pick === 'raw'} title="Stock you cut parts from: one part per material, each piece with its own size." onclick={() => (pick = 'raw')}>Raw material</button>
-          <button type="button" class="seg-btn" aria-pressed={pick === 'recipe'} title="A mix made inside whatever uses it: its ingredients and amounts, with revisions. Never stocked." onclick={() => ((pick = 'recipe'), form === 'count' && (form = 'liquid'))}>Recipe</button>
+          <button type="button" class="seg-btn" aria-pressed={pick === 'catalogue'} title="Something you buy as-is, counted in whole items: no revisions; a manufacturer and part number." onclick={() => (pick = 'catalogue')}>Catalogue</button>
+          <button type="button" class="seg-btn" aria-pressed={pick === 'raw'} title="Stock you cut parts from, each piece with its own size, or a liquid like resin." onclick={() => (pick = 'raw')}>Raw material</button>
+          <button type="button" class="seg-btn" aria-pressed={pick === 'recipe'} title="A liquid mix made inside whatever uses it: its ingredients and amounts, with revisions. Never stocked." onclick={() => (pick = 'recipe')}>Recipe</button>
         </div>
         <!-- Titles don't show on a phone; this says what the choice means. -->
         <span class="small muted">
           {#if pick === 'designed'}Something the team designs and makes, counted in whole items. It gets revisions (A, B…).
-          {:else if pick === 'catalogue'}Something bought as-is, with a manufacturer and part number. No revisions.
-          {:else if pick === 'raw'}Stock you cut parts from, like 6061 plate or 4130 tube. One part covers every size: each piece records its own, and cuts leave offcuts.
-          {:else if pick === 'recipe'}A mix made inside whatever uses it, like epoxy or propellant: its ingredients and amounts, with revisions (A, B…). Never stocked.
-          {:else}Choose one; it can’t be changed later. <strong>Designed</strong>: the team designs and makes it, counted, with revisions (A, B…). <strong>Catalogue</strong>: bought as-is, no revisions. <strong>Raw material</strong>: stock you cut parts from, every size in one part. <strong>Recipe</strong>: a mix made inside what uses it, never stocked.{/if}
+          {:else if pick === 'catalogue'}Something bought as-is and counted in whole items, with a manufacturer and part number. No revisions. A liquid you buy is a raw material.
+          {:else if pick === 'raw'}Stock you cut parts from, like 6061 plate or 4130 tube, or a liquid like resin or solvent. One part covers every size: each piece records its own, and cuts leave offcuts.
+          {:else if pick === 'recipe'}A liquid mixed inside whatever uses it, like epoxy or propellant: its ingredients and amounts, with revisions (A, B…). Never stocked.
+          {:else}Choose one; it can’t be changed later. <strong>Designed</strong>: the team designs and makes it, counted, with revisions (A, B…). <strong>Catalogue</strong>: bought as-is and counted, no revisions. <strong>Raw material</strong>: stock you cut parts from, or a liquid. <strong>Recipe</strong>: a liquid mixed inside what uses it, never stocked.{/if}
         </span>
       </div>
       <label>Name <input bind:value={name} maxlength="200" required /></label>
       {#if categorised}<CategoryPicker tree={tree.tree} bind:value={categoryId} />
       {:else if kind === 'raw'}
         <!-- RAW-12/13: a material has no category; its pieces are filed, here by default if one's given. -->
-        <CategoryPicker tree={tree.tree} bind:value={pieceCat} label="Pieces filed under (optional)" anyLevel />
-        <p class="small muted">A material has no category of its own: each lot of pieces is filed when it’s added. Pick one here and new stock goes there unless you choose another.</p>
+        <CategoryPicker tree={tree.tree} bind:value={pieceCat} label={liquid ? 'Stock filed under (optional)' : 'Pieces filed under (optional)'} anyLevel />
+        <p class="small muted">A material has no category of its own: each lot is filed when it’s added. Pick one here and new stock goes there unless you choose another.</p>
       {/if}
       {#if preview}<p class="small">Will be <strong class="mono">{preview}</strong></p>{/if}
       {#if templates.length}
@@ -205,26 +209,20 @@
             {#each SHAPES as sh (sh.value)}
               <button type="button" class="seg-btn" aria-pressed={shape === sh.value} title={sh.help} onclick={() => (shape = sh.value)}><Icon name={sh.icon} size={18} /> {sh.label}</button>
             {/each}
+            <button type="button" class="seg-btn" aria-pressed={liquid} title={LIQUID_HELP} onclick={() => (shape = 'liquid')}><Icon name="liquid" size={18} /> Liquid</button>
           </div>
-          <span class="small muted">{shape ? shapeInfo(shape).help : 'It can’t be changed later. Counted in pieces; every delivery is a lot (LT1, LT2…).'}</span>
+          <span class="small muted">{liquid ? LIQUID_HELP : pieceShape ? shapeInfo(pieceShape).help : 'It can’t be changed later. Counted in pieces, or measured if it’s a liquid; every delivery is a lot (LT1, LT2…).'}</span>
         </div>
-        {#if shape}
+        {#if liquid}
+          <label>Density (g/mL) <input class="short" bind:value={density} inputmode="decimal" placeholder="e.g. 1.10" /></label>
+          <span class="small muted">Optional: lets it be entered by volume. Its price per gram comes from a supplier or is set on its page.</span>
+        {:else if shape}
           <div class="row wrap">
             <label class="grow">{shape === 'sheet' ? 'Areal density (g/m²)' : 'Density (g/cm³)'} <input class="short" bind:value={density} inputmode="decimal" placeholder={shape === 'sheet' ? 'e.g. 300' : 'e.g. 2.70'} /></label>
             <label class="grow">Price per kg (USD) <input class="short" bind:value={perKg} inputmode="decimal" placeholder="Optional" /></label>
           </div>
           <span class="small muted">Both optional: the density gives each piece’s mass, and with the price per kg, what a cut costs.</span>
         {/if}
-      {:else if measured}
-      <div class="stack-tight">
-        <span class="small muted" id="form-label">Unit form</span>
-        <div class="seg wrap" role="group" aria-labelledby="form-label">
-          {#each FORMS as f (f.value)}
-            <button type="button" class="seg-btn" aria-pressed={form === f.value} title={f.help} onclick={() => (form = f.value)}><Icon name={f.icon} size={18} /> {f.label}</button>
-          {/each}
-        </div>
-        <span class="small muted">{FORMS.find((f) => f.value === form)?.help}</span>
-      </div>
       {/if}
 
       {#if kind === 'catalogue'}
@@ -241,7 +239,7 @@
           {#if supplier.trim()}
             <div class="row wrap">
               <label>Price (USD) <input class="short" bind:value={price} inputmode="decimal" placeholder="0.00" /></label>
-              <label>For a pack of <span class="row"><input class="short" bind:value={packAmount} inputmode="decimal" /> {FORMS.find((f) => f.value === form)?.unit ?? 'ea'}</span></label>
+              <label>For a pack of <span class="row"><input class="short" bind:value={packAmount} inputmode="decimal" /> ea</span></label>
             </div>
           {/if}
         </fieldset>

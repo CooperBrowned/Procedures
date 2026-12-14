@@ -12,7 +12,7 @@
   import { bundleZip } from '../lib/exchange/bundle';
   import { saveFile, toCsv } from '../lib/exchange/csv';
   import PageHeader from '../lib/components/PageHeader.svelte';
-  import { FORMS, inventory, missingRequired, partCode, money, paramTemplates, pathOf, TRACKING, type ItemView, type LedgerEntry, type Parameter, type Part, type PartDetail, type PartSummary, type ProcRef, type Revision, type TreeResponse, type UsedIn } from '../lib/inventory/api';
+  import { FORMS, inventory, missingRequired, requiredForm, partCode, money, paramTemplates, pathOf, TRACKING, type ItemView, type LedgerEntry, type Parameter, type Part, type PartDetail, type PartSummary, type ProcRef, type Revision, type TreeResponse, type UsedIn } from '../lib/inventory/api';
   import BomSection from '../lib/inventory/BomSection.svelte';
   import PartPhotos from '../lib/inventory/PartPhotos.svelte';
   import PartStock from '../lib/inventory/PartStock.svelte';
@@ -536,27 +536,37 @@
         {#if raw}
           <!-- RAW-01/02: a shape instead of a unit form; always lot-tracked. -->
           <dt>Shape</dt>
-          <dd data-testid="shape"><span class="with-icon"><Icon name={shapeInfo(part.shape!).icon} size={18} /> {shapeInfo(part.shape!).label}</span> <span class="small muted">(counted in pieces, each with its size)</span></dd>
-          <dt>Tracking</dt><dd>Lot <span class="small muted">(an offcut is its lot and a piece number: LT3-1)</span></dd>
+          <dd data-testid="shape"><span class="with-icon"><Icon name={shapeInfo(part.shape!).icon} size={18} /> {shapeInfo(part.shape!).label}</span></dd>
+          <dt>Tracking</dt><dd>Lot</dd>
           <dt>Pieces filed under</dt>
           <dd data-testid="piece-category">
-            {#if pieceCatLabel}<span class="mono">{pieceCatLabel.code}</span> {pieceCatLabel.path} <span class="small muted">(new stock, unless you pick another)</span>
-            {:else}<span class="muted">Chosen each time stock is added</span>{/if}
+            {#if pieceCatLabel}<span class="mono">{pieceCatLabel.code}</span> {pieceCatLabel.path}
+            {:else}<span class="muted">Not set</span>{/if}
             {#if canEdit && !part.void}<button type="button" class="button small" onclick={openPieceCat}>Change…</button>{/if}
           </dd>
         {:else}
         <dt>Unit form</dt>
         <dd>
-          {#if (designed ? revEditable : partEditable) && !detail.has_stock && (!designed || part.is_mix || body?.form !== 'count')}
+          {#if (designed ? revEditable : partEditable) && !detail.has_stock && body?.form !== requiredForm(part)}
             <select aria-label="Unit form" value={body?.form} onchange={(e) => save('form', designed)((e.currentTarget as HTMLSelectElement).value).catch((err) => feedback.toast(err.message, 'error'))}>
-              <!-- PART-02: a designed part is counted (one made before keeps its form until changed). -->
-              {#each FORMS.filter((f) => !designed || part!.is_mix || f.value === 'count' || f.value === body?.form) as f (f.value)}<option value={f.value}>{f.label}</option>{/each}
+              <!-- PART-02, RAW-15: each kind has one form; one made before keeps its own until changed. -->
+              {#each FORMS.filter((f) => f.value === requiredForm(part!) || f.value === body?.form) as f (f.value)}<option value={f.value}>{f.label}</option>{/each}
             </select>
           {:else}
             <span class="with-icon">{#if formInfo}<Icon name={formInfo.icon} size={18} />{/if} {formInfo?.label}</span> <span class="small muted">({formInfo?.unit})</span>
           {/if}
         </dd>
         <dt>Tracking</dt>
+        {#if part.kind === 'raw'}
+          <!-- RAW-15: a liquid material, like any material, is always lot-tracked. -->
+          <dd>Lot</dd>
+          <dt>Stock filed under</dt>
+          <dd data-testid="piece-category">
+            {#if pieceCatLabel}<span class="mono">{pieceCatLabel.code}</span> {pieceCatLabel.path}
+            {:else}<span class="muted">Not set</span>{/if}
+            {#if canEdit && !part.void}<button type="button" class="button small" onclick={openPieceCat}>Change…</button>{/if}
+          </dd>
+        {:else}
         <dd>
           {#if partEditable && !detail.has_stock && !part.is_mix}
             <select aria-label="Tracking" value={part.tracking} onchange={(e) => save('tracking')((e.currentTarget as HTMLSelectElement).value).catch((err) => feedback.toast(err.message, 'error'))}>
@@ -566,6 +576,7 @@
             {TRACKING.find((t) => t.value === part!.tracking)?.label}
           {/if}
         </dd>
+        {/if}
         {/if}
         <dt>Source</dt>
         <dd>
@@ -868,7 +879,7 @@
     </form>
   </Dialog>
 
-  <Dialog bind:open={dialogs.pieceCat} title="Pieces filed under">
+  <Dialog bind:open={dialogs.pieceCat} title={part?.shape ? 'Pieces filed under' : 'Stock filed under'}>
     {#if tree}
       <form class="stack" onsubmit={(e) => (e.preventDefault(), pieceCat && savePieceCat(pieceCat))}>
         <p>When stock of {part.name} is added, its pieces are filed here unless someone picks another. Pieces already in stock stay where they are.</p>

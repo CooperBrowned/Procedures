@@ -137,7 +137,10 @@ pub enum BomError {
 /// any other line has no blank. Shared by BOM lines and a procedure's materials.
 pub fn check_blank(p: &PartInfo, part_id: &str, blank: Option<&Blank>, qty: Qty) -> Result<(), BomError> {
     match (p.kind, blank) {
+        // RAW-15: a liquid is measured out (grams), not cut.
+        (Kind::Raw, None) if p.shape.is_none() => Ok(()),
         (Kind::Raw, None) => Err(BomError::NeedsBlank(part_id.into())),
+        (Kind::Raw, Some(_)) if p.shape.is_none() => Err(BomError::BlankNotRaw(part_id.into())),
         (Kind::Raw, Some(b)) => {
             if let Some(shape) = p.shape {
                 b.validate(shape).map_err(|e| BomError::BadBlank(part_id.into(), e.to_string()))?;
@@ -329,6 +332,8 @@ pub fn rollup(cat: &dyn Catalog, key: &Key) -> Rollup {
         let own_mass = match p.kind {
             Kind::Designed => p.design_mass,
             Kind::Catalogue => mass_of(p.form, &p.factors, Qty::whole(1)),
+            // RAW-15: a liquid is priced and weighed per gram, like any measured part.
+            Kind::Raw if p.shape.is_none() => mass_of(p.form, &p.factors, Qty::whole(1)),
             Kind::Raw => None,
         };
         match own_mass {

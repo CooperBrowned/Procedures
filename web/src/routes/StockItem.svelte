@@ -201,6 +201,8 @@
       {#if it.size}
         <dt>Size</dt><dd data-testid="item-size">{it.qty === '1' ? '' : 'Each '}{sizeText(it.size)}</dd>
         {#if detail.piece_mass}<dt>Mass</dt><dd>{Number(detail.piece_mass).toFixed(0)} g{it.qty === '1' ? '' : ' each'}</dd>{/if}
+      {/if}
+      {#if it.size || it.filed}
         <dt>Filed under</dt>
         <dd data-testid="item-filed">
           {detail.filed_names?.length ? detail.filed_names.join(' › ') : 'With its part'}{#if it.filed?.reserved}<span class="tag reserved">Reserved</span>{/if}

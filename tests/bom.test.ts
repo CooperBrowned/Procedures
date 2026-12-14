@@ -30,25 +30,25 @@ describe('BOMs (BOM-01..08)', () => {
     const { c, ws, designed, catalogue, lock, setBom, view } = await setup();
     const board = await designed('Flight computer');
     await lock(board);
-    const wire = (await c.post(inv(ws, 'parts'), { kind: 'catalogue', name: 'Hookup wire', category_id: 'g-hw', form: 'length', tracking: 'none' })).body.part;
+    const wire = (await c.post(inv(ws, 'parts'), { kind: 'raw', name: 'Thread locker', category_id: 'g-hw', form: 'liquid', tracking: 'lot' })).body.part;
     const screw = await catalogue('M3 screw');
     const bay = await designed('Avionics bay');
     const r = await setBom(bay, [
       { child_part_id: board.id, qty: '1', ref_des: 'FC1' },
-      { child_part_id: wire.id, qty: '300', unit: 'mm' },
+      { child_part_id: wire.id, qty: '0.3', unit: 'kg' },
       { child_part_id: screw.id, qty: '4', substitutes: [] },
     ]);
     expect(r.status).toBe(200);
     const v = await view(bay);
     expect(v.lines.map((l: any) => [l.child.name, l.line.qty, l.child.letter])).toEqual([
       ['Flight computer', '1', 'A'],
-      ['Hookup wire', '0.3', ''],
+      ['Thread locker', '300', ''],
       ['M3 screw', '4', ''],
     ]);
     expect(v.lines[0].line.child_revision_id).toBe(board.revisions[0].id);
     // A catalogue line can't pin a revision; a designed one can't pin one that doesn't exist.
     expect((await setBom(bay, [{ child_part_id: board.id, child_revision_id: 'nope', qty: '1' }])).status).toBe(400);
-    expect((await setBom(bay, [{ child_part_id: wire.id, qty: '2', unit: 'kg' }])).status).toBe(400); // no linear density
+    expect((await setBom(bay, [{ child_part_id: wire.id, qty: '2', unit: 'mL' }])).status).toBe(400); // no density
     expect((await setBom(bay, [{ child_part_id: screw.id, qty: '0' }])).status).toBe(400);
     expect((await setBom(bay, Array.from({ length: 501 }, () => ({ child_part_id: screw.id, qty: '1' })))).status).toBe(400);
     // History records the BOM change.

@@ -2667,7 +2667,14 @@ label.check-inline {
 }
 
 .seg.wrap {
+  /* A choice that wraps (Shape, Form, Cut across) takes the full width, and each row's
+     buttons share it, so a phone shows even rows rather than a ragged 3 + 2. */
+  display: flex;
   flex-wrap: wrap;
+}
+
+.seg.wrap > .seg-btn {
+  flex: 1 1 auto;
 }
 
 .kv {

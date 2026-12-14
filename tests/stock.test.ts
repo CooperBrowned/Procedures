@@ -21,14 +21,16 @@ async function setup() {
   expect((await admin.put(inv(ws, 'tree'), { level_widths: [1, 2], categories })).status).toBe(200);
   const c = admin;
   const part = async (body: Record<string, unknown>) => (await c.post(inv(ws, 'parts'), body)).body.part;
-  const catalogue = (name: string, tracking = 'none', form = 'count') => part({ kind: 'catalogue', name, category_id: 'g-hw', form, tracking });
+  const catalogue = (name: string, tracking = 'none') => part({ kind: 'catalogue', name, category_id: 'g-hw', form: 'count', tracking });
+  // RAW-15: a liquid is a raw material; its stock goes under Hardware unless filed elsewhere.
+  const liquid = (name: string) => part({ kind: 'raw', name, category_id: 'g-hw', form: 'liquid', tracking: 'lot' });
   const designed = (name: string, tracking = 'serial') => part({ kind: 'designed', name, category_id: 'l-av', form: 'count', tracking });
   const lock = (p: any) => c.post(inv(ws, `parts/${p.id}/revisions/${p.revisions.at(-1).id}/lock`));
   const loc = async (name: string, parent_id?: string) => (await c.post(inv(ws, 'locations'), { name, parent_id })).body.location;
   const add = (body: Record<string, unknown>) => c.post(inv(ws, 'stock'), body);
   const op = (item: string, name: string, body: Record<string, unknown> = {}) => c.post(inv(ws, `stock/${item}/${name}`), body);
   const item = async (id: string) => (await c.get(inv(ws, `stock/${id}`))).body;
-  return { c, admin, viewer, ws, catalogue, designed, lock, loc, add, op, item };
+  return { c, admin, viewer, ws, catalogue, liquid, designed, lock, loc, add, op, item };
 }
 
 describe('Stock (STK-01..14)', () => {
@@ -52,7 +54,7 @@ describe('Stock (STK-01..14)', () => {
   });
 
   it('STK-08 untracked stock merges with a weighted price; packs; units; STK-07 available', async () => {
-    const { c, ws, catalogue, add, loc } = await setup();
+    const { c, ws, catalogue, liquid, add, loc } = await setup();
     const bin = await loc('Bin 1');
     const screws = await catalogue('M4 screw');
     let r = await add({ part_id: screws.id, qty: '100', total_paid: '10', location_id: bin.id });
@@ -68,7 +70,7 @@ describe('Stock (STK-01..14)', () => {
     expect(s.value).toBe('40');
 
     // A liquid in mL with a density, and packs of a supplier listing.
-    const epoxy = await catalogue('Epoxy resin', 'lot', 'liquid');
+    const epoxy = await liquid('Epoxy resin');
     await c.patch(inv(ws, `parts/${epoxy.id}`), { field: 'factors', value: { density: '1.2' } });
     await c.patch(inv(ws, `parts/${epoxy.id}`), {
       field: 'suppliers',
@@ -77,6 +79,8 @@ describe('Stock (STK-01..14)', () => {
     r = await add({ part_id: epoxy.id, listing_id: 'west', packs: '2', total_paid: '80', location_id: bin.id, expiry: '2027-06-30' });
     expect(r.status).toBe(201);
     expect(r.body.items[0]).toMatchObject({ qty: '1200', lot: 'LT1', supplier: 'West', expiry: '2027-06-30', unit_price: '0.066667' });
+    // RAW-13: filed where the material's stock goes by default.
+    expect(r.body.items[0].filed).toMatchObject({ category_id: 'g-hw', reserved: false });
     r = await add({ part_id: epoxy.id, qty: '0.5', unit: 'kg', location_id: bin.id });
     expect(r.body.items[0].lot).toBe('LT2');
     expect((await add({ part_id: epoxy.id, qty: '1', unit: 'parsec', location_id: bin.id })).status).toBe(400);
@@ -103,19 +107,19 @@ describe('Stock (STK-01..14)', () => {
   });
 
   it('STK-05/06 operations, never negative, reasons required; viewers can only look', async () => {
-    const { c, viewer, ws, catalogue, add, op, item, loc } = await setup();
+    const { c, viewer, ws, catalogue, liquid, add, op, item, loc } = await setup();
     const bin = await loc('Bin');
-    const tape = await catalogue('Kapton tape', 'lot', 'length');
-    const lot = (await add({ part_id: tape.id, qty: '33', unit: 'm', location_id: 'root' })).body.items[0];
+    const ipa = await liquid('Isopropyl alcohol');
+    const lot = (await add({ part_id: ipa.id, qty: '33', unit: 'g', location_id: 'root' })).body.items[0];
     // Use up more than there is: refused with the shortfall, nothing changes.
-    const short = await op(lot.id, 'use-up', { qty: '40', unit: 'm', reason: 'wrapping' });
+    const short = await op(lot.id, 'use-up', { qty: '40', unit: 'g', reason: 'cleaning' });
     expect(short.status).toBe(409);
-    expect(short.body.error).toMatch(/Not enough stock in Kapton tape LT1: 33 available, 40 needed/);
+    expect(short.body.error).toMatch(/Not enough stock in Isopropyl alcohol LT1: 33 available, 40 needed/);
     expect((await item(lot.id)).item.qty).toBe('33');
-    expect((await op(lot.id, 'use-up', { qty: '3', unit: 'm' })).body.error).toMatch(/reason/);
-    expect((await op(lot.id, 'use-up', { qty: '300', unit: 'cm', reason: 'wrapping' })).status).toBe(200);
+    expect((await op(lot.id, 'use-up', { qty: '3', unit: 'g' })).body.error).toMatch(/reason/);
+    expect((await op(lot.id, 'use-up', { qty: '0.003', unit: 'kg', reason: 'cleaning' })).status).toBe(200);
     // Move part of it: a new item with the same lot at the destination.
-    const moved = (await op(lot.id, 'move', { qty: '10', unit: 'm', to_location_id: bin.id })).body.items;
+    const moved = (await op(lot.id, 'move', { qty: '10', unit: 'g', to_location_id: bin.id })).body.items;
     expect(moved).toHaveLength(2);
     const there = moved.find((i: any) => i.location_id === bin.id);
     expect(there).toMatchObject({ qty: '10', lot: 'LT1' });
@@ -174,7 +178,7 @@ describe('Stock (STK-01..14)', () => {
   });
 
   it('STK-14 low stock list and projection; BOM-06 build check', async () => {
-    const { c, ws, catalogue, designed, add, op } = await setup();
+    const { c, ws, catalogue, liquid, designed, add, op } = await setup();
     const cells = await catalogue('18650 cell');
     await c.patch(inv(ws, `parts/${cells.id}`), { field: 'min_qty', value: '10' });
     const [it] = (await add({ part_id: cells.id, qty: '30', location_id: 'root' })).body.items;
@@ -191,27 +195,27 @@ describe('Stock (STK-01..14)', () => {
     low = (await c.get(inv(ws, 'low-stock'))).body;
     expect(low.low.map((w: any) => [w.part.name, w.available, w.projection.kind])).toEqual([['18650 cell', '10', 'below']]);
 
-    // Build check: a pack needs 4 cells and 2 m of wire; 10 cells and 3 m on hand → 1.
-    const wire = await catalogue('Silicone wire', 'none', 'length');
+    // Build check: a pack needs 4 cells and 2 g of potting; 10 cells and 3 g on hand → 1.
+    const wire = await liquid('Potting compound');
     await add({ part_id: wire.id, qty: '3', location_id: 'root' });
     const pack = await designed('Battery pack');
     await c.put(inv(ws, `parts/${pack.id}/revisions/${pack.revisions[0].id}/bom`), {
       lines: [
         { child_part_id: cells.id, qty: '4' },
-        { child_part_id: wire.id, qty: '2', unit: 'm' },
+        { child_part_id: wire.id, qty: '2', unit: 'g' },
       ],
     });
     const check = (await c.get(inv(ws, `parts/${pack.id}/revisions/${pack.revisions[0].id}/build-check?qty=3`))).body;
     expect(check.max_buildable).toBe('1');
     expect(check.lines.map((l: any) => [l.name, l.need.need, l.need.have, l.need.short])).toEqual([
       ['18650 cell', '12', '10', '2'],
-      ['Silicone wire', '6', '3', '3'],
+      ['Potting compound', '6', '3', '3'],
     ]);
   });
 
   it('STK-08 3 packs of a 200 g listing for $45 → 600 g at $0.075/g', async () => {
-    const { c, ws, catalogue, add } = await setup();
-    const resin = await catalogue('Casting resin', 'lot', 'liquid');
+    const { c, ws, liquid, add } = await setup();
+    const resin = await liquid('Casting resin');
     await c.patch(inv(ws, `parts/${resin.id}`), {
       field: 'suppliers',
       value: [{ id: 'r', supplier: 'Resin Co', pack_amount: '200', pack_unit: 'g', price_breaks: [{ qty: '1', usd: '15' }], preferred: true }],

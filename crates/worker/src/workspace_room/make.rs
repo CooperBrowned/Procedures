@@ -337,8 +337,11 @@ impl WorkspaceRoom {
                 }
                 // RAW-09: a material cut from raw stock gives its blank and a whole number of them.
                 match (verb, p.kind, &l.blank) {
-                    ("uses", Kind::Raw, None) => problems.push(format!("Give the size of the blank cut from {}.", p.name)),
-                    ("uses", Kind::Raw, Some(b)) => {
+                    // RAW-15: a liquid is measured out, not cut.
+                    ("uses", Kind::Raw, None) if p.shape.is_some() => {
+                        problems.push(format!("Give the size of the blank cut from {}.", p.name))
+                    }
+                    ("uses", Kind::Raw, Some(b)) if p.shape.is_some() => {
                         if let Some(Err(e)) = p.shape.map(|s| b.validate(s)) {
                             problems.push(format!("{}: {e}.", p.name));
                         }
@@ -350,7 +353,7 @@ impl WorkspaceRoom {
                     _ => {}
                 }
                 if verb == "makes" && p.kind == Kind::Raw {
-                    problems.push(format!("{} is raw material: it's bought and cut, not made by a run.", p.name));
+                    problems.push(format!("{} is raw material: it's bought, not made by a run.", p.name));
                 }
                 if verb == "makes" && p.is_mix {
                     problems.push(format!("{} is a recipe: it's made and used inside the run, never as an output.", p.name));

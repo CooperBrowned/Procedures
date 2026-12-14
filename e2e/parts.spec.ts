@@ -194,16 +194,17 @@ test('part_09 a catalogue part with a supplier; the part-number diagram (IPN-10,
   await page.getByRole('button', { name: 'New part' }).first().click();
   const dlg = page.getByRole('dialog');
   await dlg.getByRole('button', { name: 'Catalogue' }).click();
-  await dlg.getByLabel('Name').fill('Laminating epoxy');
+  await dlg.getByLabel('Name').fill('Rivet nut M4');
   await expect(dlg.getByRole('combobox', { name: 'Category, level 2' })).toHaveCount(0);
   await dlg.getByRole('combobox', { name: 'Category', exact: true }).selectOption({ label: 'G · Ground' });
   await dlg.getByRole('combobox', { name: 'Category, level 2' }).selectOption({ label: 'CH · Chemicals' });
   await expect(dlg.getByText(/Will be C_00001 · \d\dGCH$/)).toBeVisible();
-  await dlg.getByRole('button', { name: /Liquid/ }).click();
+  // PART-02: a catalogue part is counted: no unit form to choose.
+  await expect(dlg.getByRole('group', { name: 'Unit form' })).toHaveCount(0);
   await dlg.getByRole('button', { name: 'Create' }).click();
-  await expect(page.getByRole('heading', { name: 'Laminating epoxy' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Rivet nut M4' })).toBeVisible();
 
-  // A supplier listing sets the estimated price per gram.
+  // A supplier listing sets the estimated price each.
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
   await page.getByRole('button', { name: 'Edit suppliers' }).click();
   const sup = page.getByRole('dialog');
@@ -214,7 +215,7 @@ test('part_09 a catalogue part with a supplier; the part-number diagram (IPN-10,
   await sup.getByRole('button', { name: 'Save suppliers' }).click();
   await expect(sup).toHaveCount(0);
   await page.getByRole('button', { name: 'Done editing' }).click();
-  await expect(page.getByText('$0.092 per g')).toBeVisible();
+  await expect(page.getByText('$0.092 per ea')).toBeVisible();
   await expect(page.getByText('Resin Co')).toBeVisible();
   await axe(page);
 
@@ -222,25 +223,25 @@ test('part_09 a catalogue part with a supplier; the part-number diagram (IPN-10,
   await page.getByRole('button', { name: 'More actions' }).first().click();
   await page.getByRole('menuitem', { name: 'Copy to a new part' }).click();
   const copy = page.getByRole('dialog');
-  await expect(copy.getByLabel('Name')).toHaveValue('Copy of Laminating epoxy');
+  await expect(copy.getByLabel('Name')).toHaveValue('Copy of Rivet nut M4');
   await expect(copy.getByText(/Will be C_00002 · \d\dGCH$/)).toBeVisible();
-  await copy.getByLabel('Name').fill('Slow epoxy');
+  await copy.getByLabel('Name').fill('Rivet nut M5');
   await copy.getByRole('button', { name: 'Create' }).click();
-  await expect(page.getByRole('heading', { name: 'Slow epoxy' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Rivet nut M5' })).toBeVisible();
 
-  // New part remembers category and form (never the kind), and takes a supplier for a catalogue part.
+  // New part remembers the category (never the kind), and takes a supplier for a catalogue part.
   await page.goto(`/w/${wsId}/parts`);
   await page.getByRole('button', { name: 'New part' }).first().click();
   const again = page.getByRole('dialog');
   await expect(again.getByRole('button', { name: 'Catalogue' })).toHaveAttribute('aria-pressed', 'false');
   await again.getByRole('button', { name: 'Catalogue' }).click();
   await expect(again.getByText(/Will be C_00003 · \d\dGCH$/)).toBeVisible();
-  await again.getByLabel('Name').fill('Fast epoxy');
+  await again.getByLabel('Name').fill('Rivet nut M6');
   await again.getByLabel('Supplier').fill('Glue Barn');
   await again.getByLabel('Price (USD)').fill('12');
   await again.getByLabel('For a pack of').fill('100');
   await again.getByRole('button', { name: 'Create' }).click();
-  await expect(page.getByRole('heading', { name: 'Fast epoxy' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Rivet nut M6' })).toBeVisible();
   await expect(page.getByText('Glue Barn')).toBeVisible();
-  await expect(page.getByText('$0.12 per g')).toBeVisible();
+  await expect(page.getByText('$0.12 per ea')).toBeVisible();
 });

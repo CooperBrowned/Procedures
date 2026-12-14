@@ -19,7 +19,7 @@ Start: a team member's `/` (Home, titled **Personal**, error where the procedure
 5. **Category**: cascading dropdowns, one per level (`CategoryPicker.svelte`). The number appears:
    "Will be **C_00001 · 26GCH**". If the list was filtered to a leaf, it's pre-picked.
 6. If the category has templates, **Parameters this category asks for (optional)**.
-7. **Unit form** buttons (Count is the default; Length, Area, Liquid…).
+7. No unit form: a catalogue part is counted (PART-02). A bought liquid is a **Raw material**, chosen as **Liquid** beside the shapes (RAW-15).
 8. **Manufacturer**, **Manufacturer part number**.
 9. Optional: **Mix** checkbox; **Tracking** (collapsed, with "It expires, or it’s flight-critical"
    and **Source**).
@@ -52,12 +52,12 @@ Start: a team member's `/` (Home, titled **Personal**, error where the procedure
    a type-ahead "Code or name" box above them jumps straight to a leaf.
 5. Collapsed **Where to buy (optional)**: supplier, SKU, link, pack size and pack price, with the
    unit price shown as you type. One dialog does the whole job.
-6. **Create**, and **Create and add another**, which keeps kind, category and unit form.
+6. **Create**, and **Create and add another**, which keeps kind and category.
 7. **Mix** only appears for Made here.
 
 **Taps:** 11 (new user) · 6 (veteran: remembered category, Create and add another; kind is always chosen)
 
-**Veteran shortcuts:** remembered category/form (kind is always a deliberate choice, never pre-picked); type-ahead category; Create and add another;
+**Veteran shortcuts:** remembered category (kind is always a deliberate choice, never pre-picked); type-ahead category; Create and add another;
 **Copy to a new part** for near-duplicates ([copy-a-part.md](copy-a-part.md)); CSV import for big
 batches ([import-parts-from-csv.md](import-parts-from-csv.md)).
 
@@ -70,7 +70,7 @@ batches ([import-parts-from-csv.md](import-parts-from-csv.md)).
 
 ## Changes needed
 
-- [ ] Kind labels and visible help; remember last category and form per device (never the kind)
+- [ ] Kind labels and visible help; remember last category per device (never the kind)
   (`web/src/lib/inventory/NewPartDialog.svelte`).
 - [ ] Hide **Mix** for catalogue parts (`NewPartDialog.svelte`).
 - [ ] Same-MPN warning (needs a lookup on the parts list API, `api.ts`).
