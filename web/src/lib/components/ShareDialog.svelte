@@ -176,7 +176,7 @@
         type="button"
         class="button"
         onclick={async () => {
-          const url = `${location.origin}/${kind === 'folder' ? 'f' : 'p'}/${id}`;
+          const url = `${location.origin}/p/${id}`;
           try {
             await navigator.clipboard.writeText(url);
             toast('Link copied');

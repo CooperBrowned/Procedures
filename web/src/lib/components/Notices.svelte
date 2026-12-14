@@ -53,7 +53,7 @@
       <li class="stack">
         <div>
           <strong>{n.requester_name}</strong> <span class="muted small">({n.requester_email})</span> asked for access to
-          <a href={`/${n.resource_type === 'folder' ? 'f' : 'p'}/${n.resource_id}`} onclick={(e) => { open = false; navigate(e); }}>{n.title}</a>
+          <a href={`/p/${n.resource_id}`} onclick={(e) => { open = false; navigate(e); }}>{n.title}</a>
         </div>
         <div class="row wrap">
           <button class="button primary" onclick={() => resolve(n, 'grant_viewer')}>Allow viewing</button>

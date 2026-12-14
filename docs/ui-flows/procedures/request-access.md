@@ -10,7 +10,7 @@ a teammate who joined late follows an old link to a personal procedure.
 
 ## Today
 
-**Requester** (`web/src/lib/components/NoAccess.svelte`, on any procedure, revision or folder URL):
+**Requester** (`web/src/lib/components/NoAccess.svelte`, on any procedure, revision or run URL):
 
 1. "You need access. This procedure doesn't exist, or it hasn't been shared with you." Tap
    **Request access**. It shows "Request sent. The owner will see it next time they open

@@ -1,7 +1,7 @@
 # Write a new procedure
 
 **Who:** lead / solo · **How often:** weekly · **Device:** desktop, mostly ·
-**Requirements:** PROC-01, REV-01, WS-01, WS-03 (v0.4), SHR-06
+**Requirements:** PROC-01, PROC-03, REV-01, WS-01, WS-03 (v0.4)
 
 ## Starting point
 
@@ -22,11 +22,11 @@ Two starting points, because the app still treats `/` as the personal workspace.
 1. Tap the **Workspaces** tab (`Workspaces.svelte`), then **Rockets** (`Workspace.svelte`).
 2. Tap **New procedure**, type the **Title**, tap **Create**. Same editor.
 
-To put it in a folder, open the folder first (+1 tap per level) and use its **New procedure**
-(`Folder.svelte`). There is no folder choice in the dialog. The description is set later, from the
-procedure page: **⋯ → Edit description**.
+*(v0.3)* The **New procedure** dialog (`NewProcedureDialog.svelte`) has the **Title**, a
+**Category** (PROC-03: the one being browsed on the Procedures tab, else the last one used on this
+device, else **Not filed**) and an optional description. Folders are retired.
 
-**Taps:** 2 solo · 4 team member (+1 per folder) · **Screens:** 2–3
+**Taps:** 2 solo · 4 team member · **Screens:** 2–3
 
 **Broken since the server change:** a user with no personal workspace sees an error on `/`
 (`GET /api/library` answers 404), and **New procedure** there fails with "choose which workspace it
@@ -69,9 +69,8 @@ dialog; <kbd>Enter</kbd> submits.
 
 - [ ] Procedures tab with **New procedure** as its main action (new route under `/w/:id/procedures`,
       or `Workspace.svelte` split from the new Home).
-- [ ] Folder picker and optional description in the dialog; remember the last folder per workspace
-      (`NameDialog.svelte` → a `NewProcedureDialog.svelte`; `library.createProcedure` already takes
-      both).
+- [x] Category and optional description in the dialog; the last category is remembered per
+      workspace (`NewProcedureDialog.svelte`, v0.3).
 - [ ] Stop creating into "personal" by default: always send `workspace_id` (`Home.svelte`,
       `api.ts` `createProcedure`).
 - [ ] Offline: disable **New procedure** with a reason.

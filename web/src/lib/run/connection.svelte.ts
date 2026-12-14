@@ -128,6 +128,7 @@ export class RunConnection {
           progress_skipped: 0,
           issue_count: 0,
           updated_ms: created.wall_ms,
+          category_id: null,
         },
       };
       this.status = 'online';
@@ -421,6 +422,8 @@ export async function startRunOffline(created: EventDraft & { type: 'run.created
       progress_skipped: 0,
       issue_count: 0,
       updated_ms: created.wall_ms,
+      // RUN-24: the server files it where its procedure is when it syncs.
+      category_id: null,
     },
     people: { [me.id]: me.display_name },
   };

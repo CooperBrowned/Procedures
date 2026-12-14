@@ -25,7 +25,7 @@
       Gmail, Drive, contacts or anything else in your Google account.
     </li>
     <li>
-      <strong>What you create.</strong> Procedures, folders, revisions, runs, the values you record, comments and photos, plus who created or
+      <strong>What you create.</strong> Procedures, revisions, runs, the values you record, comments and photos, plus who created or
       changed each one and when.
     </li>
     <li>
@@ -55,7 +55,7 @@
 
   <h2>Who can see your information</h2>
   <ul>
-    <li>People you share a procedure or folder with, including people in your organization if you share with it.</li>
+    <li>People you share a procedure with, including people in your organization if you share with it.</li>
     <li>Your name may be shown to people you work with, for example as the author of a step or the person who completed it.</li>
     <li>Administrators manage organizations and other administrators. Being an administrator doesn't give access to anyone's procedures.</li>
     <li>

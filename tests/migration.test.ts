@@ -113,7 +113,7 @@ describe('Production upgrade (M19)', () => {
       { id: 'g2', subject_kind: 'org', subject_id: 'org1' },
       { id: 'g3', subject_kind: 'email', subject_id: 'pending@example.test' },
     ]);
-    // PROC-11 (0012): folders are retired, unused and kept. What they gave is now on each
+    // PROC-03 (0012): folders are retired, unused and kept. What they gave is now on each
     // procedure: Ada's share of her tree with Ben reaches p-deep, and Ada (owner of the folders
     // around Ben's p-ben-in-a) edits it. Nobody gets a share of their own procedure.
     expect(count(db, 'procedures WHERE folder_id IS NOT NULL')).toBe(0);

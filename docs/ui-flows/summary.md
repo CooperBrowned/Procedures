@@ -125,16 +125,16 @@ category edits (in-app links and closing the tab do).
 
 | Flow | Today (solo / team) | Proposed | Main changes |
 |---|---|---|---|
-| [Create a procedure](procedures/create-procedure.md) | 2 / 4 | 3 | Procedures tab; folder picker remembers |
+| [Create a procedure](procedures/create-procedure.md) | 2 / 4 | 3 | Procedures tab; category remembered |
 | [Edit a draft](procedures/edit-draft-procedure.md) | 2 / 4 | 3 · 1 | Drafts in Continue on Home |
 | [Add images to a step](procedures/add-images-to-a-step.md) | 5 / 7 | 6 · 2 + paste | Paste and drop; Keep full resolution |
 | [Lock a revision](procedures/lock-a-revision.md) | 5 / 7 | 6 · 4 | Warn on empty drafts and untitled steps |
 | [Start a new revision](procedures/start-a-new-revision.md) | 3 / 5 | 3 · 2 | Visible **New revision** button |
 | [View revision history](procedures/view-revision-history.md) | 1–2 / 3–4 | 2–3 | Who locked it, run count, compare |
-| [Organize folders](procedures/organize-folders.md) | 5 / 7 | 6 · 4 | Recent destinations; move several at once |
+| [File under categories](procedures/file-procedures-in-categories.md) | 4 | 4 | File several at once |
 | [Share a procedure](procedures/share-a-procedure.md) | 5–6 / 7–8 | 6 · 5 | Show workspace access; remember role |
 | [Import or export](procedures/import-or-export-a-procedure.md) | 4–5 / 6–7 | 5 · 2–3 | Export on the procedure page; drop to import |
-| [Find a procedure](procedures/find-a-procedure.md) | 2 | 1–2 | Recent on Home; workspace and folder in results |
+| [Find a procedure](procedures/find-a-procedure.md) | 2 | 1–2 | Recent on Home; search and categories on the Procedures tab |
 | [Retire a procedure](procedures/retire-a-procedure.md) | 4 / 6 | 5 · 4 | Inactive banner with **Reactivate** |
 | [Request access](procedures/request-access.md) | 1 + 2 | 1 + 2 | Requests also reach workspace admins |
 | [Preview a draft as a run](procedures/preview-a-draft-as-a-run.md) | 3 / 5 | 4 · 2 | Hide tabs; right "back" label |

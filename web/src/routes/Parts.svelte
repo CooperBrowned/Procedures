@@ -5,6 +5,7 @@
   import { isNoAccess, workspaces, type WorkspaceDetail } from '../lib/api';
   import LoadState from '../lib/components/LoadState.svelte';
   import Menu from '../lib/components/Menu.svelte';
+  import FiltersMenu from '../lib/components/FiltersMenu.svelte';
   import PageHeader from '../lib/components/PageHeader.svelte';
   import { FORMS, inventory, leavesUnder, PART_SORTS, paramTemplates, pathOf, type ParamTemplate, type PartSummary, type TreeResponse } from '../lib/inventory/api';
   import { InventoryLive } from '../lib/inventory/live.svelte';
@@ -153,9 +154,7 @@
 
     <div class="row wrap toolbar">
       <input class="grow" type="search" aria-label="Search parts" placeholder="Name, part number, MPN…" value={q} use:autofocusFine oninput={(e) => setParam('q', (e.currentTarget as HTMLInputElement).value || null)} />
-      <details class="filters-menu">
-        <summary class="button">Filters{filterCount ? ` (${filterCount})` : ''}</summary>
-        <div class="filters-panel stack-tight">
+      <FiltersMenu count={filterCount}>
           <label>
             Category
             <select value={category} onchange={(e) => setParam('category', (e.currentTarget as HTMLSelectElement).value || null)}>
@@ -175,8 +174,7 @@
           </label>
           <label class="check-inline"><input type="checkbox" checked={showObsolete} onchange={(e) => setFlag('obsolete', (e.currentTarget as HTMLInputElement).checked)} /> Show obsolete</label>
           <label class="check-inline"><input type="checkbox" checked={showVoid} onchange={(e) => setFlag('void', (e.currentTarget as HTMLInputElement).checked)} /> Show void</label>
-        </div>
-      </details>
+      </FiltersMenu>
       <SortSelect options={PART_SORTS} label="Sort parts" value={sort} onchange={(v) => setParam('sort', v)} />
     </div>
 

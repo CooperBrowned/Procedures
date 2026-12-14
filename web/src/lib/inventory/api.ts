@@ -946,6 +946,11 @@ export function pathOf(tree: YearTree, id: string): Category[] {
 }
 
 /** Every leaf at or under `id` (for filtering a list by a branch). */
+/** PROC-03: a category and every one under it (procedures and runs may be filed on any). */
+export function under(tree: YearTree, id: string): string[] {
+  return [id, ...childrenOf(tree, id).flatMap((k) => under(tree, k.id))];
+}
+
 export function leavesUnder(tree: YearTree, id: string): string[] {
   const kids = childrenOf(tree, id);
   if (!kids.length) return [id];

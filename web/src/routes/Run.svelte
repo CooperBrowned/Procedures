@@ -4,6 +4,7 @@
   import Breadcrumb from '../lib/components/Breadcrumb.svelte';
   import Dialog from '../lib/components/Dialog.svelte';
   import ExportDialog from '../lib/components/ExportDialog.svelte';
+  import FileDialog from '../lib/components/FileDialog.svelte';
   import ImageViewer from '../lib/components/ImageViewer.svelte';
   import Markdown from '../lib/components/Markdown.svelte';
   import Menu, { type MenuItem } from '../lib/components/Menu.svelte';
@@ -123,7 +124,7 @@
   }
   const shortages = $derived(!completed && plan ? plan.inputs.filter((i) => i.short !== '0' && Number(i.remaining) > 0) : []);
 
-  // Breadcrumb from the procedure's real place in the library (it may be shared, or in a folder).
+  // Breadcrumb: where the procedure is (its workspace and category; it may be shared with me instead).
   let proc = $state<ProcedureDetail | null>(null);
   $effect(() => {
     const pid = summary?.procedure_id;
@@ -365,6 +366,9 @@
   let deadlineValue = $state('');
   let assignOpen = $state(false);
   let shortcutsOpen = $state(false);
+  // RUN-24: the category it's filed under, as last saved here (else as loaded).
+  let fileOpen = $state(false);
+  let filedAs = $state<string | null | undefined>(undefined);
   let viewing = $state<{ src: string; alt: string } | null>(null);
 
   /** A time as a datetime-local value in this device's timezone. */
@@ -428,6 +432,7 @@
     { label: `Issues (${run?.issues.length ?? 0})`, onselect: () => (issuesOpen = true) },
     { label: runExtraName(summary ?? { procedure_title: '', letter: '', number: null }, run?.state.name) ? 'Rename run' : 'Name this run', hidden: !canAct || !!preview, onselect: () => (renameOpen = true) },
     { label: run?.state.deadline ? 'Change deadline' : 'Set deadline', hidden: !canAct || !!preview, onselect: openDeadline },
+    { label: 'Category…', hidden: !conn.canEdit || !proc?.workspace?.role || !!preview, onselect: () => (fileOpen = true) },
     // Assignees are the procedure's workspace members (WS-04); a personal workspace has only you.
     { label: 'Assign people', hidden: !canAct || !proc?.workspace?.role || !!proc?.workspace?.personal || !!preview, onselect: () => (assignOpen = true) },
     { label: 'Complete run…', hidden: !canAct || (run?.remaining.length ?? 0) === 0, onselect: () => (remainingOpen = true) },
@@ -507,7 +512,7 @@
     {#if preview}
       <PageHeader title={summary.procedure_title}>
         {#snippet crumbs()}
-          <Breadcrumb crumbs={proc?.breadcrumb ?? []} workspace={proc?.workspace ?? null} trail={[{ href: `/p/${summary.procedure_id}`, label: summary.procedure_title }]} />
+          <Breadcrumb category={proc?.category_id ?? null} workspace={proc?.workspace ?? null} trail={[{ href: `/p/${summary.procedure_id}`, label: summary.procedure_title }]} />
         {/snippet}
         {#snippet status()}
           <span class="tag tag-draft hide-phone">Preview of Rev {summary!.letter}</span>
@@ -524,7 +529,7 @@
     {:else}
     <PageHeader title={runSerial(summary)}>
       {#snippet crumbs()}
-        <Breadcrumb crumbs={proc?.breadcrumb ?? []} workspace={proc?.workspace ?? null} trail={[{ href: `/p/${summary.procedure_id}`, label: summary.procedure_title }, { href: `/p/${summary.procedure_id}/rev/${summary.letter}`, label: `Rev ${summary.letter}` }]} />
+        <Breadcrumb category={proc?.category_id ?? null} workspace={proc?.workspace ?? null} trail={[{ href: `/p/${summary.procedure_id}`, label: summary.procedure_title }, { href: `/p/${summary.procedure_id}/rev/${summary.letter}`, label: `Rev ${summary.letter}` }]} />
       {/snippet}
       {#snippet status()}
         {#if completed}<span class="tag tag-ok">Completed</span>{:else if !run!.state.inactive}<span class="tag tag-draft">Open</span>{/if}
@@ -760,6 +765,18 @@
     {/if}
   </Dialog>
 
+  {#if proc?.workspace && summary}
+    <FileDialog
+      bind:open={fileOpen}
+      workspaceId={proc.workspace.id}
+      what="run"
+      current={filedAs !== undefined ? filedAs : summary.category_id}
+      onsave={async (c) => {
+        filedAs = (await runsApi.file(id, c)).category_id;
+        toast(filedAs ? 'Filed.' : 'Not filed now.');
+      }}
+    />
+  {/if}
   <Dialog bind:open={shortcutsOpen} title="Keyboard shortcuts">
     <dl class="shortcuts">
       <dt><kbd>Ctrl</kbd> + <kbd>Enter</kbd></dt><dd>Complete this step</dd>

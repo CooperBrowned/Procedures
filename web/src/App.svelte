@@ -10,7 +10,6 @@
   import { matchPath, router } from './lib/router.svelte';
   import { session } from './lib/session.svelte';
   import Admin from './routes/Admin.svelte';
-  import Folder from './routes/Folder.svelte';
   import Landing from './routes/Landing.svelte';
   import TopBar from './lib/nav/TopBar.svelte';
   import WorkspaceTabs from './lib/nav/WorkspaceTabs.svelte';
@@ -114,7 +113,6 @@
     ['/join/:token', Join],
     ['/search', Search],
     ['/q/:code', QCode],
-    ['/f/:id', Folder],
     ['/p/:id', Procedure],
     ['/p/:id/rev/:letter', Revision],
     ['/r/:id', Run],

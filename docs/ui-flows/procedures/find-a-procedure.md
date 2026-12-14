@@ -19,11 +19,13 @@ title" + **Search** that opens the same page.
 1. Tap the magnifier (or <kbd>/</kbd>), type "chute".
 2. Tap the result.
 
-**Browse.** Solo: Home's **Procedures and folders** (personal workspace only). Team: **Workspaces**
-→ **Rockets** → folders → the procedure. Shared items: **Shared with me** tab. Each list has
-**⋯ › Show inactive**. Rows say "Procedure · owner name" (`ItemList.svelte`).
+**Browse** *(v0.3)*. The **Procedures** tab (`WorkspaceProcedures.svelte`) has its own search box
+(this workspace only) and browses by category like Parts (PROC-03): category rows with counts,
+breadcrumbs, then the procedures filed in or under it, and a **Not filed** row. Shared items:
+**Shared with me** tab. Each list has **⋯ › Show inactive**. Rows say "category · owner name"
+(`ItemList.svelte`).
 
-**Taps:** search 2 · browse 1 solo · 3 team (+1 per folder) · **Screens:** 2–4
+**Taps:** search 2 · browse 1 + 1 per category level · **Screens:** 2–4
 
 ## Problems
 

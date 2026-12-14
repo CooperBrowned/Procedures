@@ -1,4 +1,4 @@
--- v0.3 (PROC-11, RUN-15, SHR-06 amended): procedures and runs can be filed under their
+-- v0.3 (PROC-03, RUN-24, SHR-06 amended): procedures and runs can be filed under their
 -- workspace's categories (the current year's tree, IPN-05), and folders are retired.
 --
 -- Folders are never deleted (SEC: nothing is hard-deleted): they stay in their table, marked

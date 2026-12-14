@@ -839,7 +839,7 @@ impl WorkspaceRoom {
         Ok(session.role)
     }
 
-    /// PROC-11, RUN-15: the categories this workspace's procedures and runs are filed under (they
+    /// PROC-03, RUN-24: the categories this workspace's procedures and runs are filed under (they
     /// live in D1, not here).
     async fn filed_in_d1(&self, workspace_id: &str) -> Result<BTreeSet<String>> {
         #[derive(Deserialize)]
@@ -1193,7 +1193,7 @@ impl WorkspaceRoom {
                 let parts: BTreeSet<String> = self.used(settings.year)?.into_keys().collect();
                 // RAW-12: a category raw pieces are filed in is in use too.
                 let mut pieces: BTreeSet<String> = self.pieces_filed(settings.year)?.into_iter().collect();
-                // PROC-11, RUN-15: so is one procedures or runs are filed under.
+                // PROC-03, RUN-24: so is one procedures or runs are filed under.
                 pieces.extend(self.filed_in_d1(&settings.workspace_id).await?);
                 if let Err(e) = old.check_edit(&next, &parts, &pieces) {
                     return fail(400, e.to_string());
@@ -1259,7 +1259,7 @@ impl WorkspaceRoom {
                 self.save_tree(&old, true)?;
                 self.save_tree(&copy, false)?;
                 self.save_settings(&next)?;
-                // PROC-11, RUN-15: procedures and runs follow their categories into the new tree.
+                // PROC-03, RUN-24: procedures and runs follow their categories into the new tree.
                 self.refile_in_d1(&settings.workspace_id, &map).await?;
                 self.append(
                     &next,

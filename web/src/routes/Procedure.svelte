@@ -6,6 +6,8 @@
   import LoadState from '../lib/components/LoadState.svelte';
   import Menu, { type MenuItem } from '../lib/components/Menu.svelte';
   import MoveDialog from '../lib/components/MoveDialog.svelte';
+  import FileDialog from '../lib/components/FileDialog.svelte';
+  import FiltersMenu from '../lib/components/FiltersMenu.svelte';
   import NameDialog from '../lib/components/NameDialog.svelte';
   import NoAccess from '../lib/components/NoAccess.svelte';
   import PageHeader from '../lib/components/PageHeader.svelte';
@@ -40,7 +42,7 @@
   const runSorts = RUN_SORTS.map((o) => (o.value === 'serial' ? { ...o, label: 'By revision and run number' } : o));
   let loadError = $state('');
   let activity = $state<Activity[] | null>(null);
-  let dialogs = $state({ share: false, move: false, rename: false, describe: false, startRun: false });
+  let dialogs = $state({ share: false, move: false, rename: false, describe: false, startRun: false, file: false });
   let description = $state('');
 
   const canEdit = $derived(proc !== null && proc.role !== 'viewer');
@@ -118,7 +120,8 @@
 
   const menu = $derived.by((): MenuItem[] => [
     { label: 'Share', hidden: !canEdit, onselect: () => (dialogs.share = true) },
-    { label: 'Move', hidden: !canEdit, onselect: () => (dialogs.move = true) },
+    { label: 'Category…', hidden: !canEdit || !proc?.workspace?.role, onselect: () => (dialogs.file = true) },
+    { label: 'Move to another workspace', hidden: !canEdit, onselect: () => (dialogs.move = true) },
     { label: 'Rename', hidden: !canEdit, onselect: () => (dialogs.rename = true) },
     {
       label: 'Edit description',
@@ -139,6 +142,7 @@
     'procedure.renamed': 'renamed it',
     'procedure.described': 'edited the description',
     'procedure.moved': 'moved it',
+    'procedure.filed': 'changed its category',
     'procedure.inactive_set': 'marked it inactive',
     'procedure.reactivated': 'reactivated it',
     'revision.created': 'started a revision',
@@ -171,7 +175,7 @@
 {:else if proc}
   <section class="stack">
     <PageHeader title={proc.title}>
-      {#snippet crumbs()}<Breadcrumb crumbs={proc!.breadcrumb} workspace={proc!.workspace} />{/snippet}
+      {#snippet crumbs()}<Breadcrumb category={proc!.category_id} workspace={proc!.workspace} />{/snippet}
       {#snippet status()}{#if proc!.inactive}<span class="tag">Inactive</span>{/if}{/snippet}
       {#snippet meta()}Owner: {proc!.owner_name} · Your access: {proc!.role}{/snippet}
       {#snippet actions()}
@@ -222,34 +226,35 @@
       </details>
     {/if}
 
-    <div class="row wrap">
-      <h2 class="grow">Runs</h2>
+    <h2>Runs</h2>
+    <div class="row wrap toolbar">
+      <span class="grow"></span>
+      <FiltersMenu count={(filters.revision ? 1 : 0) + (filters.state ? 1 : 0) + (filters.assignee ? 1 : 0) + (filters.issues ? 1 : 0)}>
+        <label>
+          Revision
+          <select value={filters.revision} onchange={(e) => setParam('rev', (e.currentTarget as HTMLSelectElement).value)}>
+            <option value="">All revisions</option>
+            {#each [...proc.revisions].reverse().filter((r) => r.state === 'locked') as r (r.id)}<option value={r.letter}>Rev {r.letter}</option>{/each}
+          </select>
+        </label>
+        <label>
+          State
+          <select value={filters.state} onchange={(e) => setParam('state', (e.currentTarget as HTMLSelectElement).value)}>
+            <option value="">Open and completed</option>
+            <option value="open">Open</option>
+            <option value="completed">Completed</option>
+          </select>
+        </label>
+        <label>
+          Assigned to
+          <select value={filters.assignee} onchange={(e) => setParam('assignee', (e.currentTarget as HTMLSelectElement).value)}>
+            <option value="">Anyone</option>
+            <option value={session.me?.id}>Me</option>
+          </select>
+        </label>
+        <label class="check-inline"><input type="checkbox" checked={filters.issues} onchange={(e) => setParam('issues', (e.currentTarget as HTMLInputElement).checked ? '1' : null)} /> With issues</label>
+      </FiltersMenu>
       <SortSelect options={runSorts} label="Sort runs" value={filters.sort} onchange={(v) => setParam('sort', v)} />
-    </div>
-    <div class="filters" role="group" aria-label="Filter runs">
-      <label class="small">
-        <span class="sr-only">Revision</span>
-        <select value={filters.revision} onchange={(e) => setParam('rev', (e.currentTarget as HTMLSelectElement).value)}>
-          <option value="">All revisions</option>
-          {#each [...proc.revisions].reverse().filter((r) => r.state === 'locked') as r (r.id)}<option value={r.letter}>Rev {r.letter}</option>{/each}
-        </select>
-      </label>
-      <label class="small">
-        <span class="sr-only">State</span>
-        <select value={filters.state} onchange={(e) => setParam('state', (e.currentTarget as HTMLSelectElement).value)}>
-          <option value="">Open and completed</option>
-          <option value="open">Open</option>
-          <option value="completed">Completed</option>
-        </select>
-      </label>
-      <label class="small">
-        <span class="sr-only">Assigned to</span>
-        <select value={filters.assignee} onchange={(e) => setParam('assignee', (e.currentTarget as HTMLSelectElement).value)}>
-          <option value="">Anyone</option>
-          <option value={session.me?.id}>Assigned to me</option>
-        </select>
-      </label>
-      <label class="chip-toggle"><input type="checkbox" checked={filters.issues} onchange={(e) => setParam('issues', (e.currentTarget as HTMLInputElement).checked ? '1' : null)} /> With issues</label>
     </div>
     {#if runs}
       <RunList {runs} empty={latestLocked ? 'No runs yet. Start run (above) begins one.' : 'Lock a revision to start running this procedure.'} />
@@ -282,7 +287,19 @@
   </section>
 
   <ShareDialog bind:open={dialogs.share} kind="procedure" {id} name={proc.title} workspace={proc.workspace} onchange={() => (activity = null)} />
-  <MoveDialog bind:open={dialogs.move} kind="procedure" {id} name={proc.title} workspace={proc.workspace} current={proc.breadcrumb.at(-1) ?? null} onmoved={load} />
+  <MoveDialog bind:open={dialogs.move} kind="procedure" {id} name={proc.title} workspace={proc.workspace} onmoved={load} />
+  {#if proc.workspace}
+    <FileDialog
+      bind:open={dialogs.file}
+      workspaceId={proc.workspace.id}
+      what="procedure"
+      current={proc.category_id}
+      onsave={async (c) => {
+        await library.update('procedure', id, { category_id: c });
+        await load();
+      }}
+    />
+  {/if}
   <StartRunDialog bind:open={dialogs.startRun} procedure={proc} />
   <NameDialog
     bind:open={dialogs.rename}

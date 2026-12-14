@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Client, email, sql } from './client';
 import { device, lockedProcedure, startRun } from './fixtures';
 
-// PROC-11, RUN-15 (v0.3): procedures and runs can be filed under their workspace's categories
+// PROC-03, RUN-24 (v0.3): procedures and runs can be filed under their workspace's categories
 // (the current year's tree, the same one parts use), in place of folders. Filing is optional.
 
 const inv = (ws: string, path: string) => `/api/workspaces/${ws}/inv/${path}`;
@@ -27,7 +27,7 @@ async function team() {
 
 const names = (items: { name: string }[]) => items.map((i) => i.name).sort();
 
-describe('filing procedures (PROC-11)', () => {
+describe('filing procedures (PROC-03)', () => {
   it('files on create and later, browses and searches by category, and keeps the tree from losing it', async () => {
     const { admin, viewer, ws } = await team();
     const make = async (title: string, category_id?: string) => {
@@ -74,7 +74,7 @@ describe('filing procedures (PROC-11)', () => {
   });
 });
 
-describe('filing runs (RUN-15)', () => {
+describe('filing runs (RUN-24)', () => {
   it('a run starts in its procedure’s category, can be filed apart from it, and is found by category and serial', async () => {
     const { admin, viewer, ws } = await team();
     const p = await lockedProcedure(admin, 'Ignition test');

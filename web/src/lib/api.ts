@@ -96,7 +96,7 @@ export const admin = {
 // Library (PROC-*, SHR-*)
 
 export type Role = 'viewer' | 'editor' | 'owner';
-export type Kind = 'procedure' | 'folder';
+export type Kind = 'procedure';
 
 export interface ListItem {
   kind: Kind;
@@ -107,35 +107,29 @@ export interface ListItem {
   owner_name: string;
   inactive: boolean;
   updated_ms: number;
+  /** PROC-03: the category it's filed under (`null`: not filed). */
+  category_id: string | null;
 }
 
-/** A search hit says where it lives (UI-07). Lists of a single folder leave these out. */
+/** A search hit says where it lives (UI-07). A workspace's own list leaves these out. */
 export interface ListItem {
   workspace_name?: string | null;
   workspace_personal?: boolean;
-  folder_name?: string | null;
+  workspace_id?: string | null;
 }
 
 export interface Listing {
-  folders: ListItem[];
   procedures: ListItem[];
 }
 
-export interface Crumb {
-  id: string;
-  name: string;
+/** A workspace's procedures, and how many are filed under each category (`''`: not filed). */
+export interface WorkspaceListing extends Listing {
+  counts: Record<string, number>;
 }
 
-export interface FolderDetail extends Listing {
-  id: string;
-  name: string;
-  owner_id: string;
-  owner_name: string;
-  inactive: boolean;
-  role: Role;
-  workspace: WsInfo | null;
-  breadcrumb: Crumb[];
-}
+/** PROC-03, RUN-24 on a list: a category and those under it, or what isn't filed. */
+export type CategoryQuery = string[] | 'none' | undefined;
+export const categoryParam = (c: CategoryQuery) => (c === 'none' ? 'none' : c?.length ? c.join(',') : '');
 
 export interface RevisionSummary {
   id: string;
@@ -157,9 +151,9 @@ export interface ProcedureDetail {
   created_ms: number;
   updated_ms: number;
   role: Role;
-  folder_id: string | null;
+  /** PROC-03 */
+  category_id: string | null;
   workspace: WsInfo | null;
-  breadcrumb: Crumb[];
   revisions: RevisionSummary[];
 }
 
@@ -202,7 +196,7 @@ export interface Activity {
   details_json: string;
 }
 
-const plural = (k: Kind) => (k === 'procedure' ? 'procedures' : 'folders');
+const plural = (_k: Kind) => 'procedures';
 const inactiveQuery = (show: boolean, sort = '') => {
   const q = new URLSearchParams();
   if (show) q.set('show_inactive', '1');
@@ -226,21 +220,18 @@ export const library = {
   shared: (showInactive = false, sort = '') => api<Listing>(`/api/shared${inactiveQuery(showInactive, sort)}`),
   search: (q: string, showInactive = false) =>
     api<ListItem[]>(`/api/search?q=${encodeURIComponent(q)}${showInactive ? '&show_inactive=1' : ''}`),
-  folder: (id: string, showInactive = false, sort = '') => api<FolderDetail>(`/api/folders/${seg(id)}${inactiveQuery(showInactive, sort)}`),
   procedure: (id: string) => api<ProcedureDetail>(`/api/procedures/${seg(id)}`),
   /** UI-09: I opened it, for Home's Recent on every device. Best effort: offline it's skipped. */
   viewed: (id: string) => api<{ ok: true }>(`/api/procedures/${seg(id)}/viewed`, { method: 'POST' }).catch(() => {}),
   activity: (id: string) => api<Activity[]>(`/api/procedures/${seg(id)}/activity`),
-  /** With no folder, it goes to the root of `workspace_id` (default: the personal workspace). */
-  createProcedure: (title: string, folder_id: string | null, description = '', workspace_id: string | null = null) =>
-    api<{ id: string }>('/api/procedures', json('POST', { title, description, folder_id, ...(workspace_id ? { workspace_id } : {}) })),
-  createFolder: (name: string, parent_id: string | null, workspace_id: string | null = null) =>
-    api<{ id: string }>('/api/folders', json('POST', { name, parent_id, ...(workspace_id ? { workspace_id } : {}) })),
-  update: (kind: Kind, id: string, changes: { name?: string; description?: string; inactive?: boolean }) =>
+  /** Into `workspace_id` (default: the personal workspace), filed under `category_id` if given. */
+  createProcedure: (title: string, description = '', workspace_id: string | null = null, category_id: string | null = null) =>
+    api<{ id: string }>('/api/procedures', json('POST', { title, description, ...(workspace_id ? { workspace_id } : {}), ...(category_id ? { category_id } : {}) })),
+  /** `category_id: ''` takes it out of its category (PROC-03). */
+  update: (kind: Kind, id: string, changes: { name?: string; description?: string; inactive?: boolean; category_id?: string }) =>
     api<{ ok: true }>(`/api/${plural(kind)}/${seg(id)}`, json('PATCH', changes)),
-  /** `folder_id: null` = a workspace root (default: the item's own workspace). */
-  move: (kind: Kind, id: string, folder_id: string | null, workspace_id: string | null = null) =>
-    api<{ ok: true }>(`/api/${plural(kind)}/${seg(id)}/move`, json('POST', { folder_id, ...(workspace_id && !folder_id ? { workspace_id } : {}) })),
+  /** WS-10: to another workspace (it arrives not filed). */
+  move: (kind: Kind, id: string, workspace_id: string) => api<{ ok: true }>(`/api/${plural(kind)}/${seg(id)}/move`, json('POST', { workspace_id })),
 };
 
 export const sharing = {
@@ -289,7 +280,15 @@ export interface WorkspaceSummary extends WsInfo {
   joined_ms: number;
 }
 
-export interface WorkspaceDetail extends WsInfo, Listing {}
+export interface WorkspaceDetail extends WsInfo, WorkspaceListing {}
+
+/** A workspace's procedure list: searched (UI-07), by category (PROC-03), in an order (UI-08). */
+export interface ProcedureQuery {
+  q?: string;
+  category?: CategoryQuery;
+  showInactive?: boolean;
+  sort?: string;
+}
 
 export interface Member {
   id: string;
@@ -330,7 +329,15 @@ const ws = (id: string) => `/api/workspaces/${seg(id)}`;
 
 export const workspaces = {
   list: () => api<WorkspaceSummary[]>('/api/workspaces'),
-  get: (id: string, showInactive = false, sort = '') => api<WorkspaceDetail>(`${ws(id)}${inactiveQuery(showInactive, sort)}`),
+  get: (id: string, query: ProcedureQuery = {}) => {
+    const p = new URLSearchParams();
+    if (query.q?.trim()) p.set('q', query.q.trim());
+    if (categoryParam(query.category)) p.set('category', categoryParam(query.category));
+    if (query.showInactive) p.set('show_inactive', '1');
+    if (query.sort) p.set('sort', query.sort);
+    const s = p.toString();
+    return api<WorkspaceDetail>(`${ws(id)}${s ? `?${s}` : ''}`);
+  },
   /** Drafts being written here (editors only), mine first. */
   /** UI-09: the procedures and runs I edited or worked on last here, newest first. */
   recent: (id: string) => api<RecentEdits>(`${ws(id)}/recent`),

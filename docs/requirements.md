@@ -92,13 +92,13 @@ A collaborative, offline-capable web app for writing step-by-step **procedures**
 | **Editor** | Everything a viewer can, plus: edit drafts, create revisions, lock revisions, create runs, execute runs (complete/undo/skip), comment on runs, assign runs, mark items inactive, share with others at ≤ Editor. |
 | **Owner** | Everything an editor can, plus: transfer ownership. Exactly one owner per procedure and per folder. |
 
-- **SHR-01** Access SHALL be granted per **procedure** (all revisions and runs) or per **folder** (everything inside, recursively). Effective role = highest role from any grant path.
+- **SHR-01** Access SHALL be granted per **procedure** (all revisions and runs) or per **folder** (everything inside, recursively). Effective role = highest role from any grant path. *(Amended v0.3: folders are retired, SHR-06; access is per procedure, plus workspace membership, WS-04.)*
 - **SHR-02** A procedure or folder SHALL be shareable with: (a) specific people by email (any email, in or out of org), (b) the owner's whole org, at a chosen role, (c) **everyone** — any signed-in user, **view-only**. *(Amended v0.3: (b) is removed; workspaces replace org sharing, WS-11.)*
 - **SHR-03** Sharing by email with someone who has no account SHALL create a pending grant that activates the first time that email signs in with Google.
 - **SHR-04** Every procedure, revision, and run SHALL have a stable, human-shareable URL (e.g. `/p/{procId}`, `/p/{procId}/rev/C`, `/r/{runId}`). Opening a URL without access SHALL show a "request access" page, and SHALL NOT leak the title. **[ASSUMED]** Request-access is an in-app notice to the owner, not an email.
 - **SHR-05** Each user SHALL have a private space (**My Procedures**). Items there are visible only to the user unless shared. *(Amended v0.3: this is now the personal workspace, WS-03.)*
-- **SHR-06** Users SHALL be able to create folders (nested), move procedures between folders they can edit, and share folders.
-- **SHR-07** The UI SHALL provide a **Shared with me** view listing all procedures and folders shared with the user that aren't in their own space.
+- **SHR-06** Users SHALL be able to create folders (nested), move procedures between folders they can edit, and share folders. *(Amended v0.3: folders are retired. Procedures and runs are filed under the workspace's categories instead, PROC-03, RUN-24. Existing folders are kept, unused and inactive; before that, each share on a folder or a folder above a procedure became the same share on the procedure (the higher role winning), and each such folder's owner an editor of it, so nobody lost access.)*
+- **SHR-07** The UI SHALL provide a **Shared with me** view listing all procedures and folders shared with the user that aren't in their own space. *(Amended v0.3: procedures only, SHR-06.)*
 - **SHR-08** Revoking access SHALL take effect on the server immediately. Data already cached on a revoked user's device SHALL be purged on next sync, and any offline events they submit after revocation SHALL be rejected and audited (not silently dropped).
 - **SHR-09** All sharing changes SHALL be recorded in the audit log.
 
@@ -106,8 +106,9 @@ A collaborative, offline-capable web app for writing step-by-step **procedures**
 
 ## 6. Procedures & revisions (`PROC`, `REV`)
 
-- **PROC-01** A user SHALL be able to create a procedure (title, optional description) in their space or in a folder where they are an editor. It starts with Rev A as a draft.
+- **PROC-01** A user SHALL be able to create a procedure (title, optional description) in their space or in a folder where they are an editor. It starts with Rev A as a draft. *(Amended v0.3: in a workspace where they are an editor, optionally filed under a category, PROC-03.)*
 - **PROC-02** Procedures SHALL be markable **inactive** (and reactivated) by editors. Inactive procedures are hidden from default lists/search but reachable by a "Show inactive" filter and by direct URL.
+- **PROC-03** *(Added v0.3.)* A procedure MAY be filed under one category of its workspace's current category tree (the tree parts use, IPN-05), on creation, on import (where the list being browsed is) or later by an editor; filing is optional and can be undone. The Procedures list SHALL browse by category like Parts: the categories under the current one first, each with how many procedures are filed in or under it, breadcrumbs back up, then the procedures filed in or under it; a **Not filed** row lists the rest. A category with procedures or runs filed under it SHALL stay (IPN-06). A new year's tree carries filings over to the copied categories (IPN-07). Moving a procedure to another workspace leaves it and its runs not filed. Filing is recorded in the procedure's activity.
 - **REV-01** A procedure SHALL have at most **one** draft revision at any time.
 - **REV-02** A new revision SHALL only be creatable when the **latest** revision is locked. The new draft SHALL start as a copy of the latest locked revision's content.
 - **REV-03** Revision letters SHALL be assigned sequentially: A … Z, AA … AZ, BA …. **[ASSUMED]** A draft made inactive keeps its letter, and the next draft gets the next letter (gaps are visible and explained in history).
@@ -201,6 +202,7 @@ A collaborative, offline-capable web app for writing step-by-step **procedures**
 ### 8.5 Progress & issues
 
 - **RUN-22** Each run SHALL show a progress bar on the run page (sticky on mobile) and in run lists, showing resolved/total nodes, with distinct segments for completed, skipped, and remaining, plus a numeric "x / y" label.
+- **RUN-24** *(Added v0.3.)* A run SHALL start filed under its procedure's category (PROC-03), and an editor MAY file it under another category of the workspace, or none, at any time, completed runs included: filing is how runs are found, not part of the run's record. The Runs view SHALL filter by category (a category includes those under it, or **Not filed**). Filing a run is audited.
 - **RUN-23** Each run SHALL show an **issue count** = out-of-range numbers + skipped nodes + post-sync discrepancies, with an issues panel listing each and linking to it. Issue badges SHALL appear on affected nodes. **[ASSUMED]** The count reflects the run's *current* state (e.g. a number corrected into range clears its flag), and the history still shows that it was once out of range.
 
 ---
@@ -305,7 +307,7 @@ Late events are compared to the run's completion event using HLC.
 - **UI-04** Light and dark modes SHALL be supported, following the system setting with a manual override.
 - **UI-05** The app SHALL meet WCAG 2.1 AA for contrast, keyboard operability on desktop, and screen-reader labels on all controls.
 - **UI-06** Destructive or irreversible actions (lock revision, skip, complete run, mark inactive) SHALL always require explicit confirmation, as specified per feature.
-- **UI-07** Lists SHALL support search by title across procedures the user can access, with inactive items excluded unless "Show inactive" is on.
+- **UI-07** Lists SHALL support search by title across procedures the user can access, with inactive items excluded unless "Show inactive" is on. *(Amended v0.3: a workspace's Procedures and Runs lists each have their own search box, as Parts and Stock do; runs are found by serial or name. Every list's toolbar is the same: search, Filters, Sort; "Show inactive" is in the page's ⋯ menu.)*
 - **UI-08** The procedure lists (a workspace's Procedures, a folder, Shared with me) and the run lists (the Runs page, a procedure's runs) SHALL offer a **sort order**. Procedures: recently edited by me (the default; what I edited most recently first, then the rest by their last edit by anyone), recently edited by anyone, newest, oldest, name A–Z, name Z–A; folders stay first, by name. Runs: recently worked on by me (the default; anything I recorded in a run counts), recently changed by anyone, deadline soonest (open runs first), newest, oldest, and by serial (procedure, revision, run number). Creating, renaming, describing, moving, locking or (de)activating a procedure or revision and editing its draft count as editing it. Names compare naturally (`Test 9` before `Test 10`). A procedure list's order is kept in the URL; the Runs page remembers its order on the device with its filters.
 - **UI-09** A workspace's Home SHALL list what I **edited, opened or worked on lately** there, the same on every device: procedures (edited or opened), runs, parts and stock items (not voided parts or used-up and scrapped items), newest first, each marked with its kind and when, with the workspace tabs' icon for its kind, opening its page. Opening a procedure or one of its revisions SHALL be recorded on the server; offline, the procedures this device opened stand in. Only my own edits and opens count, and only members see the list.
 

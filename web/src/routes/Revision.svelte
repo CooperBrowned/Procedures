@@ -241,7 +241,7 @@
   <section class="stack" hidden={previewing && !!preview}>
     <PageHeader title={proc.title}>
       {#snippet crumbs()}
-        <Breadcrumb crumbs={proc!.breadcrumb} workspace={proc!.workspace} trail={[{ href: `/p/${proc!.id}`, label: proc!.title }]} />
+        <Breadcrumb category={proc!.category_id} workspace={proc!.workspace} trail={[{ href: `/p/${proc!.id}`, label: proc!.title }]} />
       {/snippet}
       {#snippet status()}
         <label class="rev-switch">

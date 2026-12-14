@@ -9,6 +9,7 @@
   import ScanMove from '../lib/scan/ScanMove.svelte';
   import { inventory, locationOptions, runoutShort, STOCK_SORTS, type Location, type StockGroup } from '../lib/inventory/api';
   import InvNav from '../lib/inventory/InvNav.svelte';
+  import FiltersMenu from '../lib/components/FiltersMenu.svelte';
   import { InventoryLive } from '../lib/inventory/live.svelte';
   import { navigate, router } from '../lib/router.svelte';
   import { setParam } from '../lib/urlstate';
@@ -112,19 +113,27 @@
 
     <div class="row wrap toolbar">
       <input class="grow" type="search" aria-label="Search stock" placeholder="Part, part number, serial, lot…" value={q} oninput={(e) => setParam('q', (e.currentTarget as HTMLInputElement).value || null)} />
-      <select aria-label="Location" value={location} onchange={(e) => setParam('location', (e.currentTarget as HTMLSelectElement).value || null)}>
-        <option value="">Everywhere</option>
-        {#each options as o (o.id)}<option value={o.id}>{o.label}</option>{/each}
-      </select>
-      <select aria-label="Status" value={status} onchange={(e) => setParam('status', (e.currentTarget as HTMLSelectElement).value || null)}>
-        <option value="">In stock or installed</option>
-        <option value="ok">OK</option>
-        <option value="damaged">Damaged</option>
-        <option value="installed">Installed</option>
-        <option value="consumed">Used up</option>
-        <option value="scrapped">Scrapped</option>
-        <option value="all">Everything</option>
-      </select>
+      <FiltersMenu count={(location ? 1 : 0) + (status ? 1 : 0)}>
+        <label>
+          Location
+          <select value={location} onchange={(e) => setParam('location', (e.currentTarget as HTMLSelectElement).value || null)}>
+            <option value="">Everywhere</option>
+            {#each options as o (o.id)}<option value={o.id}>{o.label}</option>{/each}
+          </select>
+        </label>
+        <label>
+          Status
+          <select value={status} onchange={(e) => setParam('status', (e.currentTarget as HTMLSelectElement).value || null)}>
+            <option value="">In stock or installed</option>
+            <option value="ok">OK</option>
+            <option value="damaged">Damaged</option>
+            <option value="installed">Installed</option>
+            <option value="consumed">Used up</option>
+            <option value="scrapped">Scrapped</option>
+            <option value="all">Everything</option>
+          </select>
+        </label>
+      </FiltersMenu>
       <SortSelect options={STOCK_SORTS} label="Sort stock" value={sort} onchange={(v) => setParam('sort', v)} />
     </div>
 

@@ -15,7 +15,7 @@ Assumed start: any page with the top tabs.
 1. Tap the **Workspaces** tab (`/w`, `web/src/routes/Workspaces.svelte`).
 2. Tap **New workspace** (top right). A dialog: **Name**.
 3. Type the name, tap **Create**: the new workspace page (`/w/<id>`, `Workspace.svelte`), "You're an
-   admin here", an empty list: "Nothing here yet. Create a procedure or folder to get started."
+   admin here", an empty list: "No procedures yet. New procedure writes the first one."
 
 **Taps:** 3 (plus typing) · **Screens:** 2 (and a dialog). Matches `e2e/flows.spec.ts` (`ws_06`).
 

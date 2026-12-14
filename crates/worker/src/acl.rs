@@ -44,7 +44,7 @@ pub struct Item {
     pub id: String,
     pub name: String,
     pub owner_id: String,
-    /// PROC-11: the category of its workspace's tree it's filed under, if any.
+    /// PROC-03: the category of its workspace's tree it's filed under, if any.
     pub category_id: Option<String>,
     pub inactive: bool,
     pub workspace_id: Option<String>,

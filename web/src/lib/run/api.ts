@@ -1,7 +1,7 @@
 // Runs API client (RUN-*, HIST-*).
 
 import type { Size } from '../inventory/raw';
-import { api, type Role } from '../api';
+import { api, categoryParam, type CategoryQuery, type Role } from '../api';
 import type { NodeDef, RevisionContent } from '../editor/content';
 import type { Hlc } from '../ids';
 import type { EventDraft, ImageAttachment, Label, MakeOutcome, PartPick, StoredEvent } from './events';
@@ -29,6 +29,8 @@ export interface RunSummary {
   progress_skipped: number;
   issue_count: number;
   updated_ms: number;
+  /** RUN-24: the category it's filed under (its procedure's when it started); `null`: not filed. */
+  category_id: string | null;
 }
 
 export type NodeStatus =
@@ -227,8 +229,13 @@ export const runsApi = {
   },
   assigned: () => api<RunSummary[]>('/api/assigned'),
   /** The Runs view: every run in a workspace, filtered (check-on-the-teams-runs.md). */
-  inWorkspace: (ws: string, f: { state?: string; assignee?: string; overdue?: boolean; issues?: boolean; procedure?: string; sort?: string } = {}) => {
+  inWorkspace: (
+    ws: string,
+    f: { state?: string; assignee?: string; overdue?: boolean; issues?: boolean; procedure?: string; sort?: string; q?: string; category?: CategoryQuery } = {},
+  ) => {
     const q = new URLSearchParams();
+    if (f.q?.trim()) q.set('q', f.q.trim());
+    if (categoryParam(f.category)) q.set('category', categoryParam(f.category));
     if (f.state) q.set('state', f.state);
     if (f.assignee) q.set('assignee', f.assignee);
     if (f.overdue) q.set('overdue', '1');
@@ -238,6 +245,8 @@ export const runsApi = {
     const s = q.toString();
     return api<{ runs: RunSummary[]; assignees: { run_id: string; user_id: string; display_name: string }[] }>(`/api/workspaces/${seg(ws)}/runs${s ? `?${s}` : ''}`);
   },
+  /** RUN-24: file it under a category of its workspace (`''`: take it out). */
+  file: (id: string, category_id: string) => api<{ ok: true; category_id: string | null }>(`/api/runs/${seg(id)}`, { method: 'PATCH', body: JSON.stringify({ category_id }) }),
   /** UI-07: runs by serial ("Seal check Rev A Run 3") or name. */
   search: (q: string) => api<RunSummary[]>(`/api/runs/search?q=${encodeURIComponent(q)}`),
   /** MAKE-06/07: the build check and the pre-filled pick panel. */

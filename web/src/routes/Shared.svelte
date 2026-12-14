@@ -37,12 +37,12 @@
       <Menu items={[{ label: 'Show inactive', current: showInactive, onselect: () => setFlag('inactive', !showInactive) }]} />
     {/snippet}
   </PageHeader>
-  <div class="row wrap">
-    <h2 class="grow">Procedures and folders</h2>
+  <div class="row wrap toolbar">
+    <span class="grow"></span>
     <SortSelect options={PROC_SORTS} label="Sort procedures" value={sort} onchange={(v) => setParam('sort', v)} />
   </div>
   {#if listing}
-    <ItemList folders={listing.folders} procedures={listing.procedures} empty="Nothing has been shared with you yet. When someone shares a procedure or folder with you, it appears here." />
+    <ItemList procedures={listing.procedures} empty="Nothing has been shared with you yet. When someone shares a procedure with you, it appears here." />
   {:else}
     <LoadState {error} onretry={load} />
   {/if}

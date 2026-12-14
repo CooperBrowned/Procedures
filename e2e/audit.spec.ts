@@ -79,13 +79,15 @@ test('audit every page and state', async ({ browser }) => {
   await api(page, 'POST', inv('stock'), { part_id: cells.id, qty: '10', location_id: cab.id, lot: 'L0001' });
   await api(page, 'POST', inv('stock'), { part_id: bolts.id, qty: '40', location_id: 'root' });
   await api(page, 'PATCH', inv(`parts/${bolts.id}`), { field: 'min_qty', value: '50' });
-  await api(page, 'POST', '/api/folders', { name: 'Avionics', parent_id: null, workspace_id: ws });
+  // PROC-03: one procedure already filed, so the list has a category to browse.
+  await api(page, 'POST', '/api/procedures', { title: 'Arm the flight computer', workspace_id: ws, category_id: 'e-av' });
 
   // --- Procedures -----------------------------------------------------------------------------
   await page.goto(`/w/${ws}/procedures`);
   await shot('procedures-tab');
   await page.getByRole('button', { name: 'New procedure' }).first().click();
   await page.getByRole('dialog').getByLabel('Title').fill('Build a battery pack');
+  await page.getByRole('dialog').getByLabel('Category').selectOption('e-pw');
   await shot('new-procedure-dialog');
   await page.getByRole('dialog').getByRole('button', { name: 'Create' }).click();
   await expect(page).toHaveURL(/\/rev\/A$/);

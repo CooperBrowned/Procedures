@@ -22,7 +22,7 @@ on the revision page (`Revision.svelte`):
 Or **⋯ → Export as PDF checklist**: opens the browser's print dialog with a checklist (EXP-07).
 
 **Import.** Solo from `/`: **⋯ → Import procedure…** (`Home.svelte`). Team: **Workspaces** →
-**Rockets** → **⋯ → Import procedure…**. Also in a folder's **⋯**. Dialog "Import a procedure"
+**Rockets** → **⋯ → Import procedure…**. Imports are filed under the category being browsed (PROC-03). Dialog "Import a procedure"
 (`ImportDialog.svelte`):
 
 1. **File**: choose a `.zip` or `.md`.

@@ -20,7 +20,7 @@ class CurrentWorkspace {
   id = $state<string | null>(readLast());
   /** Looking at something shared with me from a workspace I'm not in (§1): no tabs. */
   outside = $state(false);
-  /** How many procedures and folders are shared with me from outside my workspaces. */
+  /** How many procedures are shared with me from outside my workspaces. */
   sharedCount = $state(0);
   private loading: Promise<void> | null = null;
 
@@ -41,7 +41,7 @@ class CurrentWorkspace {
     if (this.loading && !force) return this.loading;
     const shared = library
       .shared()
-      .then((l) => (this.sharedCount = l.folders.length + l.procedures.length))
+      .then((l) => (this.sharedCount = l.procedures.length))
       .catch(() => {});
     const mine = workspaces
       .list()
@@ -66,7 +66,7 @@ class CurrentWorkspace {
     }
   }
 
-  /** An item page (procedure, folder, run) learned its workspace. */
+  /** An item page (procedure, run) learned its workspace. */
   visitItem(ws: WsInfo | null | undefined) {
     if (ws?.role) this.visit(ws.id);
     else if (ws) this.outside = true;

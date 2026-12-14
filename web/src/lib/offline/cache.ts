@@ -130,7 +130,7 @@ export async function evict(now = Date.now()): Promise<number> {
     const usedAt = r.runId ? (runUsed.get(r.runId) ?? r.usedAt) : r.usedAt;
     const kept =
       (r as { manifest?: boolean }).manifest || (r.procedureId && keep.procedures.includes(r.procedureId)) || (r.runId && keptRuns.has(r.runId));
-    if (now - usedAt > EVICT_AFTER_MS && !kept && r.path.match(/^\/api\/(procedures|revisions|runs|folders)\//)) {
+    if (now - usedAt > EVICT_AFTER_MS && !kept && r.path.match(/^\/api\/(procedures|revisions|runs)\//)) {
       await db.delete('responses', r.path);
       removed++;
     }

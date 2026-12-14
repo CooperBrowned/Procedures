@@ -34,7 +34,7 @@ pub async fn import(mut req: Request, env: &Env) -> Result<Response, ApiError> {
     let text = String::from_utf8(bytes).map_err(|_| ApiError::bad_request("the file isn't UTF-8 text"))?;
     let db = d1(env)?;
     let ws = crate::library::target_workspace(&db, &user, workspace_id.as_deref()).await?;
-    // PROC-11: filed where the list it was imported from is showing.
+    // PROC-03: filed where the list it was imported from is showing.
     let category = crate::library::checked_category(env, &user, &ws, category_id.as_deref()).await?;
 
     let imported = match markdown::parse(&text, || new_id().unwrap_or_default()) {

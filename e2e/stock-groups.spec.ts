@@ -52,11 +52,13 @@ test('stk_16 stock rows per part revision, opened into lots, with a runout date'
   await expect(rows.nth(1).getByRole('link')).toHaveAttribute('href', `/w/${ws}/stock/${c1.id}`);
 
   // Filtered to Shelf A, the epoxy row is one lot, and opening it keeps the filter.
+  await page.getByText('Filters').click();
   await page.getByLabel('Location').selectOption(shelf.id);
   await expect(rows.nth(0)).toContainText('LT1');
   await expect(rows.nth(0)).not.toContainText('LT2');
   // Only one item matches now, so the row opens it; clear the filter for the list.
   await page.getByLabel('Location').selectOption('');
+  await page.keyboard.press('Escape');
   await expect(rows.nth(0)).toContainText('LT2');
   await rows.nth(0).getByRole('link').click();
   await expect(page).toHaveURL(new RegExp(`/w/${ws}/stock/part/${resin.part.id}`));

@@ -156,7 +156,7 @@
   const steps = $derived(
     ws
       ? [
-          { key: 'procedure', show: canEdit && ws.procedures.length === 0 && ws.folders.length === 0, label: 'Write your first procedure', action: () => (newProcedure = true) },
+          { key: 'procedure', show: canEdit && ws.procedures.length === 0, label: 'Write your first procedure', action: () => (newProcedure = true) },
           { key: 'categories', show: isAdmin && hasCategories === false, label: 'Set up part categories and part numbers', href: `/w/${id}/categories` },
           { key: 'parts', show: canEdit && hasCategories === true && partCount === 0, label: 'Bring in your parts list (CSV)', href: `/w/${id}/parts?import=1` },
           { key: 'invite', show: isAdmin && !ws.personal && (current.ws?.members ?? 2) < 2, label: 'Invite your team', href: `/w/${id}/members` },

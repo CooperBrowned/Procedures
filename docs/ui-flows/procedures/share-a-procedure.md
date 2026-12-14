@@ -23,7 +23,7 @@ procedure. Then on the procedure page (`Procedure.svelte`):
 
 Also: **General access** → **Anyone with the link who signs in can view**; an old org-wide grant
 shows with **Remove**; a notice that run photos keep GPS data; and, for the owner, **Transfer
-ownership** (email + **Transfer**, confirmed). Folders share the same way (folder **⋯ → Share**).
+ownership** (email + **Transfer**, confirmed).
 
 The recipient finds it under **Shared with me** (`Shared.svelte`), or opens the link.
 

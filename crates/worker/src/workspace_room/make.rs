@@ -1356,7 +1356,7 @@ impl WorkspaceRoom {
                 }
             }
             (Method::Post, ["internal", "make", rest]) if internal => match *rest {
-                // PROC-11, RUN-15: procedures and runs are filed in the current tree.
+                // PROC-03, RUN-24: procedures and runs are filed in the current tree.
                 "category" => {
                     #[derive(Deserialize)]
                     struct B {

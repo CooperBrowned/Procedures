@@ -79,7 +79,7 @@ pub struct RunRow {
     /// The numbers reserved when the run started (JSON); `get` sends it parsed.
     #[serde(skip_serializing)]
     reserved: Option<String>,
-    /// RUN-15: the category it's filed under (its procedure's when it started), if any.
+    /// RUN-24: the category it's filed under (its procedure's when it started), if any.
     category_id: Option<String>,
 }
 
@@ -204,7 +204,7 @@ pub async fn create(req: Request, env: &Env) -> Result<Response, ApiError> {
         &db,
         // RUN-03a: the next number in this procedure, assigned in the same statement so two runs
         // created at once can't get the same one (and a retried create keeps its number).
-        // RUN-15: filed where its procedure is.
+        // RUN-24: filed where its procedure is.
         "INSERT OR IGNORE INTO runs (id, procedure_id, revision_id, content_hash, name, state, created_by, created_ms, updated_ms, number, comments_indexed, category_id)
          VALUES (?1, ?2, ?3, ?4, ?5, 'open', ?6, ?7, ?7, (SELECT COALESCE(MAX(number), 0) + 1 FROM runs WHERE procedure_id = ?2), 1,
                  (SELECT category_id FROM procedures WHERE id = ?2))",
@@ -672,7 +672,7 @@ pub async fn workspace_runs(req: &Request, env: &Env, ws_id: &str) -> Result<Res
         args.push(s(&crate::library::like_pattern(&text)?));
         sql += &format!(" AND {}", serial_like(args.len()));
     }
-    // RUN-15
+    // RUN-24
     sql += &crate::library::CategoryFilter::parse(req)?.sql("r.category_id", &mut args)?;
     let runs = sorted_runs(&db, sql, args, q("sort").as_deref(), &user.id, 200).await?;
     #[derive(Deserialize, Serialize)]
@@ -706,7 +706,7 @@ struct FileRun {
     category_id: String,
 }
 
-/// PATCH /api/runs/{id} — RUN-15: file a run under one of its workspace's categories. Filing is
+/// PATCH /api/runs/{id} — RUN-24: file a run under one of its workspace's categories. Filing is
 /// how runs are found, not part of the run's record, so a completed run can be filed too. Needs
 /// editor on the procedure.
 pub async fn file(req: Request, env: &Env, id: &str) -> Result<Response, ApiError> {

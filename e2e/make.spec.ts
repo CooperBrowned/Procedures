@@ -136,7 +136,7 @@ test('make_07 build a battery pack from stock in the browser', async ({ browser 
 
   // The Runs view lists the finished run under Completed.
   await page.goto(`/w/${ws}/runs`);
-  await page.getByRole('button', { name: 'Completed' }).click();
+  await page.getByRole('link', { name: 'Completed' }).click();
   await expect(page.getByRole('link', { name: /Build a battery pack Rev A Run 1/ })).toBeVisible();
   await axe(page);
 

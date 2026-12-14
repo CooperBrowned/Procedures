@@ -199,7 +199,7 @@
           <div><dt><strong>{ROLE_LABEL[r]}</strong></dt><dd class="muted">{ROLE_HELP[r]}</dd></div>
         {/each}
       </dl>
-      <p class="muted">Someone can also be given more access to a single procedure or folder with its Share button.</p>
+      <p class="muted">Someone can also be given more access to a single procedure with its Share button.</p>
     </details>
 
     {#if isAdmin}

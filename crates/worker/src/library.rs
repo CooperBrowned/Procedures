@@ -1,6 +1,6 @@
 //! Procedures: create, list, search, file, rename, move, mark inactive (PROC-*, SHR-05/07,
 //! UI-07, AUD-02). Nothing here deletes anything. Folders are retired (migration 0012): a
-//! procedure is filed under one of its workspace's categories instead (PROC-11).
+//! procedure is filed under one of its workspace's categories instead (PROC-03).
 
 use crate::acl::{self, personal_workspace, require, require_ws, Access, Kind, WsInfo, GRANT_MATCHES_ME};
 use crate::auth::require_user;
@@ -116,7 +116,7 @@ pub struct ListItem {
     #[serde(deserialize_with = "crate::db::int_bool")]
     inactive: bool,
     updated_ms: f64,
-    /// PROC-11: where it's filed (`None`: not filed).
+    /// PROC-03: where it's filed (`None`: not filed).
     category_id: Option<String>,
 }
 
@@ -141,7 +141,7 @@ pub async fn my_root(req: &Request, env: &Env) -> Result<Response, ApiError> {
 }
 
 /// GET /api/workspaces/{id}?q=&category=&show_inactive=1&sort= (and /api/library): a workspace's
-/// procedures, searched by title (UI-07) and filtered by category (PROC-11), in `sort`'s order
+/// procedures, searched by title (UI-07) and filtered by category (PROC-03), in `sort`'s order
 /// for `me` (UI-08).
 pub async fn workspace_listing(db: &D1Database, req: &Request, ws_id: &str, me: &str) -> Result<Listing, ApiError> {
     let inactive = show_inactive(req)?;
@@ -219,7 +219,7 @@ pub async fn search(req: &Request, env: &Env) -> Result<Response, ApiError> {
     let like = like_pattern(&q)?;
     let db = d1(env)?;
     let [a1, a2, a3] = me_args(&user);
-    // Each hit says where it lives (UI-07): its workspace (and category, PROC-11).
+    // Each hit says where it lives (UI-07): its workspace (and category, PROC-03).
     let procedures: Vec<SearchHit> = all(
         &db,
         &format!(
@@ -298,7 +298,7 @@ pub async fn target_workspace(db: &D1Database, user: &crate::db::User, ws: Optio
     Ok(ws)
 }
 
-/// PROC-11, RUN-15: a category to file something under, checked against the workspace's current
+/// PROC-03, RUN-24: a category to file something under, checked against the workspace's current
 /// tree. `None` or `""` is "not filed".
 pub async fn checked_category(env: &Env, user: &User, ws_id: &str, raw: Option<&str>) -> Result<Option<String>, ApiError> {
     let Some(id) = raw.map(str::trim).filter(|s| !s.is_empty()) else { return Ok(None) };
@@ -315,11 +315,11 @@ struct UpdateItem {
     name: Option<String>,
     description: Option<String>,
     inactive: Option<bool>,
-    /// PROC-11: the category to file it under; `""` takes it out of its category.
+    /// PROC-03: the category to file it under; `""` takes it out of its category.
     category_id: Option<String>,
 }
 
-/// PATCH /api/procedures/{id}: rename, describe, file (PROC-11), mark (in)active.
+/// PATCH /api/procedures/{id}: rename, describe, file (PROC-03), mark (in)active.
 pub async fn update_item(req: Request, env: &Env, kind: Kind, id: &str) -> Result<Response, ApiError> {
     let user = require_user(&req, env).await?;
     let body: UpdateItem = http::read_json(req).await?;
@@ -395,7 +395,7 @@ struct Move {
 
 /// POST /api/procedures/{id}/move — WS-10: to another workspace. Needs editor on the procedure
 /// and in both workspaces. Categories are a workspace's own, so it (and its runs) arrive not
-/// filed (PROC-11).
+/// filed (PROC-03).
 pub async fn move_item(req: Request, env: &Env, kind: Kind, id: &str) -> Result<Response, ApiError> {
     let user = require_user(&req, env).await?;
     let body: Move = http::read_json(req).await?;
@@ -473,7 +473,7 @@ struct CreateProcedure {
     #[serde(default)]
     description: String,
     workspace_id: Option<String>,
-    /// PROC-11: filed under this category from the start.
+    /// PROC-03: filed under this category from the start.
     category_id: Option<String>,
 }
 
@@ -530,7 +530,7 @@ struct ProcedureDetail {
     created_ms: f64,
     updated_ms: f64,
     role: Role,
-    /// PROC-11: the category it's filed under, if any.
+    /// PROC-03: the category it's filed under, if any.
     category_id: Option<String>,
     workspace: Option<WsInfo>,
     revisions: Vec<RevisionSummary>,

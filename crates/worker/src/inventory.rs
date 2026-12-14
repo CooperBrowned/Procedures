@@ -55,7 +55,7 @@ pub async fn internal(
     Ok((status, v))
 }
 
-/// PROC-11, RUN-15: is `category_id` a category of the workspace's current tree?
+/// PROC-03, RUN-24: is `category_id` a category of the workspace's current tree?
 pub async fn category_exists(env: &Env, workspace_id: &str, user: &crate::db::User, category_id: &str) -> Result<bool, ApiError> {
     let (status, v) = internal(env, workspace_id, user, "category", serde_json::json!({ "id": category_id })).await?;
     Ok(status == 200 && v["ok"] == serde_json::Value::Bool(true))
