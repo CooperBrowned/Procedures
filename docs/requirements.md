@@ -222,7 +222,7 @@ A collaborative, offline-capable web app for writing step-by-step **procedures**
 ### 10.1 Offline capability
 
 - **OFF-01** The app SHALL be an installable PWA with a service worker that caches the app shell so it launches with no network.
-- **OFF-02** The client SHALL automatically cache, with no user action, **every procedure (all revisions, including instructional images) and every run the user has opened or changed in the last 30 days**, plus the full procedure/folder listing. Cached items SHALL be kept in sync in the background while the app is open.
+- **OFF-02** The client SHALL automatically cache, with no user action, **every procedure (all revisions, including instructional images) and every run the user has opened or changed in the last 30 days**, plus the full procedure/folder listing. Cached items SHALL be kept in sync in the background while the app is on screen, and brought up to date when it comes back on screen. *(Amended v0.3: not while hidden, so a forgotten tab costs nothing.)*
 - **OFF-02a** Every procedure and run SHALL have a **Keep offline forever** toggle, per user and per device. Items with it on are never evicted. A procedure kept forever also keeps all its runs.
 - **OFF-02b** Items not opened or changed for 30 days and not kept forever SHALL be evicted from the device cache, but never while they have unsynced changes.
 - **OFF-02c** **[ASSUMED]** The text and verification definitions (no images) of the latest locked revision of *every* procedure the user can access SHALL always be cached, since they're small. This keeps "start a run of any procedure offline" (OFF-03) working even for a procedure untouched for 30 days. Its instructional images are fetched when online.

@@ -1,12 +1,12 @@
 // OFF-02: everything opened or changed in the last 30 days is kept on the device and refreshed in
-// the background while the app is open; "keep offline forever" items are never evicted (OFF-02a);
+// the background while the app is on screen; "keep offline forever" items are never evicted (OFF-02a);
 // the latest locked revision of every accessible procedure is always kept (OFF-02c).
 
 import { openStore, getMeta, setMeta, type CachedResponse } from './db';
 
 const DAY = 24 * 60 * 60 * 1000;
 export const EVICT_AFTER_MS = 30 * DAY;
-const REFRESH_EVERY_MS = 10 * 60 * 1000;
+export const REFRESH_EVERY_MS = 10 * 60 * 1000;
 
 /** Thrown when a request fails because the device is offline and nothing is cached. */
 export class OfflineError extends Error {
@@ -259,13 +259,27 @@ export async function syncCache() {
 }
 
 let timer: ReturnType<typeof setInterval> | null = null;
+let lastPass = 0;
+
+/** A pass is due every 10 minutes, but only while the app is on screen: a tab left open in the
+ * background, or a phone with the app put away, refreshes nothing until it's looked at again. */
+export function passDue(now: number, last: number, visible: boolean): boolean {
+  return visible && now - last >= REFRESH_EVERY_MS - 30_000;
+}
 
 export function startBackgroundCache() {
   if (timer) return;
-  const go = () => syncCache().catch(() => {});
-  setTimeout(go, 5_000);
-  timer = setInterval(go, REFRESH_EVERY_MS);
-  addEventListener('online', go);
+  const visible = () => document.visibilityState === 'visible';
+  const go = (force = false) => {
+    if (force ? !visible() : !passDue(Date.now(), lastPass, visible())) return;
+    lastPass = Date.now();
+    syncCache().catch(() => {});
+  };
+  setTimeout(() => go(true), 5_000);
+  timer = setInterval(() => go(), REFRESH_EVERY_MS);
+  addEventListener('online', () => go(true));
+  // Back on screen after the refresh fell due: catch up now rather than at the next tick.
+  document.addEventListener('visibilitychange', () => go());
 }
 
 // ---- Recently used, for "Continue where you left off" (Home) and Settings --------------------

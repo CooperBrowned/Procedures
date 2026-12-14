@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { cachedGet, clearCache, EVICT_AFTER_MS, evict, imagesIn, MISS_RETRY_MS, OfflineError, readCached, saveCached, setKeep, warmImages } from './cache';
+import { cachedGet, clearCache, EVICT_AFTER_MS, evict, imagesIn, MISS_RETRY_MS, OfflineError, passDue, REFRESH_EVERY_MS, readCached, saveCached, setKeep, warmImages } from './cache';
 import { openStore } from './db';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -104,6 +104,15 @@ describe('offline cache', () => {
     expect(imagesIn(events)).toEqual([h('a')]);
     expect(imagesIn(revision).sort()).toEqual([h('b'), h('c')]);
     expect(imagesIn({ hash: h('d'), locked_hash: h('e') })).toEqual([]);
+  });
+
+  it('off_02_background_refresh_only_while_on_screen', () => {
+    const t0 = 1_000_000_000;
+    expect(passDue(t0, 0, true)).toBe(true);
+    expect(passDue(t0, 0, false)).toBe(false);
+    expect(passDue(t0 + 60_000, t0, true)).toBe(false);
+    expect(passDue(t0 + REFRESH_EVERY_MS, t0, true)).toBe(true);
+    expect(passDue(t0 + 5 * REFRESH_EVERY_MS, t0, false)).toBe(false);
   });
 
   it('off_02_a_missing_photo_is_not_asked_for_again_for_a_day', async () => {
