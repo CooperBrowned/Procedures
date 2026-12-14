@@ -26,6 +26,10 @@ pub struct SimCut {
     pub item_id: String,
     pub at: CutAt,
     pub offcut_id: Option<String>,
+    /// Cut where it is, from a piece alone in its item (not split off one of several).
+    pub alone: bool,
+    /// Something usable is left of the piece cut.
+    pub rest: bool,
 }
 
 impl PieceSim {
@@ -41,7 +45,7 @@ impl PieceSim {
                         self.working.remove(&src.id);
                     }
                     self.cut.insert(w.clone());
-                    return Some(SimCut { item_id: w, at: c.at, offcut_id: None });
+                    return Some(SimCut { item_id: w, at: c.at, offcut_id: None, alone: true, rest: c.rest.is_some() });
                 }
             }
             // Too small for this blank: it stays a piece of its own.
@@ -55,7 +59,7 @@ impl PieceSim {
             self.items.insert(src.id.clone(), (c.rest.clone(), if c.rest.is_some() { 1 } else { 0 }));
             self.working.insert(src.id.clone(), src.id.clone());
             self.cut.insert(src.id.clone());
-            return Some(SimCut { item_id: src.id.clone(), at: c.at, offcut_id: None });
+            return Some(SimCut { item_id: src.id.clone(), at: c.at, offcut_id: None, alone: true, rest: c.rest.is_some() });
         }
         self.items.insert(src.id.clone(), (Some(size), n - 1));
         let offcut_id = c.rest.clone().map(|r| {
@@ -64,7 +68,8 @@ impl PieceSim {
             self.cut.insert(fresh.clone());
             fresh
         });
-        Some(SimCut { item_id: src.id.clone(), at: c.at, offcut_id })
+        let rest = offcut_id.is_some();
+        Some(SimCut { item_id: src.id.clone(), at: c.at, offcut_id, alone: false, rest })
     }
 
     /// The pieces left whose size changed, for new labels.

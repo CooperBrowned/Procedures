@@ -240,7 +240,12 @@
                     <button class="button small" disabled={busy} onclick={() => bump(l.line.id)}>Use Rev {l.child.latest.letter}</button>
                   {/if}
                   {#if l.substitutes.length}<div class="small muted">Or: {l.substitutes.map((s) => s.name).join(', ')}</div>{/if}
-                  {#if l.line.blank}<div class="small" data-testid="bom-blank">Blank {blankText(l.line.blank)}</div>{/if}
+                  {#if l.line.blank}
+                    <div class="small row wrap blank-line">
+                      <span data-testid="bom-blank">Blank {blankText(l.line.blank)}</span>
+                      {#if canWrite}<button type="button" class="link-button" aria-label={`Edit blank for ${l.child?.name}`} aria-expanded={openLine === l.line.id} onclick={() => (openLine = openLine === l.line.id ? null : l.line.id)}>Change</button>{/if}
+                    </div>
+                  {/if}
                 </td>
                 <td data-label={`Qty${perKg ? ' per kg' : ''}`}>
                   {#if canWrite}
@@ -270,7 +275,7 @@
                   <td colspan="6">
                     <div class="stack-tight">
                       {#if l.line.blank && l.child?.shape}
-                        <BlankForm shape={l.child.shape} name={l.child.name} blank={l.line.blank} qty={l.line.qty} saveLabel="Save blank" onsave={(blank, qty) => update(i, { blank, qty })} />
+                        <BlankForm shape={l.child.shape} name={l.child.name} blank={l.line.blank} qty={l.line.qty} saveLabel="Save blank" onsave={(blank, qty) => ((openLine = null), update(i, { blank, qty }))} />
                       {/if}
                       <label class="small">Notes <input value={l.line.notes} maxlength="1000" onchange={(e) => update(i, { notes: (e.currentTarget as HTMLInputElement).value })} /></label>
                       <span class="small">Substitutes</span>

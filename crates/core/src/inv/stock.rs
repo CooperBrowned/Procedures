@@ -263,6 +263,14 @@ pub enum StockOp {
         reason: Option<String>,
         used_for: Option<UsedFor>,
     },
+    /// MAKE-12: stock taken for a run that was cancelled goes back: what was used of an item is
+    /// added back to it, and an item used up is back in stock at `location_id`.
+    Return {
+        item_id: String,
+        qty: Qty,
+        location_id: String,
+        run_id: String,
+    },
     Install {
         item_id: String,
         parent_id: String,
@@ -313,6 +321,7 @@ impl StockOp {
             StockOp::Split { .. } => "split",
             StockOp::SetStatus { .. } => "set_status",
             StockOp::UseUp { .. } => "use_up",
+            StockOp::Return { .. } => "return",
             StockOp::Install { .. } => "install",
             StockOp::Uninstall { .. } => "uninstall",
             StockOp::Cut { .. } => "cut",
@@ -327,6 +336,7 @@ impl StockOp {
             | StockOp::Adjust { item_id, .. }
             | StockOp::SetStatus { item_id, .. }
             | StockOp::UseUp { item_id, .. }
+            | StockOp::Return { item_id, .. }
             | StockOp::Uninstall { item_id, .. } => vec![item_id],
             StockOp::Move { item_id, new_item_id, .. } => std::iter::once(item_id.as_str()).chain(new_item_id.as_deref()).collect(),
             StockOp::Transfer { from_item_id, to_item_id, .. } => vec![from_item_id, to_item_id],
@@ -626,6 +636,21 @@ impl StockState {
                 if it.qty.is_zero() && tracking != Tracking::None {
                     it.status = Status::Consumed;
                     it.location_id = None;
+                }
+            }
+            StockOp::Return { item_id, qty, location_id, .. } => {
+                if !qty.is_positive() {
+                    return Err(StockError::NotPositive);
+                }
+                let it = self.get_mut(item_id)?;
+                match it.status {
+                    Status::Ok | Status::Damaged => it.qty = it.qty.checked_add(*qty).ok_or(StockError::NotPositive)?,
+                    Status::Consumed => {
+                        it.qty = *qty;
+                        it.status = Status::Ok;
+                        it.location_id = Some(location_id.clone());
+                    }
+                    s => return Err(StockError::WrongStatus(s)),
                 }
             }
             StockOp::Install { item_id, parent_id } => {
@@ -1046,6 +1071,27 @@ pub(crate) mod tests {
             *blank = Blank::Round { l: q("10"), d: q("30") };
         }
         assert!(matches!(apply_batch(&s, &[too_big]).unwrap_err().1, StockError::Raw(_)));
+    }
+
+    #[test]
+    fn make_12_stock_taken_for_a_cancelled_run_goes_back() {
+        let s = state(vec![item("cells", "p-cell", Tracking::Lot, "10")]);
+        let used = |q: &str| StockOp::UseUp { item_id: "cells".into(), qty: super::tests::q(q), reason: None, used_for: Some(UsedFor::Run("r".into())) };
+        let back = |q: &str| StockOp::Return { item_id: "cells".into(), qty: super::tests::q(q), location_id: "bench".into(), run_id: "r".into() };
+        // Some used: added back where it is.
+        let s = apply_batch(&s, &[used("4")]).unwrap();
+        let s2 = apply_batch(&s, &[back("4")]).unwrap();
+        assert_eq!((s2.get("cells").unwrap().qty, s2.get("cells").unwrap().location_id.as_deref()), (q("10"), Some("shop")));
+        // All used: back in stock, where it's put.
+        let s = apply_batch(&s, &[used("6")]).unwrap();
+        assert_eq!(s.get("cells").unwrap().status, Status::Consumed);
+        let s = apply_batch(&s, &[back("6")]).unwrap();
+        let it = s.get("cells").unwrap();
+        assert_eq!((it.qty, it.status, it.location_id.as_deref()), (q("6"), Status::Ok, Some("bench")));
+        // Never nothing; never into a scrapped item.
+        assert_eq!(apply_batch(&s, &[back("0")]).unwrap_err().1, StockError::NotPositive);
+        let scrapped = apply_batch(&s, &[StockOp::SetStatus { item_id: "cells".into(), status: Status::Scrapped, reason: Some("dropped".into()) }]).unwrap();
+        assert_eq!(apply_batch(&scrapped, &[back("1")]).unwrap_err().1, StockError::WrongStatus(Status::Scrapped));
     }
 
     #[test]

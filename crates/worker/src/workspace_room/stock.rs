@@ -613,6 +613,7 @@ impl WorkspaceRoom {
             let to = match op {
                 StockOp::Add { item } => item.location_id.as_deref(),
                 StockOp::Move { to_location_id, .. } | StockOp::Uninstall { to_location_id, .. } => Some(to_location_id.as_str()),
+                StockOp::Return { location_id, .. } => Some(location_id.as_str()),
                 _ => None,
             };
             if let Some(l) = to {

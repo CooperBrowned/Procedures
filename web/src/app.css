@@ -5171,3 +5171,8 @@ input.short {
   background: #98a2b3;
 }
 .item-name{font-weight:600}
+
+/* RAW-09: the blank form's Save lines up with the Blanks box. */
+.blank-form .row {
+  align-items: flex-end;
+}

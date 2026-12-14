@@ -51,6 +51,18 @@ test('raw_09 a BOM blank, the build check in blanks, and a run that cuts them', 
   await shot(page, '10-bom-blank-form');
   await form.getByRole('button', { name: 'Add to BOM' }).click();
   await expect(page.getByTestId('bom-blank')).toHaveText('Blank Ø 1.000 × 4.000 in (Ø 25.40 × 101.60 mm)');
+  // The blank's size can be changed on the line itself.
+  await page.getByRole('button', { name: 'Edit blank for 6061 round' }).click();
+  const edit = page.getByRole('form', { name: 'Blank cut from 6061 round' });
+  await expect(edit.getByLabel('Length')).toHaveValue('4');
+  await edit.getByLabel('Length').fill('5');
+  await shot(page, '10b-bom-blank-edit');
+  await edit.getByRole('button', { name: 'Save blank' }).click();
+  await expect(page.getByTestId('bom-blank')).toHaveText('Blank Ø 1.000 × 5.000 in (Ø 25.40 × 127.00 mm)');
+  await page.getByRole('button', { name: 'Edit blank for 6061 round' }).click();
+  await edit.getByLabel('Length').fill('4');
+  await edit.getByRole('button', { name: 'Save blank' }).click();
+  await expect(page.getByTestId('bom-blank')).toHaveText('Blank Ø 1.000 × 4.000 in (Ø 25.40 × 101.60 mm)');
   await page.getByRole('button', { name: 'Done editing' }).click();
   await expect(page.locator('.bom-table tbody tr').first()).toContainText('2 blanks');
   await shot(page, '11-bom-blank-line', true);
@@ -122,7 +134,7 @@ test('raw_09 a BOM blank, the build check in blanks, and a run that cuts them', 
   await expect(labels).toContainText('Labels for the pieces left after cutting');
   const [download] = await Promise.all([page.waitForEvent('download'), labels.getByRole('button', { name: 'Text (.txt)' }).click()]);
   const text = await (await import('node:fs/promises')).readFile((await download.path())!, 'utf8');
-  expect(text).toContain('LT1-1 · Ø1 × 27.75 in');
+  expect(text).toMatch(/LT1-1\t6061 round\t\d\dMST · Ø1 × 27.75 in/);
   const stock = (await api(page, 'GET', inv(`parts/${rod.id}/stock`))).body.items.map((v: { item: { qty: string; piece?: number } }) => [v.item.piece ?? 0, v.item.qty]);
   expect(stock.sort()).toEqual([
     [0, '1'],
