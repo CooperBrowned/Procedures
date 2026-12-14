@@ -1343,6 +1343,10 @@ impl WorkspaceRoom {
                 reply(&self.derived_view(&d)?, 200)
             }
             (Method::Get, ["parts", pid, "procedures"]) => reply(&json!(self.procedures_for(pid)?), 200),
+            (Method::Get, ["parts", pid, "revisions", rid, "build-plan"]) => {
+                let url = req.url()?;
+                self.build_plan(settings, pid, rid, &url).await
+            }
             (Method::Get, ["batches", bid]) => {
                 // MAKE-09: a batch record.
                 #[derive(Deserialize)]

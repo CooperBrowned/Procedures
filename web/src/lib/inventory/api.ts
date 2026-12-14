@@ -247,6 +247,38 @@ export interface PartSummary {
   shape?: Shape | null;
 }
 
+/** BOM-09: one row of a build timeline: something made, bought or already in stock. */
+export interface BuildRow {
+  key: string;
+  parent: string | null;
+  depth: number;
+  kind: 'make' | 'buy' | 'stock';
+  part_id: string;
+  revision_id: string | null;
+  name: string;
+  ipn: string;
+  need: string;
+  in_stock: string;
+  qty: string;
+  runs: number;
+  maker: { procedure_id: string; revision_id: string; letter: string; title: string; code: string | null; per_run: string; build_hours: string | null } | null;
+  hours: string | null;
+  days: number;
+  start: string;
+  end: string;
+  flags: ('no_procedure' | 'no_time' | 'no_lead_time' | 'truncated')[];
+  critical: boolean;
+}
+
+export interface BuildPlan {
+  today: string;
+  done: string;
+  days: number;
+  /** Hands-on hours of everything made. */
+  hours: string;
+  rows: BuildRow[];
+}
+
 export interface PartDetail {
   part: Part;
   summary: PartSummary;
@@ -901,6 +933,9 @@ export function inventory(ws: string) {
     recent: () => call<({ kind: 'part'; ms: number; part: PartSummary } | { kind: 'item'; ms: number; view: ItemView })[]>(`${base}/recent`),
     lowStock: () => call<{ low: LowStockRow[]; watch: LowStockRow[] }>(`${base}/low-stock`),
     buildCheck: (id: string, rev: string, qty: string) => call<BuildCheckView>(`${part(id)}/revisions/${enc(rev)}/build-check?qty=${enc(qty)}`),
+    /** BOM-09: how long `qty` would take to build if started `today` (the device's date). */
+    buildPlan: (id: string, rev: string, qty: string, useStock: boolean, today: string) =>
+      call<BuildPlan>(`${part(id)}/revisions/${enc(rev)}/build-plan?qty=${enc(qty)}&stock=${useStock ? 1 : 0}&today=${enc(today)}`),
     verify: () => call<{ ok: boolean; entries?: number; broken_at?: number }>(`${base}/ledger/verify`),
   };
 }

@@ -5301,3 +5301,202 @@ input.short {
 .blank-form .row {
   align-items: flex-end;
 }
+
+/* BOM-09: the build timeline on a part page. A label column and a track; bars from today. */
+.timeline-controls {
+  gap: 8px 20px;
+}
+
+.timeline-summary {
+  margin: 0;
+  font-size: var(--fs-md);
+}
+
+.timeline {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--separator);
+}
+
+.tl-row {
+  display: grid;
+  grid-template-columns: minmax(180px, 38%) minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--separator);
+}
+
+.tl-axis {
+  padding: 4px 0 2px;
+  border-bottom: none;
+}
+
+.tl-label {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding-left: calc(var(--depth, 0) * 14px);
+}
+
+.tl-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+}
+
+.tl-detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tl-detail a {
+  color: inherit;
+}
+
+.tl-track {
+  position: relative;
+  height: 24px;
+  /* Room for the end date's label and the last bar's text. */
+  margin-right: 28px;
+}
+
+.tl-axis .tl-track {
+  height: 18px;
+}
+
+.tl-tick {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  font-size: var(--fs-xs);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.tl-tick:first-child {
+  transform: none;
+}
+
+.tl-tick-end {
+  transform: translateX(-85%);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.tl-grid {
+  position: absolute;
+  top: -6px;
+  bottom: -6px;
+  width: 1px;
+  background: var(--separator);
+}
+
+.tl-bar {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  min-width: 4px;
+  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  overflow: visible;
+}
+
+.tl-make {
+  background: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.tl-buy {
+  background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--muted) 30%, transparent) 0 5px, color-mix(in srgb, var(--muted) 14%, transparent) 5px 10px);
+  border: 1px solid color-mix(in srgb, var(--muted) 45%, transparent);
+}
+
+.tl-critical .tl-make {
+  background: var(--accent);
+}
+
+.tl-critical .tl-buy {
+  border-color: var(--accent);
+  background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--accent) 45%, transparent) 0 5px, color-mix(in srgb, var(--accent) 22%, transparent) 5px 10px);
+}
+
+.tl-critical .tl-name {
+  font-weight: 600;
+}
+
+/* The day count sits just past the bar's end, so short bars stay readable. */
+.tl-bar-text {
+  position: absolute;
+  left: calc(100% + 4px);
+  font-size: var(--fs-xs);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.tl-point {
+  position: absolute;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  transform: translate(-1px, -50%) rotate(45deg);
+  background: var(--muted);
+  border-radius: 2px;
+}
+
+.tl-point-stock {
+  transform: translate(-1px, -50%);
+  width: auto;
+  height: auto;
+  background: none;
+  color: var(--ok);
+  font-weight: 700;
+  font-size: var(--fs-sm);
+}
+
+.timeline-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin: 0;
+}
+
+.tl-key {
+  display: inline-block;
+  width: 18px;
+  height: 10px;
+  border-radius: 3px;
+  margin-left: 6px;
+}
+
+.tl-key-make {
+  background: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.tl-key-buy {
+  background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--muted) 30%, transparent) 0 4px, color-mix(in srgb, var(--muted) 14%, transparent) 4px 8px);
+  border: 1px solid color-mix(in srgb, var(--muted) 45%, transparent);
+}
+
+.tl-key-critical {
+  background: var(--accent);
+}
+
+/* Phones: each row's bar sits under its name, across the full width. */
+@media (max-width: 639px) {
+  .tl-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+
+  .tl-axis .tl-label {
+    display: none;
+  }
+
+  .tl-label {
+    padding-left: calc(var(--depth, 0) * 10px);
+  }
+}

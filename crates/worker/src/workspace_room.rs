@@ -15,6 +15,7 @@
 //! `ping`. Server → client: `hello`, `part`, `parts`, `tree`, `presence`, `typing`,
 //! `lease_denied`, `pong`, `error`.
 
+mod build_plan;
 mod exchange;
 mod make;
 mod stock;

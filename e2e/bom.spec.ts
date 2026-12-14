@@ -48,7 +48,7 @@ test('bom_01 a BOM built in the browser, with roll-ups and a KiCad import', asyn
   const picker = page.getByRole('combobox', { name: 'Add a part to the BOM' });
   await picker.fill('button screw');
   await page.getByRole('option', { name: /M4 button screw/ }).click();
-  await expect(page.getByRole('link', { name: /M4 button screw/ })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Bill of materials' }).getByRole('link', { name: /M4 button screw/ })).toBeVisible();
   await page.getByLabel('Quantity of M4 button screw').fill('8');
   await page.getByLabel('Quantity of M4 button screw').press('Enter');
   await picker.fill('epoxy');

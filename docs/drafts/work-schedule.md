@@ -1,6 +1,26 @@
 # Draft: the Schedule tab (goals, a Gantt of what makes them, and their runs)
 
-*Status: draft, reviewed 2026-12-14 (answers to Q1–Q8 at the end). Nothing here is built yet.*
+*Status: **paused 2026-12-14**: too much for now. Reviewed (answers to Q1–Q8 at the end). The
+work so far is on the branch `schedule-wip`: the plan engine (`procedures-core` `inv/schedule.rs`,
+unit-tested), migration 0014 (goals, tasks, `runs.goal_task_id`), the goals API with integration
+tests (`tests/goals.test.ts`, passing), and the start of the web (API client, the Schedule tab).
+Not started: the Schedule list page, New goal dialog, goal page/Gantt, tasks → runs, Home and part
+page links. Numbering decided: goals `G00001` (G reserved from part letters), tasks numbered in
+their goal like runs, `G00001 TK2`. In the meantime the part page has a build timeline (how long one
+would take from today), which reuses the plan engine.*
+
+## Tasks that aren't builds (asked 2026-12-14, for when this resumes)
+
+Goals also need tasks no procedure makes: analysis, a design review, a test campaign, waiting on
+a launch window. The approach that fits the rest: a third task kind, **custom**, next to make and
+buy. You add it by hand to a goal (or under any task, so it sits in the BOM tree where it
+belongs, e.g. "FEA of the fin can" under the fin can). It has a title, an owner, a duration in
+days, optional hands-on hours and optional notes or a link. It's scheduled like the others: it
+ends when its parent starts, or on a pinned date, and the tasks under it end before it starts. A
+re-plan keeps it because it isn't part of the BOM expansion: its key is its own id, and its parent
+key ties it into the tree. It's done when someone marks it done, since there's no run to complete.
+Later, it could point at a procedure without being a run of it (a "how we do the analysis"
+document), or at a document.
 
 ## The idea in one paragraph
 

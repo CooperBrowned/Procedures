@@ -593,6 +593,7 @@ Method: **A** = automated test (unit/integration/E2E in CI), **M** = manual test
 | BOM-06 | Build check counts and shortfalls on a fixture | A |
 | BOM-07 | CSV flat/indented match fixtures | A |
 | BOM-08 | KiCad fixture: matches by MPN, creates missing parts, groups ref des | A |
+| BOM-09 | Fixture BOM: make/buy/stock rows, forward dates, longest chain; part page chart | A |
 | MAKE-01..03 | Outputs/process materials/install/uninstall declared; inputs derived (mix expanded); lock needs locked part revisions; superseded flag; prompt on part lock | A |
 | MAKE-04..05 | Part verification picks/scans an item (offline scan resolved at completion); linked number sets consumed quantity | A |
 | MAKE-06 | Shortfall warning at run start doesn't block | A |
@@ -832,6 +833,7 @@ Part II adds workspaces, a parts catalogue, part numbers, BOMs, stock, and proce
 - **BOM-06** A **Build check** SHALL show how many of a revision can be made from available stock (STK-07) one level down, and the shortfall per line for a chosen quantity. Mix lines expand to their ingredients.
 - **BOM-07** BOMs SHALL be exportable as CSV, flattened and indented, with cost and mass (TRC-05).
 - **BOM-08** **KiCad BOM import** SHALL match lines to catalogue parts by MPN, create the missing ones in bulk (category chosen once for the batch), and group reference designators per line. Passives become catalogue parts.
+- **BOM-09** *(v0.3)* A designed part's page SHALL show a **build timeline**: how long N of a revision (1 by default) would take to build if started today. Its BOM is expanded (recipes into their ingredients); each line is **in stock** (counted from available stock, STK-07, unless switched off), **made** (by the procedure whose locked revision most recently declared it as an output, MAKE-01, in ⌈quantity ÷ output per run⌉ runs) or **bought** (catalogue, raw and *buy* parts). A made part takes its lead time (PART-16) or its hands-on build time (runs × the procedure's build time, MAKE-11, else the part's) at 8 h a day, 7 days a week, whichever is longer; a bought part its preferred supplier's lead time, else its own. Everything starts as soon as it can: bought parts are ordered today and a part is made once everything under it is in. The chain that sets the finish date is highlighted, total hands-on hours are shown, and parts with no lead or build time, or no procedure, are named. A Gantt chart on a computer; stacked bars on a phone. Read-only: viewers see it too. (Goals with due dates, which this grew out of, are paused: `docs/drafts/work-schedule.md`.)
 
 ## 26. Procedures that make parts (`MAKE`)
 
