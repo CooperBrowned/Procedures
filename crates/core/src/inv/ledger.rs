@@ -33,6 +33,9 @@ pub enum LedgerBody {
     /// IPN-01: filed in another category; `from`/`to` are written as shown (`27CAS`).
     #[serde(rename = "part.moved")]
     PartMoved { part_id: String, from: Option<String>, to: String, from_id: Option<String>, to_id: String },
+    /// RAW-13: a material's default category for its pieces, written as shown (`27CAS`); None is none.
+    #[serde(rename = "part.piece_category_set")]
+    PieceCategorySet { part_id: String, from: Option<String>, to: Option<String> },
     /// Category tree, year stamp, kind letters (TRC-08).
     #[serde(rename = "settings.changed")]
     SettingsChanged { what: String, old: Value, new: Value },
@@ -56,6 +59,7 @@ impl LedgerBody {
             LedgerBody::PartVoided { .. } => "part.voided",
             LedgerBody::PartRefiled { .. } => "part.refiled",
             LedgerBody::PartMoved { .. } => "part.moved",
+            LedgerBody::PieceCategorySet { .. } => "part.piece_category_set",
             LedgerBody::SettingsChanged { .. } => "settings.changed",
             LedgerBody::LocationChanged { .. } => "location.changed",
             LedgerBody::StockItemEdited { .. } => "stock.item_edited",
@@ -73,7 +77,8 @@ impl LedgerBody {
             | LedgerBody::PartObsoleteSet { part_id, .. }
             | LedgerBody::PartVoided { part_id, .. }
             | LedgerBody::PartRefiled { part_id, .. }
-            | LedgerBody::PartMoved { part_id, .. } => Some(part_id),
+            | LedgerBody::PartMoved { part_id, .. }
+            | LedgerBody::PieceCategorySet { part_id, .. } => Some(part_id),
             _ => None,
         }
     }

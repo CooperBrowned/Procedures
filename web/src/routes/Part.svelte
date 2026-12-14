@@ -42,7 +42,7 @@
   let error = $state('');
   let noAccess = $state(false);
   let editing = $state(false);
-  const dialogs = $state({ void: false, move: false, history: false, suppliers: false });
+  const dialogs = $state({ void: false, move: false, history: false, suppliers: false, pieceCat: false });
 
   // svelte-ignore state_referenced_locally
   const live = new InventoryLive(id);
@@ -250,6 +250,21 @@
     move.done = true;
     move.items = (await api.partStock(partId, { status: 'ok' }).catch(() => null))?.items ?? [];
   }
+  // RAW-13: a material's default category for new pieces (any level, or none).
+  let pieceCat = $state('');
+  function openPieceCat() {
+    pieceCat = part?.piece_category && tree && part.piece_category.year === tree.tree.year ? part.piece_category.category_id : '';
+    dialogs.pieceCat = true;
+  }
+  async function savePieceCat(to: string) {
+    if (await act(() => api.moveCategory(partId, to))) dialogs.pieceCat = false;
+  }
+  const pieceCatLabel = $derived.by(() => {
+    const pc = part?.piece_category;
+    if (!pc || !tree || pc.year !== tree.tree.year || !tree.info[pc.category_id]) return null;
+    return { code: tree.info[pc.category_id]!.code, path: pathOf(tree.tree, pc.category_id).map((c) => c.name).join(' › ') };
+  });
+
   const moveLabels = $derived(
     part && detail
       ? [
@@ -373,6 +388,8 @@
         return `Re-filed from ${p.old_ipn} to ${p.new_ipn}`;
       case 'part.moved':
         return p.from ? `Moved from ${p.from} to ${p.to}` : `Filed in ${p.to}`;
+      case 'part.piece_category_set':
+        return p.to ? `New pieces filed in ${p.to} by default${p.from ? ` (was ${p.from})` : ''}` : `No default category for new pieces${p.from ? ` (was ${p.from})` : ''}`;
       default:
         return e.type;
     }
@@ -526,6 +543,12 @@
           <dt>Shape</dt>
           <dd data-testid="shape"><span class="with-icon"><Icon name={shapeInfo(part.shape!).icon} size={18} /> {shapeInfo(part.shape!).label}</span> <span class="small muted">(counted in pieces, each with its size)</span></dd>
           <dt>Tracking</dt><dd>Lot <span class="small muted">(an offcut is its lot and a piece number: LT3-1)</span></dd>
+          <dt>Pieces filed under</dt>
+          <dd data-testid="piece-category">
+            {#if pieceCatLabel}<span class="mono">{pieceCatLabel.code}</span> {pieceCatLabel.path} <span class="small muted">(new stock, unless you pick another)</span>
+            {:else}<span class="muted">Chosen each time stock is added</span>{/if}
+            {#if canEdit && !part.void}<button type="button" class="button small" onclick={openPieceCat}>Change…</button>{/if}
+          </dd>
         {:else}
         <dt>Unit form</dt>
         <dd>
@@ -848,6 +871,20 @@
         <button class="button danger-solid" disabled={voidIpn.trim().toUpperCase() !== detail.summary.ipn.toUpperCase() || !voidReason.trim()}>Void part</button>
       </div>
     </form>
+  </Dialog>
+
+  <Dialog bind:open={dialogs.pieceCat} title="Pieces filed under">
+    {#if tree}
+      <form class="stack" onsubmit={(e) => (e.preventDefault(), pieceCat && savePieceCat(pieceCat))}>
+        <p>When stock of {part.name} is added, its pieces are filed here unless someone picks another. Pieces already in stock stay where they are.</p>
+        <CategoryPicker tree={tree.tree} bind:value={pieceCat} label="Filed under" anyLevel />
+        <div class="row dialog-actions">
+          <button type="button" class="button" onclick={() => (dialogs.pieceCat = false)}>Cancel</button>
+          {#if part.piece_category}<button type="button" class="button" onclick={() => savePieceCat('')}>No default</button>{/if}
+          <button class="button primary" disabled={!pieceCat}>Save</button>
+        </div>
+      </form>
+    {/if}
   </Dialog>
 
   <Dialog bind:open={dialogs.move} title="Change category">

@@ -208,6 +208,10 @@ pub struct Part {
     pub shape: Option<Shape>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kerf: Option<Qty>,
+    /// RAW-13, raw material only: where its pieces are filed unless someone picks otherwise when
+    /// adding stock (5 mm carbon plate → Aerostructures). Any category, not just a leaf, as pieces.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub piece_category: Option<Placed>,
 }
 
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
@@ -340,6 +344,17 @@ pub struct Renumbered {
 }
 
 /// IPN-05: a place in `tree`: a category that exists and has no subcategories.
+/// RAW-13: a category raw pieces can be filed in (any level, as RAW-12).
+fn piece_placed(tree: &YearTree, category_id: &str) -> Result<Option<Placed>, PartError> {
+    if category_id.is_empty() {
+        return Ok(None);
+    }
+    if tree.get(category_id).is_none() {
+        return Err(PartError::Ipn(IpnError::UnknownCategory));
+    }
+    Ok(Some(Placed { year: tree.year, category_id: category_id.to_string() }))
+}
+
 fn placed(tree: &YearTree, category_id: &str) -> Result<Placed, PartError> {
     if tree.get(category_id).is_none() {
         return Err(PartError::Ipn(IpnError::UnknownCategory));
@@ -382,10 +397,11 @@ pub fn create(
     };
     let parameters: Vec<Parameter> = new.parameters.into_iter().filter(|p| !p.value.trim().is_empty()).collect();
     check_parameters(&parameters)?;
-    // IPN-05: parts go on leaves; a material has no category (its pieces are filed, RAW-12).
-    let category = match new.kind {
-        Kind::Raw => None,
-        _ => Some(placed(tree, &new.category_id)?),
+    // IPN-05: parts go on leaves; a material has no category (its pieces are filed, RAW-12),
+    // only, optionally, the one its pieces are filed in unless chosen otherwise (RAW-13).
+    let (category, piece_category) = match new.kind {
+        Kind::Raw => (None, piece_placed(tree, &new.category_id)?),
+        _ => (Some(placed(tree, &new.category_id)?), None),
     };
     let (filings, revisions) = match new.kind {
         Kind::Catalogue | Kind::Raw => {
@@ -437,6 +453,7 @@ pub fn create(
         copied_from: new.copied_from,
         imported_from: None,
         category,
+        piece_category,
         former_ipns: vec![],
         filings,
         revisions,
@@ -496,6 +513,20 @@ impl Part {
         }
         self.category = Some(to);
         Ok(was)
+    }
+
+    /// RAW-13: set (or, with "", clear) the category a material's pieces are filed in by
+    /// default. Returns what it was.
+    pub fn set_piece_category(&mut self, tree: &YearTree, category_id: &str) -> Result<Option<Placed>, PartError> {
+        self.not_void()?;
+        if self.kind != Kind::Raw {
+            return Err(PartError::NotForKind("a default category for pieces", self.kind.name()));
+        }
+        let to = piece_placed(tree, category_id)?;
+        if to == self.piece_category {
+            return Err(PartError::AlreadyCurrent);
+        }
+        Ok(std::mem::replace(&mut self.piece_category, to))
     }
 
     pub fn kerf_mm(&self) -> Qty {
@@ -1420,6 +1451,25 @@ mod tests {
         assert_eq!(p.former_ipns.iter().map(|f| f.ipn.as_str()).collect::<Vec<_>>(), ["R26LAV_00005", "R_00005"]);
         assert_eq!((p.filed(), p.category.clone()), (None, None));
         assert!(!p.renumber(&scheme()).changed, "only once");
+    }
+
+    #[test]
+    fn raw_13_a_material_can_default_its_pieces_category() {
+        let mut n = new(Kind::Raw);
+        n.shape = Some(Shape::Plate);
+        n.category_id = "ST".into();
+        let (mut p, _) = create(&scheme(), &tree(27), 6, n, "p".into(), "r".into()).unwrap();
+        // It still has no category of its own: the default is only for its pieces.
+        assert_eq!((p.filed(), p.category.clone()), (None, None));
+        assert_eq!(p.piece_category, Some(Placed { year: 27, category_id: "ST".into() }));
+        // Any level will do, as for pieces; an unknown one won't; the same one again says so.
+        assert_eq!(p.set_piece_category(&tree(27), "L").unwrap(), Some(Placed { year: 27, category_id: "ST".into() }));
+        assert!(matches!(p.set_piece_category(&tree(27), "XX"), Err(PartError::Ipn(IpnError::UnknownCategory))));
+        assert!(matches!(p.set_piece_category(&tree(27), "L"), Err(PartError::AlreadyCurrent)));
+        assert_eq!(p.set_piece_category(&tree(27), "").unwrap(), Some(Placed { year: 27, category_id: "L".into() }));
+        assert_eq!(p.piece_category, None);
+        let (mut c, _) = create(&scheme(), &tree(27), 7, new(Kind::Catalogue), "q".into(), "r".into()).unwrap();
+        assert!(matches!(c.set_piece_category(&tree(27), "ST"), Err(PartError::NotForKind(..))));
     }
 
     #[test]

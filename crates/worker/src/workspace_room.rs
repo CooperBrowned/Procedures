@@ -1574,6 +1574,22 @@ impl WorkspaceRoom {
                         ("part.voided", LedgerBody::PartVoided { part_id: part.id.clone(), reason: b.reason.trim().to_string() })
                     }
                     // IPN-01: file it in another category of this year's tree; the number stays.
+                    (Method::Post, ["category"]) if part.kind == Kind::Raw => {
+                        // RAW-13: a material has no category; this sets (or, with "", clears) the
+                        // one its pieces are filed in unless someone picks another.
+                        let b: CategoryBody = req.json().await?;
+                        let tree = self.current_tree(&settings)?;
+                        let was = match part.set_piece_category(&tree, &b.category_id) {
+                            Ok(w) => w,
+                            Err(e) => return part_fail(e),
+                        };
+                        let from = match &was {
+                            Some(w) => self.category_code(w.year, &w.category_id)?,
+                            None => None,
+                        };
+                        let to = part.piece_category.as_ref().and_then(|p| tree.code(&p.category_id));
+                        ("part.piece_category_set", LedgerBody::PieceCategorySet { part_id: part.id.clone(), from, to })
+                    }
                     (Method::Post, ["category"]) => {
                         let b: CategoryBody = req.json().await?;
                         let tree = self.current_tree(&settings)?;
@@ -1935,7 +1951,14 @@ impl WorkspaceRoom {
                             tree.find_by_codes(&refs).map(|c| c.id.clone())
                         });
                         let category_id = match opts.category_id.filter(|c| !c.is_empty()) {
-                            _ if src.kind == Kind::Raw => Some(String::new()),
+                            // RAW-13: a material's copy keeps its pieces' default category, if it's still there.
+                            _ if src.kind == Kind::Raw => Some(
+                                src.piece_category
+                                    .as_ref()
+                                    .filter(|p| p.year == tree.year && tree.get(&p.category_id).is_some())
+                                    .map(|p| p.category_id.clone())
+                                    .unwrap_or_default(),
+                            ),
                             Some(c) if tree.get(&c).is_some() => Some(c),
                             Some(_) => return fail(400, "that category isn't in this year's tree"),
                             None => category_id,

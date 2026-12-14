@@ -38,6 +38,8 @@
   let busy = $state(false);
   // §30: raw material's shape, density (g/cm³, or g/m² for sheet) and price per kg.
   let shape = $state<Shape | null>(null);
+  // RAW-13: optionally, where its pieces are filed unless someone picks another.
+  let pieceCat = $state('');
   let density = $state('');
   let perKg = $state('');
   // PART-06: values for the chosen category's parameter templates, by name.
@@ -75,6 +77,7 @@
       packAmount = '1';
       pick = null;
       shape = null;
+      pieceCat = '';
       density = perKg = '';
       if (last.form) form = last.form;
       const remembered = last.categoryId && tree.info[last.categoryId]?.leaf ? last.categoryId : '';
@@ -101,7 +104,7 @@
       const { part } = await inventory(workspaceId).create({
         kind,
         name: name.trim(),
-        category_id: raw ? '' : categoryId,
+        category_id: raw ? pieceCat : categoryId,
         form: measured ? form : 'count',
         tracking: raw ? 'lot' : isMix ? 'none' : tracking,
         ...(raw ? { shape, factors: density.trim() ? (shape === 'sheet' ? { areal_density: density.trim() } : { density: density.trim() }) : {} } : {}),
@@ -178,7 +181,11 @@
       </div>
       <label>Name <input bind:value={name} maxlength="200" required /></label>
       {#if categorised}<CategoryPicker tree={tree.tree} bind:value={categoryId} />
-      {:else}<p class="small muted">A material has no category of its own. Each lot of pieces is filed when it’s added, so a bar kept for fins goes under Fins.</p>{/if}
+      {:else if kind === 'raw'}
+        <!-- RAW-12/13: a material has no category; its pieces are filed, here by default if one's given. -->
+        <CategoryPicker tree={tree.tree} bind:value={pieceCat} label="Pieces filed under (optional)" anyLevel />
+        <p class="small muted">A material has no category of its own: each lot of pieces is filed when it’s added. Pick one here and new stock goes there unless you choose another.</p>
+      {/if}
       {#if preview}<p class="small">Will be <strong class="mono">{preview}</strong></p>{/if}
       {#if templates.length}
         <fieldset class="stack-tight">

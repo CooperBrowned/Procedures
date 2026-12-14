@@ -60,8 +60,8 @@
   // RAW-02: raw material comes as a number of pieces of one size.
   const shape = $derived(part.kind === 'raw' ? (part.shape ?? null) : null);
   let sizeMm = $state<Record<string, string | null>>({});
-  // RAW-12: a material has no category, so its pieces are filed when added (last time's to
-  // start with), and optionally reserved for that category.
+  // RAW-12: a material has no category, so its pieces are filed when added (its default if it
+  // has one, RAW-13, else last time's on this device), and optionally reserved for that category.
   let tree = $state<YearTree | null>(null);
   let filedCat = $state('');
   let reserved = $state(false);
@@ -91,7 +91,8 @@
           .tree()
           .then((t) => {
             tree = t.tree;
-            const last = lastFiling(workspaceId, part.id);
+            const pc = part.piece_category;
+            const last = pc && pc.year === t.tree.year ? pc.category_id : lastFiling(workspaceId, part.id);
             filedCat = t.tree.categories.some((c) => c.id === last) ? last : '';
           })
           .catch(() => (tree = null));

@@ -538,7 +538,8 @@ impl WorkspaceRoom {
             .unwrap_or_default())
     }
 
-    /// RAW-12: the categories of a year's tree that pieces still in stock are filed in.
+    /// RAW-12: the categories of a year's tree that pieces still in stock are filed in, and
+    /// materials file new pieces in by default (RAW-13).
     pub(super) fn pieces_filed(&self, year: u8) -> Result<Vec<String>> {
         #[derive(Deserialize)]
         struct Row {
@@ -548,7 +549,9 @@ impl WorkspaceRoom {
             .sql()
             .exec(
                 "SELECT DISTINCT json_extract(json, '$.filed.category_id') AS c FROM items
-                 WHERE json_extract(json, '$.filed.year') = ? AND status IN ('ok', 'damaged')",
+                 WHERE json_extract(json, '$.filed.year') = ?1 AND status IN ('ok', 'damaged')
+                 UNION SELECT json_extract(json, '$.piece_category.category_id') AS c FROM parts
+                 WHERE kind = 'raw' AND void = 0 AND json_extract(json, '$.piece_category.year') = ?1",
                 vec![(year as i64).into()],
             )?
             .to_array()?;

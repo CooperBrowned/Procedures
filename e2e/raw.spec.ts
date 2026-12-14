@@ -45,11 +45,29 @@ test('raw_01 raw material: shape, sizes in inches, a cut with its drawing, the o
   await expect(dlg).toContainText('Will be M_00001');
   await dlg.getByRole('button', { name: /Round/ }).click();
   await dlg.getByLabel('Density (g/cm³)').fill('2.7');
+  // RAW-13: optionally, where its pieces go unless someone picks another.
+  await dlg.getByLabel('Pieces filed under (optional)', { exact: true }).selectOption('m');
+  await dlg.getByLabel('Pieces filed under (optional), level 2').selectOption('m-al');
+  await expect(dlg).toContainText('Will be M_00001');
   await shot(page, '01-new-raw-part');
   await dlg.getByRole('button', { name: 'Create' }).click();
   await expect(page.getByTestId('shape')).toContainText('Round');
   await expect(page.locator('.tag', { hasText: 'Raw material' })).toBeVisible();
   await expect(page.getByTestId('kerf')).toHaveText('0.125 in (3.18 mm) (default)');
+  await expect(page.getByTestId('piece-category')).toContainText(/\d\dMAL Material › Aluminium/);
+  // It can be cleared and set again from the part page; the history says so.
+  const pc = page.getByTestId('piece-category');
+  await pc.getByRole('button', { name: 'Change…' }).click();
+  const pcDlg = page.getByRole('dialog', { name: 'Pieces filed under' });
+  await expect(pcDlg.getByLabel('Filed under, level 2')).toHaveValue('m-al');
+  await shot(page, '02a-piece-category-dialog');
+  await pcDlg.getByRole('button', { name: 'No default' }).click();
+  await expect(pc).toContainText('Chosen each time stock is added');
+  await pc.getByRole('button', { name: 'Change…' }).click();
+  await pcDlg.getByLabel('Filed under', { exact: true }).selectOption('m');
+  await pcDlg.getByLabel('Filed under, level 2').selectOption('m-al');
+  await pcDlg.getByRole('button', { name: 'Save' }).click();
+  await expect(pc).toContainText(/\d\dMAL Material › Aluminium/);
   await shot(page, '02-raw-part-page', true);
 
   // RAW-12: with no category of its own, a material is found under the Materials row.
@@ -76,11 +94,10 @@ test('raw_01 raw material: shape, sizes in inches, a cut with its drawing, the o
   await size.getByLabel('Diameter').fill('25.4 mm');
   await expect(size).toContainText('1.000 in');
   await add.getByLabel('Pieces').fill('3');
-  // RAW-12: its pieces are filed when added; nothing to start with, then required.
+  // RAW-12/13: its pieces are filed when added, under its default to start with.
   const filedUnder = add.getByRole('group', { name: 'Filed under' });
-  await expect(filedUnder.getByLabel('Filed under', { exact: true })).toHaveValue('');
-  await filedUnder.getByLabel('Filed under', { exact: true }).selectOption('m');
-  await filedUnder.getByLabel('Filed under, level 2').selectOption('m-al');
+  await expect(filedUnder.getByLabel('Filed under', { exact: true })).toHaveValue('m');
+  await expect(filedUnder.getByLabel('Filed under, level 2')).toHaveValue('m-al');
   await add.getByLabel('Total paid (USD)').fill('108');
   await shot(page, '03-add-stock-size');
   await add.getByRole('button', { name: 'Add stock' }).click();

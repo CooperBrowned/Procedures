@@ -161,6 +161,8 @@ export interface Part {
   former_ipns?: { ipn: string; revision_id?: string | null }[];
   /** IPN-01: where it's filed; none for a material (its pieces are filed). */
   category?: { year: number; category_id: string } | null;
+  /** RAW-13, material only: where its new pieces are filed unless someone picks another. */
+  piece_category?: { year: number; category_id: string } | null;
   filings: Filing[];
   revisions: Revision[];
   description: string;
@@ -833,6 +835,7 @@ export function inventory(ws: string) {
     setDraftInactive: (id: string, rev: string, value: boolean) => call<{ part: Part }>(`${part(id)}/revisions/${enc(rev)}/inactive`, post({ value })),
     setObsolete: (id: string, value: boolean) => call<{ part: Part }>(`${part(id)}/obsolete`, post({ value })),
     void: (id: string, ipn: string, reason: string) => call<{ part: Part }>(`${part(id)}/void`, post({ ipn, reason })),
+    /** IPN-01: file a part elsewhere; for a material, RAW-13: its pieces' default ('' for none). */
     moveCategory: (id: string, category_id: string) => call<{ part: Part; summary: PartSummary }>(`${part(id)}/category`, post({ category_id })),
     copy: (id: string, opts: { name?: string; category_id?: string } = {}) => call<{ part: Part; summary: PartSummary }>(`${part(id)}/copy`, post(opts)),
     bom: (id: string, rev: string) => call<BomView>(`${part(id)}/revisions/${enc(rev)}/bom`),
