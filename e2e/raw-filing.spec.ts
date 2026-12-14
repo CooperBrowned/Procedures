@@ -77,4 +77,17 @@ test('raw_12 pieces filed in a category and reserved for its parts', async ({ pa
   await expect(page.getByTestId('piece-reserved')).toHaveText('Reserved: Mechanical');
   await expect(page.getByTestId('item-name')).toHaveText('Fin stock');
   expect(await noSideScroll(page)).toBe(true);
+
+  // A part filed elsewhere can't use the reserved bars, but "Can we build it?" says they're
+  // there and what they'd make, so the stock doesn't seem to vanish.
+  const bracket = (await api(page, 'POST', inv('parts'), { kind: 'designed', name: 'Bracket', category_id: 'r-al', form: 'count', tracking: 'serial' })).body.part;
+  const bom = await api(page, 'PUT', inv(`parts/${bracket.id}/revisions/${bracket.revisions[0].id}/bom`), { lines: [{ child_part_id: rod.id, qty: '1', blank: { shape: 'round', l: '100', d: '25' } }] });
+  expect(bom.status).toBe(200);
+  await page.goto(`/w/${ws}/parts/${bracket.id}`);
+  await page.getByText('Can we build it?').click();
+  await expect(page.getByTestId('max-buildable')).toContainText('0 can be built');
+  await expect(page.getByTestId('max-with-reserved')).toContainText(/\d+ could be built using stock reserved for other categories/);
+  await expect(page.getByTestId('check-reserved')).toContainText(/\+\d+ reserved for Mechanical/);
+  await shot(page, '20-build-check-reserved', true);
+  expect(await noSideScroll(page)).toBe(true);
 });

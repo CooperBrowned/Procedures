@@ -51,6 +51,12 @@
         <strong>{check.max_buildable}</strong> can be built from available stock.
         {#if shortLines.length}<span class="low-note">Short of {shortLines.length} {shortLines.length === 1 ? 'part' : 'parts'} for {check.qty}.</span>{:else if check.lines.length}Everything’s here for {check.qty}.{/if}
       </p>
+      <!-- RAW-12: stock reserved for other categories isn't counted; say it's there. -->
+      {#if check.max_with_reserved}
+        <p class="small reserved-note" data-testid="max-with-reserved">
+          <strong>{check.max_with_reserved}</strong> could be built using stock reserved for other categories.
+        </p>
+      {/if}
       {#if check.lines.length}
         <div class="table-wrap">
           <table class="bom-table">
@@ -68,6 +74,20 @@
                     {l.need.have}{l.unit && l.unit !== 'ea' ? ` ${l.unit}` : ''}
                     <!-- RAW-10: pieces already the blank's size need no cuts. -->
                     {#if Number(l.need.have_preferred) > 0}<span class="small muted" data-testid="check-preferred">({l.need.have_preferred} preferred)</span>{/if}
+                    {#if l.reserved_elsewhere && l.reserved_for}
+                      {@const cats = l.reserved_for}
+                      <!-- One entry per category, not per piece; past two, a count that opens the list. -->
+                      {#if cats.length <= 2}
+                        <div class="small muted" data-testid="check-reserved">
+                          +{l.reserved_elsewhere} reserved for {#each cats as r, j (r.path.join('/'))}{j ? ', ' : ''}<span title={r.path.join(' › ')}>{r.path.at(-1)}</span>{cats.length > 1 ? ` (${r.qty})` : ''}{/each}
+                        </div>
+                      {:else}
+                        <details class="small muted reserved-more" data-testid="check-reserved">
+                          <summary>+{l.reserved_elsewhere} reserved for {cats.length} other categories</summary>
+                          <ul>{#each cats as r (r.path.join('/'))}<li>{r.path.join(' › ')}: {r.qty}</li>{/each}</ul>
+                        </details>
+                      {/if}
+                    {/if}
                   </td>
                   <td data-label="Short">{l.need.short === '0' ? '—' : `${l.need.short}${l.unit && l.unit !== 'ea' ? ` ${l.unit}` : ''}`}</td>
                 </tr>

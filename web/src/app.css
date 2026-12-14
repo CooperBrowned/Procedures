@@ -5505,3 +5505,7 @@ input.short {
 .similar-warning { border-color: var(--warn); }
 .similar-warning:focus { outline: none; }
 .similar-list { margin: 0; padding-left: 1.1rem; display: grid; gap: 0.35rem; }
+
+/* RAW-12: stock reserved for other categories, in "Can we build it?". */
+.reserved-more summary { cursor: pointer; }
+.reserved-more ul { margin: 0.25rem 0 0; padding-left: 1.1rem; }

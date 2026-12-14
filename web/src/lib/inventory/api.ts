@@ -568,7 +568,18 @@ export interface LowStockRow {
 export interface BuildCheckView {
   qty: string;
   max_buildable: string;
-  lines: { need: { part_id: string; revision_id: string | null; blank?: Blank | null; per_unit: string; need: string; have: string; short: string; have_preferred?: string | null }; name: string | null; ipn: string; unit: string | null; shape?: Shape | null }[];
+  /** RAW-12: how many could be built using pieces reserved for other categories, when more. */
+  max_with_reserved?: string | null;
+  lines: {
+    need: { part_id: string; revision_id: string | null; blank?: Blank | null; per_unit: string; need: string; have: string; short: string; have_preferred?: string | null };
+    name: string | null;
+    ipn: string;
+    unit: string | null;
+    shape?: Shape | null;
+    /** RAW-12: blanks the pieces reserved for other categories would give, in all and per category (names, top first), most first. */
+    reserved_elsewhere?: string | null;
+    reserved_for?: { path: string[]; qty: string }[] | null;
+  }[];
 }
 
 export interface AddStock {

@@ -23,6 +23,10 @@ use procedures_core::inv::units::to_canonical;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
+
+/// RAW-12: blanks that pieces reserved for other categories would give: in all, and per
+/// category (its names, top first), most first.
+pub(super) type ReservedElsewhere = (Qty, Vec<(Vec<String>, Qty)>);
 use worker::*;
 
 /// The root location's id.
@@ -480,6 +484,34 @@ impl WorkspaceRoom {
         }
         let whole = |n: i128| Qty::from_micro(n.saturating_mul(1_000_000));
         Ok((whole(all), whole(preferred)))
+    }
+
+    /// RAW-12: how many `blank`s the pieces reserved away from `users` would give, in all and per
+    /// category they're reserved for (names, top first), most first, for "Can we build it?".
+    pub(super) fn blanks_reserved_elsewhere(&self, part_id: &str, blank: &Blank, users: &[Vec<String>]) -> Result<ReservedElsewhere> {
+        let Some((p, _)) = self.load_part(part_id)? else { return Ok((Qty::ZERO, Vec::new())) };
+        let kerf = p.kerf_mm();
+        let items = self.items_where(
+            "part_id = ? AND status = 'ok' AND location_id IS NOT NULL AND installed_in IS NULL",
+            vec![part_id.into()],
+            5_000,
+        )?;
+        let (mut n, mut cats) = (0i128, BTreeMap::<Vec<String>, i128>::new());
+        for it in &items {
+            let (Some(size), Some(f)) = (it.size.as_ref(), it.filed.as_ref()) else { continue };
+            if !self.kept_from(it, users)? {
+                continue;
+            }
+            let k = size.yield_of(blank, kerf).0 as i128 * (it.qty.micro() / 1_000_000);
+            if k > 0 {
+                n += k;
+                *cats.entry(self.filing_names(f)?).or_default() += k;
+            }
+        }
+        let whole = |n: i128| Qty::from_micro(n.saturating_mul(1_000_000));
+        let mut cats: Vec<(Vec<String>, i128)> = cats.into_iter().collect();
+        cats.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        Ok((whole(n), cats.into_iter().map(|(c, k)| (c, whole(k))).collect()))
     }
 
     /// What's available of a part, or with a blank, how many of it its pieces give and how many
@@ -1473,11 +1505,40 @@ impl WorkspaceRoom {
                 let users = self.paths_of([&p])?;
                 let avail =
                     |part: &str, rev: Option<&str>, blank: Option<&Blank>| self.available_for(part, rev, blank, &users).unwrap_or_default();
-                let check = build_check(&cat, &(p.id.clone(), Some(rid.to_string())), n, &avail);
+                let key = (p.id.clone(), Some(rid.to_string()));
+                let check = build_check(&cat, &key, n, &avail);
+                // RAW-12: pieces reserved for other categories don't count, but say they're there,
+                // and how many could be built with them, so stock doesn't seem to vanish.
+                let mut elsewhere: BTreeMap<usize, ReservedElsewhere> = BTreeMap::new();
+                for (i, l) in check.lines.iter().enumerate() {
+                    if let Some(b) = &l.blank {
+                        let (q, cats) = self.blanks_reserved_elsewhere(&l.part_id, b, &users)?;
+                        if q.is_positive() {
+                            elsewhere.insert(i, (q, cats));
+                        }
+                    }
+                }
+                let with_reserved = if elsewhere.is_empty() {
+                    None
+                } else {
+                    let extra: BTreeMap<(String, Option<Blank>), Qty> = check
+                        .lines
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(i, l)| elsewhere.get(&i).map(|(q, _)| ((l.part_id.clone(), l.blank.clone()), *q)))
+                        .collect();
+                    let all = |part: &str, rev: Option<&str>, blank: Option<&Blank>| {
+                        let (have, pref) = avail(part, rev, blank);
+                        let more = extra.get(&(part.to_string(), blank.cloned())).copied().unwrap_or(Qty::ZERO);
+                        (have.checked_add(more).unwrap_or(have), pref)
+                    };
+                    Some(build_check(&cat, &key, n, &all).max_buildable).filter(|m| *m > check.max_buildable)
+                };
                 let lines: Vec<Value> = check
                     .lines
                     .iter()
-                    .map(|l| {
+                    .enumerate()
+                    .map(|(i, l)| {
                         let c = parts.get(&l.part_id);
                         let rev = c.and_then(|c| l.revision_id.as_deref().and_then(|r| c.revision(r)));
                         json!({
@@ -1486,10 +1547,20 @@ impl WorkspaceRoom {
                             "ipn": rev.map_or_else(|| c.map(|c| c.current_ipn().to_string()).unwrap_or_default(), |r| r.ipn.clone()),
                             "unit": c.map(|c| c.effective_form().0.canonical_unit()),
                             "shape": c.and_then(|c| c.shape),
+                            "reserved_elsewhere": elsewhere.get(&i).map(|(q, _)| q),
+                            "reserved_for": elsewhere.get(&i).map(|(_, c)| c.iter().map(|(path, q)| json!({ "path": path, "qty": q })).collect::<Vec<_>>()),
                         })
                     })
                     .collect();
-                reply(&json!({ "qty": n, "max_buildable": check.max_buildable.to_string(), "lines": lines }), 200)
+                reply(
+                    &json!({
+                        "qty": n,
+                        "max_buildable": check.max_buildable.to_string(),
+                        "max_with_reserved": with_reserved.map(|m| m.to_string()),
+                        "lines": lines,
+                    }),
+                    200,
+                )
             }
             _ => return Ok(None),
         };

@@ -53,6 +53,14 @@ describe('Raw pieces filed and reserved (RAW-12)', () => {
     const have = async (p: any) => (await c.get(inv(ws, `parts/${p.id}/revisions/${p.revisions[0].id}/build-check?qty=1`))).body.lines[0].need.have;
     expect(await have(fin)).toBe('24');
     expect(await have(nose)).toBe('16');
+    // The nose cone is told the bar reserved for Fins is there, and what it would make.
+    const check = async (p: any) => (await c.get(inv(ws, `parts/${p.id}/revisions/${p.revisions[0].id}/build-check?qty=1`))).body;
+    const nc = await check(nose);
+    expect(nc).toMatchObject({ max_buildable: '16', max_with_reserved: '24' });
+    expect(nc.lines[0]).toMatchObject({ reserved_elsewhere: '8', reserved_for: [{ path: ['Mechanical', 'Fins'], qty: '8' }] });
+    const fn = await check(fin);
+    expect(fn.max_with_reserved).toBeNull();
+    expect(fn.lines[0].reserved_elsewhere).toBeNull();
     const used = (await c.get(inv(ws, `parts/${rod.id}/where-used`))).body;
     expect(Object.fromEntries(used.map((u: any) => [u.part.name, u.enough_for]))).toEqual({ Fin: '24', 'Nose cone': '16' });
 
