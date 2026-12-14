@@ -623,7 +623,7 @@
                     aria-label={`${navOpen.has(n.node.id) ? 'Hide' : 'Show'} the ${kids} substep${kids === 1 ? '' : 's'} of ${n.number}`}
                     onclick={() => toggleNav(n.node.id)}
                     ><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"
-                      ><path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg
+                      ><path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" /></svg
                     ></button
                   >
                 {:else}
@@ -667,7 +667,7 @@
                   historyOpen = true;
                 }}
                 ><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"
-                  ><path d="M3.5 12a8.5 8.5 0 1 0 2.5-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /><path d="M3 4v4h4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /><path d="M12 7.5V12l3 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg
+                  ><path d="M3.5 12a8.5 8.5 0 1 0 2.5-6" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" /><path d="M3 4v4h4" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" /><path d="M12 7.5V12l3 2" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" /></svg
                 ></button
               >
             {/if}

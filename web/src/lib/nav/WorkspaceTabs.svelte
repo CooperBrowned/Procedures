@@ -29,23 +29,23 @@
 <nav class="ws-tabs" aria-label="Workspace">
   <div class="ws-tabs-inner">
     <a href={base} aria-current={tab === 'home' ? 'page' : undefined} onclick={navigate}>
-      <Icon name="home" size={24} weight={2} />
+      <Icon name="home" size={24} />
       <span>Home</span>
     </a>
     <a href={`${base}/procedures`} aria-current={tab === 'procedures' ? 'page' : undefined} onclick={navigate}>
-      <Icon name="procedures" size={24} weight={2} />
+      <Icon name="procedures" size={24} />
       <span>Procedures</span>
     </a>
     <a href={`${base}/runs`} aria-current={tab === 'runs' ? 'page' : undefined} onclick={navigate}>
-      <Icon name="runs" size={24} weight={2} />
+      <Icon name="runs" size={24} />
       <span>Runs</span>
     </a>
     <a href={`${base}/parts`} aria-current={tab === 'parts' ? 'page' : undefined} onclick={navigate}>
-      <Icon name="parts" size={24} weight={2} />
+      <Icon name="parts" size={24} />
       <span>Parts</span>
     </a>
     <a href={`${base}/stock`} aria-current={tab === 'stock' ? 'page' : undefined} onclick={navigate}>
-      <Icon name="stock" size={24} weight={2} />
+      <Icon name="stock" size={24} />
       <span>Stock</span>
     </a>
     <Menu items={more} label="More workspace pages" triggerClass={`ws-tab-more${tab === 'more' ? ' is-current' : ''}`}>

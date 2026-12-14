@@ -58,7 +58,7 @@
 <header class="topbar" bind:this={header}>
   {#if backTo}
     <button class="icon-link back-link" aria-label="Back" title="Back" onclick={() => router.back(backTo)}>
-      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" /></svg>
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" /></svg>
     </button>
   {/if}
   <a href="/" class="brand" onclick={navigate} aria-label="Procedures, home"><Logo size={22} /><span class="brand-text">Procedures</span></a>
@@ -79,16 +79,16 @@
   </div>
   {#if session.me}
     <a href="/search" class="icon-link" aria-label="Search (press /)" title="Search (/)" aria-current={router.path === '/search' ? 'page' : undefined} onclick={navigate}>
-      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2" /><path d="M15.5 15.5 21 21" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="1.25" /><path d="M15.5 15.5 21 21" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" /></svg>
     </a>
     <!-- §2: on a phone, a label is the fastest way in from anywhere in the shop. -->
     <button class="icon-link scan-link" aria-label="Scan a label" title="Scan a label" onclick={() => (scanning = true)}>
-      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M4 12h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M4 12h16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" /></svg>
     </button>
     <Notices />
     <Menu items={accountItems} label={`Account: ${session.me.display_name}`} triggerClass="me">
       {#snippet trigger()}
-        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="2" /><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="1.25" /><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" /></svg>
         <span class="me-name hide-narrow">{session.me?.display_name}</span>
       {/snippet}
     </Menu>

@@ -801,7 +801,7 @@
           aria-label={`${open ? 'Hide' : 'Show'} the ${n.children.length} substep${n.children.length === 1 ? '' : 's'} of ${number}`}
           onclick={() => setNavOpen(n.id, !open)}
           ><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"
-            ><path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg
+            ><path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" /></svg
           ></button
         >
       {:else}
@@ -818,7 +818,7 @@
         {@const k = pastFor(n.id).length}
         <span class="past-count" role="img" aria-label={`${k} comment${k === 1 ? '' : 's'} from past runs`} title={`${k} comment${k === 1 ? '' : 's'} from past runs`}
           ><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"
-            ><path d="M3 3h10a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H7l-3 2.5V11H3a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" /></svg
+            ><path d="M3 3h10a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H7l-3 2.5V11H3a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" /></svg
           >{k}</span
         >
       {/if}

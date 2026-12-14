@@ -229,7 +229,7 @@
       {@const k = pastComments.length}
       <span class="past-count" role="img" aria-label={`${k} comment${k === 1 ? '' : 's'} from past runs`} title={`${k} comment${k === 1 ? '' : 's'} from past runs`}
         ><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"
-          ><path d="M3 3h10a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H7l-3 2.5V11H3a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" /></svg
+          ><path d="M3 3h10a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H7l-3 2.5V11H3a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" /></svg
         >{k}</span
       >
     {/if}
