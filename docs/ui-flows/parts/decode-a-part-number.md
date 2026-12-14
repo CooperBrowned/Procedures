@@ -6,7 +6,7 @@ IPN-01, IPN-03, IPN-07, IPN-12
 
 ## Starting point
 
-Someone sees `S_00012_B · 27LAV` on a label, a BOM or a drawing and wants to know what it means: made
+Someone sees `S00012B · 27LAV` on a label, a BOM or a drawing and wants to know what it means: made
 or bought, which revision, which year and category.
 
 ## Today
@@ -15,7 +15,7 @@ Start: a team member's `/`.
 
 1. **Workspaces** → the workspace → **Parts** (small link). 3 taps.
 2. **⋯ › Categories & part numbers** (`Categories.svelte`). The header says "Part numbers look like
-   S_00001_A · 27LAV: kind, number, revision, then category year and codes."
+   S00001A · 27LAV: kind, number, revision, then category year and codes."
 3. Scroll past the tree to **How to read our part numbers**: an SVG with an example number, each
    segment labelled, and a code table per level (`IpnDecoder.svelte`). **Download SVG** saves it.
 4. Older years: the **Year** dropdown shows that year's tree and diagram (read-only).

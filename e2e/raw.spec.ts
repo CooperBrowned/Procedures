@@ -42,13 +42,13 @@ test('raw_01 raw material: shape, sizes in inches, a cut with its drawing, the o
   await dlg.getByLabel('Name').fill('6061-T6 round');
   // IPN-01: a material has no category: just its number.
   await expect(dlg.getByLabel('Category', { exact: true })).toHaveCount(0);
-  await expect(dlg).toContainText('Will be M_00001');
+  await expect(dlg).toContainText('Will be M00001');
   await dlg.getByRole('button', { name: /Round/ }).click();
   await dlg.getByLabel('Density (g/cm³)').fill('2.7');
   // RAW-13: optionally, where its pieces go unless someone picks another.
   await dlg.getByLabel('Pieces filed under (optional)', { exact: true }).selectOption('m');
   await dlg.getByLabel('Pieces filed under (optional), level 2').selectOption('m-al');
-  await expect(dlg).toContainText('Will be M_00001');
+  await expect(dlg).toContainText('Will be M00001');
   await shot(page, '01-new-raw-part');
   await dlg.getByRole('button', { name: 'Create' }).click();
   await expect(page.getByTestId('shape')).toContainText('Round');
@@ -106,7 +106,7 @@ test('raw_01 raw material: shape, sizes in inches, a cut with its drawing, the o
   await add.getByRole('button', { name: 'Open item' }).click();
   await expect(page.getByTestId('item-size')).toHaveText('Each Ø 1.000 × 36.000 in (Ø 25.40 × 914.40 mm)');
   await expect(page.getByTestId('item-qty')).toHaveText('3 pieces');
-  await expect(page.getByTestId('item-code')).toHaveText(/^M_00001 · \d\dMAL · LT1$/);
+  await expect(page.getByTestId('item-code')).toHaveText(/^M00001 · \d\dMAL · LT1$/);
   await shot(page, '05-stock-item', true);
 
   // Cut 4 in off one: a bar is cut across, so it's one length; the drawing shows used, left
@@ -140,7 +140,7 @@ test('raw_01 raw material: shape, sizes in inches, a cut with its drawing, the o
   await cut.getByRole('button', { name: 'Cut and use' }).click();
   // RAW-06: what's left of one of several is a new piece, which opens, asking for its label.
   await expect(page).toHaveURL(/\/stock\/[^/?]+\?cut=1$/);
-  await expect(page.getByTestId('item-code')).toHaveText(/^M_00001 · \d\dMAL · LT1-1$/);
+  await expect(page.getByTestId('item-code')).toHaveText(/^M00001 · \d\dMAL · LT1-1$/);
   await expect(page.getByTestId('item-size')).toContainText('Ø 1.000 × 31.875 in');
   await shot(page, '08-cut-done');
   await page.getByTestId('offcut-note').getByRole('button', { name: 'Print label' }).click();
@@ -265,7 +265,7 @@ test('raw_15 a liquid is a raw material: measured in grams, its lots filed', asy
   await add.getByRole('button', { name: 'Add stock' }).click();
   await expect(add).toContainText('Added 500 g of Laminating epoxy');
   await add.getByRole('button', { name: 'Open item' }).click();
-  await expect(page.getByTestId('item-code')).toHaveText(/^M_00001 · \d\dCRS · LT1$/);
+  await expect(page.getByTestId('item-code')).toHaveText(/^M00001 · \d\dCRS · LT1$/);
   await expect(page.getByTestId('item-filed')).toContainText('Composites › Resins');
   await shot(page, '15d-liquid-lot', true);
 });

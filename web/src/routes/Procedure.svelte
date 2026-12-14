@@ -8,6 +8,7 @@
   import MoveDialog from '../lib/components/MoveDialog.svelte';
   import FileDialog from '../lib/components/FileDialog.svelte';
   import FiltersMenu from '../lib/components/FiltersMenu.svelte';
+  import { procedureNumber } from '../lib/numbers';
   import NameDialog from '../lib/components/NameDialog.svelte';
   import NoAccess from '../lib/components/NoAccess.svelte';
   import PageHeader from '../lib/components/PageHeader.svelte';
@@ -177,7 +178,10 @@
     <PageHeader title={proc.title}>
       {#snippet crumbs()}<Breadcrumb category={proc!.category_id} workspace={proc!.workspace} />{/snippet}
       {#snippet status()}{#if proc!.inactive}<span class="tag">Inactive</span>{/if}{/snippet}
-      {#snippet meta()}Owner: {proc!.owner_name} · Your access: {proc!.role}{/snippet}
+      {#snippet meta()}
+        {#if proc!.code}<span class="mono" data-testid="procedure-number">{procedureNumber(proc!.code, (latestLocked ?? draft)?.letter)}</span>{" · "}{/if}Owner: {proc!.owner_name} · Your access: {proc!.role}
+        {#if proc!.former_codes.length}<span class="small muted" title="Its numbers in workspaces it was moved from; they still find it"> · was <span class="mono">{proc!.former_codes.join(', ')}</span></span>{/if}
+      {/snippet}
       {#snippet actions()}
         {#if canEdit && latestLocked}
           <button class="button primary" onclick={() => (dialogs.startRun = true)}>Start run</button>

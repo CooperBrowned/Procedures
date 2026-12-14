@@ -76,7 +76,7 @@ test('trc_06 import a CSV, export it, bundle a part to another workspace, and tr
   const dl = page.waitForEvent('download');
   await bundleDialog.getByRole('button', { name: 'Download bundle' }).click();
   const zip = await dl;
-  expect(zip.suggestedFilename()).toMatch(/^S_00003_A-bundle\.zip$/);
+  expect(zip.suggestedFilename()).toMatch(/^S00003A-bundle\.zip$/);
   const zipPath = test.info().outputPath('bundle.zip');
   await zip.saveAs(zipPath);
 
@@ -93,7 +93,7 @@ test('trc_06 import a CSV, export it, bundle a part to another workspace, and tr
   await axe(page);
   await imp.getByRole('button', { name: 'Import' }).click();
   await expect(page).toHaveURL(new RegExp(`/w/${other}/parts/`));
-  await expect(page.getByText(/imported from S_00003_A in Shop/)).toBeVisible();
+  await expect(page.getByText(/imported from S00003A in Shop/)).toBeVisible();
 
   // TRC-02/03 on a stock item page.
   const nut = parts.find((p: any) => p.name === 'M3 nut');

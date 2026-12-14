@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { ListItem } from '../api';
+  import { procedureNumber } from '../numbers';
   import { navigate } from '../router.svelte';
   import Icon from './Icon.svelte';
 
@@ -30,7 +31,7 @@
               <span class="item-name">{item.name}</span>
               {#if item.inactive}<span class="tag">Inactive</span>{/if}
             </span>
-            <span class="item-meta">{where(item)} · {item.owner_name}</span>
+            <span class="item-meta">{#if item.code}<span class="mono" data-testid="procedure-number">{procedureNumber(item.code, item.letter)}</span>{" · "}{/if}{where(item)} · {item.owner_name}</span>
           </span>
           <span class="chevron"><Icon name="chevron" size={18} /></span>
         </a>

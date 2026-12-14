@@ -52,6 +52,10 @@ pub struct Scheme {
     #[serde(default = "mix_letter")]
     pub mix_letter: char,
     pub number_width: u8,
+    /// PROC-04: procedures are numbered from the same counter (`P00001A`). Workspaces made
+    /// before get the default (or a free letter, if an admin gave P to a part kind).
+    #[serde(default = "procedure_letter")]
+    pub procedure_letter: char,
 }
 
 /// IPN-01: M for material, R for recipe (the mixture letter).
@@ -63,9 +67,21 @@ pub fn mix_letter() -> char {
     'R'
 }
 
+/// PROC-04: P for procedure.
+pub fn procedure_letter() -> char {
+    'P'
+}
+
 impl Default for Scheme {
     fn default() -> Self {
-        Self { designed_letter: 'S', catalogue_letter: 'C', raw_letter: 'M', mix_letter: 'R', number_width: DEFAULT_NUMBER_WIDTH }
+        Self {
+            designed_letter: 'S',
+            catalogue_letter: 'C',
+            raw_letter: 'M',
+            mix_letter: 'R',
+            number_width: DEFAULT_NUMBER_WIDTH,
+            procedure_letter: 'P',
+        }
     }
 }
 
@@ -115,7 +131,7 @@ pub struct Decoded {
 
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
 pub enum IpnError {
-    #[error("kind letters must be four different capital letters")]
+    #[error("the part kind letters and the procedure letter must be five different capital letters")]
     BadKindLetters,
     #[error("the part number width must be {MIN_NUMBER_WIDTH}–{MAX_NUMBER_WIDTH} digits")]
     BadNumberWidth,
@@ -164,8 +180,8 @@ fn is_code_char(c: char) -> bool {
 impl Scheme {
     pub fn validate(&self) -> Result<(), IpnError> {
         let ok = |c: char| c.is_ascii_uppercase();
-        let l = [self.designed_letter, self.catalogue_letter, self.raw_letter, self.mix_letter];
-        if !l.iter().all(|&c| ok(c)) || (0..4).any(|i| l[i + 1..].contains(&l[i])) {
+        let l = [self.designed_letter, self.catalogue_letter, self.raw_letter, self.mix_letter, self.procedure_letter];
+        if !l.iter().all(|&c| ok(c)) || (0..l.len()).any(|i| l[i + 1..].contains(&l[i])) {
             return Err(IpnError::BadKindLetters);
         }
         if !(MIN_NUMBER_WIDTH..=MAX_NUMBER_WIDTH).contains(&self.number_width) {
@@ -189,6 +205,24 @@ impl Scheme {
         } else {
             self.letter(kind)
         }
+    }
+
+    /// PROC-04: a workspace whose admin gave the procedure letter to a part kind before
+    /// procedures were numbered gets the first free letter from P on. Returns whether it moved.
+    pub fn free_procedure_letter(&mut self) -> bool {
+        let taken = [self.designed_letter, self.catalogue_letter, self.raw_letter, self.mix_letter];
+        if !taken.contains(&self.procedure_letter) {
+            return false;
+        }
+        let free = |c: &char| !taken.contains(c);
+        self.procedure_letter = ('P'..='Z').find(free).or_else(|| ('A'..='Z').find(free)).unwrap_or('P');
+        true
+    }
+
+    /// PROC-04: a procedure's number without its revision (`P00001`).
+    pub fn procedure_number(&self, number: u32) -> Result<String, IpnError> {
+        self.check_number(number)?;
+        Ok(format!("{}{:0w$}", self.procedure_letter, number, w = self.number_width as usize))
     }
 
     pub fn max_number(&self) -> u32 {
@@ -385,7 +419,7 @@ impl YearTree {
 }
 
 /// IPN-01: build an IPN: the kind's letter, the number and, for a designed part, the revision
-/// (`S_00012_B`, `C_00013`, `M_00005`). A part's category is kept beside it, not in it, so
+/// (`S00012B`, `C00013`, `M00005`). A part's category is kept beside it, not in it, so
 /// it can change without the number changing.
 pub fn format_ipn(scheme: &Scheme, kind: Kind, number: u32, revision: Option<&str>) -> Result<String, IpnError> {
     format_part_ipn(scheme, kind, false, number, revision)
@@ -394,13 +428,12 @@ pub fn format_ipn(scheme: &Scheme, kind: Kind, number: u32, revision: Option<&st
 /// IPN-01 for a part that may be a recipe (numbered with the recipe letter).
 pub fn format_part_ipn(scheme: &Scheme, kind: Kind, mix: bool, number: u32, revision: Option<&str>) -> Result<String, IpnError> {
     scheme.check_number(number)?;
-    let mut s = format!("{}_{:0w$}", scheme.letter_of(kind, mix), number, w = scheme.number_width as usize);
+    let mut s = format!("{}{:0w$}", scheme.letter_of(kind, mix), number, w = scheme.number_width as usize);
     match (kind, revision) {
         (Kind::Designed, Some(r)) => {
             if revletter::index_for_letter(r).is_none() {
                 return Err(IpnError::BadRevision(r.to_string()));
             }
-            s.push('_');
             s.push_str(r);
         }
         (Kind::Catalogue | Kind::Raw, None) => {}
@@ -409,7 +442,7 @@ pub fn format_part_ipn(scheme: &Scheme, kind: Kind, mix: bool, number: u32, revi
     Ok(s)
 }
 
-/// IPN-03: decode an IPN. The revision is optional so a base IPN (`S_00012`) also decodes.
+/// IPN-03: decode an IPN. The revision is optional so a base IPN (`S00012`) also decodes.
 pub fn decode(scheme: &Scheme, ipn: &str) -> Result<Decoded, IpnError> {
     let bad = || IpnError::Undecodable(ipn.to_string());
     let s = ipn.trim();
@@ -427,12 +460,25 @@ pub fn decode(scheme: &Scheme, ipn: &str) -> Result<Decoded, IpnError> {
     } else {
         return Err(bad());
     };
-    let mut parts = s[1..].strip_prefix('_').ok_or_else(bad)?.split('_');
-    let number_s = parts.next().ok_or_else(bad)?;
-    let revision = parts.next().map(str::to_string);
-    if parts.next().is_some() {
-        return Err(bad());
-    }
+    let rest = &s[1..];
+    let (number_s, revision) = match rest.strip_prefix('_') {
+        // Written with underscores before v0.3 (`S00012B`): former numbers and old labels.
+        Some(old) => {
+            let mut parts = old.split('_');
+            let number_s = parts.next().ok_or_else(bad)?;
+            let revision = parts.next().map(str::to_string);
+            if parts.next().is_some() {
+                return Err(bad());
+            }
+            (number_s, revision)
+        }
+        // `S00012B`: the number is fixed-width digits, so the revision letters follow it.
+        None => {
+            let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+            let (number_s, rev) = rest.split_at(digits);
+            (number_s, (!rev.is_empty()).then(|| rev.to_string()))
+        }
+    };
     if number_s.len() != scheme.number_width as usize || !number_s.bytes().all(|b| b.is_ascii_digit()) {
         return Err(bad());
     }
@@ -446,6 +492,60 @@ pub fn decode(scheme: &Scheme, ipn: &str) -> Result<Decoded, IpnError> {
         _ => {}
     }
     Ok(Decoded { kind, number, revision, mix })
+}
+
+/// PROC-04, RUN-03b: a procedure or run number typed into a search: `P00001`, `P00001A`,
+/// `P00001A RN3` or `RN3` (any case; the number with or without its zeros; the old way with
+/// underscores, `P00001A`, too).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ProcedureRef {
+    /// The procedure's letter and number, if given.
+    pub procedure: Option<(char, u32)>,
+    /// Upper-cased, without the revision or underscores (`P00001`), for former numbers.
+    pub base: Option<String>,
+    pub revision: Option<String>,
+    /// The run number (`RN3`), if given.
+    pub run: Option<u32>,
+}
+
+pub fn parse_procedure_ref(query: &str) -> Option<ProcedureRef> {
+    let q = query.trim().to_ascii_uppercase();
+    if q.len() > 40 || !q.is_ascii() {
+        return None;
+    }
+    let digits = |t: &str| -> Option<u32> {
+        (!t.is_empty() && t.len() <= 9 && t.bytes().all(|b| b.is_ascii_digit())).then(|| t.parse().ok()).flatten().filter(|n| *n > 0)
+    };
+    let mut tokens: Vec<&str> = q.split_whitespace().collect();
+    let mut r = ProcedureRef::default();
+    if let Some(n) = tokens.last().and_then(|t| t.strip_prefix("RN")).and_then(digits) {
+        r.run = Some(n);
+        tokens.pop();
+    }
+    match tokens.as_slice() {
+        [] => {}
+        [code] => {
+            let letter = code.chars().next().filter(char::is_ascii_uppercase)?;
+            let rest = code[1..].replace('_', "");
+            let n = rest.bytes().take_while(u8::is_ascii_digit).count();
+            let (number_s, rev) = rest.split_at(n);
+            let number = digits(number_s)?;
+            if !rev.is_empty() {
+                if rev.len() > 3 || !rev.bytes().all(|b| b.is_ascii_uppercase()) {
+                    return None;
+                }
+                r.revision = Some(rev.to_string());
+            }
+            // Underscores only where they were: after the letter and between number and revision.
+            if code.matches('_').count() > 2 || code.contains("__") || code.ends_with('_') {
+                return None;
+            }
+            r.procedure = Some((letter, number));
+            r.base = Some(format!("{letter}{number_s}"));
+        }
+        _ => return None,
+    }
+    (r.procedure.is_some() || r.run.is_some()).then_some(r)
 }
 
 /// IPN-03: a search for a bare number ("12", "00012") resolves to that number.
@@ -482,10 +582,10 @@ mod tests {
     #[test]
     fn ipn_01_format() {
         let s = Scheme::default();
-        assert_eq!(format_ipn(&s, Kind::Designed, 12, Some("B")).unwrap(), "S_00012_B");
-        assert_eq!(format_ipn(&s, Kind::Catalogue, 13, None).unwrap(), "C_00013");
-        assert_eq!(format_ipn(&s, Kind::Raw, 5, None).unwrap(), "M_00005");
-        assert_eq!(format_part_ipn(&s, Kind::Designed, true, 14, Some("A")).unwrap(), "R_00014_A");
+        assert_eq!(format_ipn(&s, Kind::Designed, 12, Some("B")).unwrap(), "S00012B");
+        assert_eq!(format_ipn(&s, Kind::Catalogue, 13, None).unwrap(), "C00013");
+        assert_eq!(format_ipn(&s, Kind::Raw, 5, None).unwrap(), "M00005");
+        assert_eq!(format_part_ipn(&s, Kind::Designed, true, 14, Some("A")).unwrap(), "R00014A");
         assert_eq!(format_ipn(&s, Kind::Catalogue, 1, Some("A")), Err(IpnError::RevisionMismatch));
         assert_eq!(format_ipn(&s, Kind::Designed, 1, None), Err(IpnError::RevisionMismatch));
         // The category is written beside it: year and codes.
@@ -504,6 +604,17 @@ mod tests {
         assert!(Scheme { raw_letter: 'C', ..Scheme::default() }.validate().is_err());
         assert!(Scheme { mix_letter: 'S', ..Scheme::default() }.validate().is_err(), "the mixture letter is its own");
         assert!(Scheme { mix_letter: 'm', ..Scheme::default() }.validate().is_err());
+        assert!(Scheme { procedure_letter: 'S', ..Scheme::default() }.validate().is_err(), "procedures have their own letter");
+        assert_eq!(Scheme::default().procedure_number(12).unwrap(), "P00012");
+        let mut s = Scheme { catalogue_letter: 'P', ..Scheme::default() };
+        assert!(s.free_procedure_letter());
+        assert_eq!(s.procedure_letter, 'Q');
+        assert!(s.validate().is_ok());
+        assert!(!Scheme::default().clone().free_procedure_letter());
+        let old: Scheme =
+            serde_json::from_str(r#"{"designed_letter":"S","catalogue_letter":"C","raw_letter":"M","mix_letter":"R","number_width":5}"#)
+                .unwrap();
+        assert_eq!(old.procedure_letter, 'P');
         // Settings saved before raw material load with R.
         let old: Scheme = serde_json::from_str(r#"{"designed_letter":"S","catalogue_letter":"C","number_width":5}"#).unwrap();
         assert_eq!(old, Scheme::default());
@@ -512,18 +623,36 @@ mod tests {
     #[test]
     fn ipn_03_decode_and_bare_numbers() {
         let s = Scheme::default();
-        let d = decode(&s, "S_00012_B").unwrap();
+        let d = decode(&s, "S00012B").unwrap();
         assert_eq!((d.kind, d.number, d.revision.as_deref(), d.mix), (Kind::Designed, 12, Some("B"), false));
-        assert_eq!(decode(&s, "S_00012").unwrap().revision, None, "a base IPN");
-        assert!(decode(&s, "R_00014_A").unwrap().mix);
-        assert_eq!(decode(&s, "M_00005").unwrap().kind, Kind::Raw);
-        assert!(decode(&s, "C_00013_A").is_err(), "catalogue has no revision");
-        assert!(decode(&s, "S_012_B").is_err(), "wrong width");
+        assert_eq!(decode(&s, "S00012").unwrap().revision, None, "a base IPN");
+        assert!(decode(&s, "R00014A").unwrap().mix);
+        assert_eq!(decode(&s, "M00005").unwrap().kind, Kind::Raw);
+        assert!(decode(&s, "C00013A").is_err(), "catalogue has no revision");
+        assert!(decode(&s, "S012B").is_err(), "wrong width");
         assert!(decode(&s, "S27LAV_00012_B").is_err(), "the old form is a former IPN, found by lookup");
-        assert!(decode(&s, "X_00012").is_err());
+        assert!(decode(&s, "X00012").is_err());
+        // v0.3 dropped the underscores; written the old way it still decodes (old labels, habit).
+        assert_eq!(decode(&s, "S_00012_B").unwrap(), decode(&s, "S00012B").unwrap());
+        assert!(decode(&s, "S00012_B").is_err());
+        assert!(decode(&s, "S00012B1").is_err());
         assert_eq!(parse_bare_number("00012"), Some(12));
         assert_eq!(parse_bare_number("0"), None);
         assert_eq!(parse_bare_number("12a"), None);
+        for q in [" p00012b rn3 ", "P00012B RN3"] {
+            let r = parse_procedure_ref(q).unwrap();
+            assert_eq!(
+                (r.procedure, r.base.as_deref(), r.revision.as_deref(), r.run),
+                (Some(('P', 12)), Some("P00012"), Some("B"), Some(3)),
+                "{q}"
+            );
+        }
+        assert_eq!(parse_procedure_ref("RN4").unwrap().run, Some(4));
+        assert_eq!(parse_procedure_ref("P1").unwrap().procedure, Some(('P', 1)));
+        assert_eq!(parse_procedure_ref("P00012").unwrap().revision, None);
+        for no in ["", "RN", "RN0", "Seal check", "P", "P_", "P00012BC1", "P_00012_B_C", "PX1", "P1 RN3 RN4", "rocket RN3", "P00012ABCD"] {
+            assert_eq!(parse_procedure_ref(no), None, "{no}");
+        }
     }
 
     #[test]

@@ -55,6 +55,54 @@ async fn sorted_listing(
 }
 
 /// A search's `LIKE` pattern, or a refusal if it's too long.
+/// PROC-04: the condition (on procedures `p`) for a search that is a procedure number: the bare
+/// number, the number with or without its revision (`P00001A`), or a former number. `None`:
+/// the search isn't one.
+pub fn number_match(q: &str, args: &mut Vec<JsValue>) -> Option<String> {
+    if let Some(num) = procedures_core::inv::ipn::parse_bare_number(q) {
+        args.push(n(u64::from(num)));
+        return Some(format!("p.number = ?{}", args.len()));
+    }
+    let r = procedures_core::inv::ipn::parse_procedure_ref(q).filter(|r| r.run.is_none())?;
+    procedure_match(&r, args)
+}
+
+/// PROC-04: the procedure a parsed number names (current or former number), if it names one.
+pub fn procedure_match(r: &procedures_core::inv::ipn::ProcedureRef, args: &mut Vec<JsValue>) -> Option<String> {
+    let (letter, num) = r.procedure?;
+    args.push(n(u64::from(num)));
+    args.push(s(&letter.to_string()));
+    args.push(s(r.base.as_deref().unwrap_or_default()));
+    let i = args.len();
+    Some(format!(
+        "((p.number = ?{} AND substr(p.code, 1, 1) = ?{}) OR EXISTS (SELECT 1 FROM json_each(p.former_codes) WHERE value = ?{i}))",
+        i - 2,
+        i - 1
+    ))
+}
+
+/// PROC-04: number the workspace's procedures that have none yet (new, moved in, or made before
+/// procedures were numbered). The counter is the workspace's, so its Durable Object does it.
+pub async fn number_pending(env: &Env, db: &D1Database, user: &User, ws: &str) -> Result<(), ApiError> {
+    #[derive(Deserialize)]
+    struct One {
+        #[allow(dead_code)]
+        one: f64,
+    }
+    let pending: Option<One> =
+        first(db, "SELECT 1 AS one FROM procedures WHERE workspace_id = ?1 AND code IS NULL LIMIT 1", &[s(ws)]).await?;
+    if pending.is_some() {
+        let (status, v) = crate::inventory::internal(env, ws, user, "number_procedures", serde_json::json!({})).await?;
+        if status != 200 {
+            return Err(ApiError::new(
+                502,
+                format!("couldn't number procedures: {}", v["error"].as_str().unwrap_or("workspace unavailable")),
+            ));
+        }
+    }
+    Ok(())
+}
+
 pub fn like_pattern(q: &str) -> Result<String, ApiError> {
     if q.chars().count() > 200 {
         return Err(ApiError::bad_request("search is too long"));
@@ -118,10 +166,14 @@ pub struct ListItem {
     updated_ms: f64,
     /// PROC-03: where it's filed (`None`: not filed).
     category_id: Option<String>,
+    /// PROC-04: its number (`P00001`) and current revision (the latest locked, else the draft).
+    code: Option<String>,
+    letter: Option<String>,
 }
 
 const PROCEDURE_COLS: &str =
-    "SELECT 'procedure' AS kind, p.id, p.title AS name, p.description, p.owner_id, u.display_name AS owner_name, p.inactive, p.updated_ms, p.category_id \
+    "SELECT 'procedure' AS kind, p.id, p.title AS name, p.description, p.owner_id, u.display_name AS owner_name, p.inactive, p.updated_ms, p.category_id, \
+            p.code, (SELECT letter FROM revisions WHERE procedure_id = p.id ORDER BY (state = 'locked') DESC, letter_index DESC LIMIT 1) AS letter \
      FROM procedures p JOIN users u ON u.id = p.owner_id";
 
 /// A workspace's procedures: those matching the search and category, and how many (active, or
@@ -137,6 +189,7 @@ pub async fn my_root(req: &Request, env: &Env) -> Result<Response, ApiError> {
     let user = require_user(req, env).await?;
     let db = d1(env)?;
     let ws = personal_workspace(&db, &user.id).await?;
+    let _ = number_pending(env, &db, &user, &ws).await;
     http::json(&workspace_listing(&db, req, &ws, &user.id).await?)
 }
 
@@ -150,7 +203,12 @@ pub async fn workspace_listing(db: &D1Database, req: &Request, ws_id: &str, me: 
     let mut sql = "p.workspace_id = ?1 AND (?2 = 1 OR p.inactive = 0)".to_string();
     if !q.is_empty() {
         args.push(s(&like_pattern(&q)?));
-        sql += &format!(" AND p.title LIKE ?{} ESCAPE '\\'", args.len());
+        let title = format!("p.title LIKE ?{} ESCAPE '\\'", args.len());
+        // PROC-04: or its number.
+        sql += &match number_match(&q, &mut args) {
+            Some(num) => format!(" AND ({title} OR {num})"),
+            None => format!(" AND {title}"),
+        };
     }
     sql += &CategoryFilter::parse(req)?.sql("p.category_id", &mut args)?;
     let procedures = sorted_listing(db, &sql, args, sort_param(req)?, me).await?;
@@ -210,6 +268,8 @@ struct SearchHit {
     workspace_personal: bool,
     workspace_id: Option<String>,
     category_id: Option<String>,
+    code: Option<String>,
+    letter: Option<String>,
 }
 
 pub async fn search(req: &Request, env: &Env) -> Result<Response, ApiError> {
@@ -219,22 +279,29 @@ pub async fn search(req: &Request, env: &Env) -> Result<Response, ApiError> {
     let like = like_pattern(&q)?;
     let db = d1(env)?;
     let [a1, a2, a3] = me_args(&user);
+    let mut args = vec![a1, a2, a3, s(&like), n(show_inactive(req)? as u64)];
+    // PROC-04: by title or number.
+    let matches = match number_match(&q, &mut args) {
+        Some(num) => format!("(p.title LIKE ?4 ESCAPE '\\' OR {num})"),
+        None => "p.title LIKE ?4 ESCAPE '\\'".to_string(),
+    };
     // Each hit says where it lives (UI-07): its workspace (and category, PROC-03).
     let procedures: Vec<SearchHit> = all(
         &db,
         &format!(
             "SELECT 'procedure' AS kind, p.id, p.title AS name, p.description, p.owner_id, u.display_name AS owner_name, p.inactive, p.updated_ms,
-                    w.name AS workspace_name, w.personal_owner_id IS NOT NULL AS workspace_personal, p.workspace_id, p.category_id
+                    w.name AS workspace_name, w.personal_owner_id IS NOT NULL AS workspace_personal, p.workspace_id, p.category_id, p.code,
+                    (SELECT letter FROM revisions WHERE procedure_id = p.id ORDER BY (state = 'locked') DESC, letter_index DESC LIMIT 1) AS letter
              FROM procedures p JOIN users u ON u.id = p.owner_id
              LEFT JOIN workspaces w ON w.id = p.workspace_id
              WHERE (p.owner_id = ?1
                     OR {IN_MY_WS_P}
                     OR EXISTS (SELECT 1 FROM grants g WHERE g.resource_type = 'procedure' AND g.resource_id = p.id AND {GRANT_MATCHES_ME}))
-               AND p.title LIKE ?4 ESCAPE '\\'
+               AND {matches}
                AND (?5 = 1 OR p.inactive = 0)
              ORDER BY p.updated_ms DESC LIMIT 50"
         ),
-        &[a1, a2, a3, s(&like), n(show_inactive(req)? as u64)],
+        &args,
     )
     .await?;
     http::json(&procedures)
@@ -417,7 +484,10 @@ pub async fn move_item(req: Request, env: &Env, kind: Kind, id: &str) -> Result<
     db.batch(vec![
         stmt(
             &db,
-            "UPDATE procedures SET workspace_id = ?2, category_id = NULL, updated_ms = ?3 WHERE id = ?1",
+            // PROC-04: it's numbered again there; its number here stays findable as a former one.
+            "UPDATE procedures SET workspace_id = ?2, category_id = NULL, updated_ms = ?3,
+               former_codes = CASE WHEN code IS NULL THEN former_codes ELSE json_insert(former_codes, '$[#]', code) END, code = NULL, number = NULL
+             WHERE id = ?1",
             &[s(id), s(&to_ws), n(now)],
         )?,
         stmt(&db, "UPDATE runs SET category_id = NULL WHERE procedure_id = ?1 AND category_id IS NOT NULL", &[s(id)])?,
@@ -434,6 +504,7 @@ pub async fn move_item(req: Request, env: &Env, kind: Kind, id: &str) -> Result<
         touched(&db, "procedure", id, &user.id, now)?,
     ])
     .await?;
+    number_pending(env, &db, &user, &to_ws).await?;
     http::json(&serde_json::json!({ "ok": true }))
 }
 
@@ -504,6 +575,8 @@ pub async fn create_procedure(req: Request, env: &Env) -> Result<Response, ApiEr
         touched(&db, "procedure", &id, &user.id, now)?,
     ])
     .await?;
+    // PROC-04. If the workspace can't be reached now, it's numbered when next listed or opened.
+    let _ = number_pending(env, &db, &user, &ws).await;
     Ok(http::json(&serde_json::json!({ "id": id }))?.with_status(201))
 }
 
@@ -532,6 +605,9 @@ struct ProcedureDetail {
     role: Role,
     /// PROC-03: the category it's filed under, if any.
     category_id: Option<String>,
+    /// PROC-04: `P00001` (each revision adds its letter), and numbers it had in other workspaces.
+    code: Option<String>,
+    former_codes: Vec<String>,
     workspace: Option<WsInfo>,
     revisions: Vec<RevisionSummary>,
 }
@@ -563,10 +639,19 @@ pub async fn procedure(req: &Request, env: &Env, id: &str) -> Result<Response, A
         description: String,
         created_ms: f64,
         updated_ms: f64,
+        code: Option<String>,
+        former_codes: String,
     }
-    let row: Row = first(&db, "SELECT description, created_ms, updated_ms FROM procedures WHERE id = ?1", &[s(id)])
-        .await?
-        .ok_or_else(ApiError::no_access)?;
+    const ROW: &str = "SELECT description, created_ms, updated_ms, code, former_codes FROM procedures WHERE id = ?1";
+    let args = [s(id)];
+    let get = || first::<Row>(&db, ROW, &args);
+    let mut row: Row = get().await?.ok_or_else(ApiError::no_access)?;
+    if let (None, Some(ws)) = (&row.code, &item.workspace_id) {
+        // PROC-04: numbered the first time it's opened, if no list got there first.
+        if number_pending(env, &db, &user, ws).await.is_ok() {
+            row = get().await?.ok_or_else(ApiError::no_access)?;
+        }
+    }
     let revisions = all(
         &db,
         "SELECT id, letter, state, inactive, created_ms, locked_ms, content_hash FROM revisions WHERE procedure_id = ?1 ORDER BY letter_index",
@@ -584,6 +669,8 @@ pub async fn procedure(req: &Request, env: &Env, id: &str) -> Result<Response, A
         updated_ms: row.updated_ms,
         role,
         category_id: item.category_id,
+        code: row.code,
+        former_codes: serde_json::from_str(&row.former_codes).unwrap_or_default(),
         workspace,
         revisions,
     })

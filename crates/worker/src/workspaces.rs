@@ -119,6 +119,8 @@ pub async fn get(req: &Request, env: &Env, id: &str) -> Result<Response, ApiErro
     let user = require_user(req, env).await?;
     let db = d1(env)?;
     let ws = require_ws(&db, &user, id, WsRole::Viewer).await?;
+    // PROC-04: best effort; a procedure not numbered yet shows without one.
+    let _ = crate::library::number_pending(env, &db, &user, id).await;
     let listing = crate::library::workspace_listing(&db, req, id, &user.id).await?;
     http::json(&WsDetail { ws, listing })
 }

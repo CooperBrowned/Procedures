@@ -54,6 +54,9 @@ struct Settings {
     year: u8,
     /// IPN-02: the next part number.
     next_number: u32,
+    /// PROC-04: how many of those numbers went to procedures.
+    #[serde(default)]
+    procedures: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -336,6 +339,21 @@ impl WorkspaceRoom {
             self.modernize_codes()?;
             sql.exec("INSERT OR REPLACE INTO meta (key, value) VALUES ('codes_v1', '1')", None)?;
         }
+        // IPN-01 (v0.3): part numbers lost their underscores (`S_00012_B` → `S00012B`); the old
+        // ones stay as former numbers, so searches and anything printed still find the part.
+        if sql.exec("SELECT value FROM meta WHERE key = 'numbers_v4'", None)?.to_array::<Done>()?.is_empty() {
+            self.renumber_parts()?;
+            sql.exec("INSERT OR REPLACE INTO meta (key, value) VALUES ('numbers_v4', '1')", None)?;
+        }
+        // PROC-04: procedures got a letter of their own; P, unless a part kind already has it.
+        if sql.exec("SELECT value FROM meta WHERE key = 'procedure_letter_v1'", None)?.to_array::<Done>()?.is_empty() {
+            if let Some(mut s) = self.settings()? {
+                if s.scheme.free_procedure_letter() {
+                    self.save_settings(&s)?;
+                }
+            }
+            sql.exec("INSERT OR REPLACE INTO meta (key, value) VALUES ('procedure_letter_v1', '1')", None)?;
+        }
         Ok(())
     }
 
@@ -396,7 +414,7 @@ impl WorkspaceRoom {
         Ok(())
     }
 
-    /// IPN-01: part numbers lost their year and category (`S26LAV_00012_A` → `S_00012_A`; the
+    /// IPN-01: part numbers lost their year and category (`S26LAV_00012_A` → `S_00012_A`; v0.3 also drops the underscores, `S00012A`; the
     /// category is kept beside it, changeable), materials took M and recipes R. Done once per
     /// workspace: the letters move (unless an admin chose others), every part is renumbered with
     /// its number kept and its old IPNs kept so labels still scan, each part is filed where its
@@ -471,7 +489,13 @@ impl WorkspaceRoom {
         if let Some(s) = self.settings()? {
             return Ok(s);
         }
-        let s = Settings { workspace_id: workspace_id.to_string(), scheme: Scheme::default(), year: this_year(), next_number: 1 };
+        let s = Settings {
+            workspace_id: workspace_id.to_string(),
+            scheme: Scheme::default(),
+            year: this_year(),
+            next_number: 1,
+            procedures: 0,
+        };
         self.save_settings(&s)?;
         self.save_tree(&YearTree::empty(s.year, vec![1, 2]), false)?;
         Ok(s)
@@ -858,6 +882,49 @@ impl WorkspaceRoom {
         Ok(rows.into_iter().map(|r| r.category_id).collect())
     }
 
+    /// PROC-04: give every procedure of this workspace that has no number yet the next numbers
+    /// from the part counter, oldest first (new ones, ones moved in from another workspace, and
+    /// once, those made before procedures were numbered). Two calls at once can both pick the
+    /// same procedure; the second write is refused by `code IS NULL`, so it only skips numbers,
+    /// which are never reused anyway.
+    pub(super) async fn number_procedures(&self, workspace_id: &str) -> Result<u32> {
+        #[derive(Deserialize)]
+        struct R {
+            id: String,
+        }
+        let db = d1(&self.env).map_err(|e| Error::RustError(e.message))?;
+        let rows: Vec<R> = all(
+            &db,
+            "SELECT id FROM procedures WHERE workspace_id = ?1 AND code IS NULL ORDER BY created_ms, id LIMIT 500",
+            &[s(workspace_id)],
+        )
+        .await
+        .map_err(|e| Error::RustError(e.message))?;
+        if rows.is_empty() {
+            return Ok(0);
+        }
+        // Read the counter after the await: nothing else may have taken these numbers.
+        let Some(mut settings) = self.settings()? else { return Ok(0) };
+        let mut batch = Vec::new();
+        for r in &rows {
+            let n = settings.next_number;
+            let code = settings.scheme.procedure_number(n).map_err(|e| Error::RustError(e.to_string()))?;
+            settings.next_number += 1;
+            settings.procedures += 1;
+            batch.push(
+                stmt(
+                    &db,
+                    "UPDATE procedures SET code = ?2, number = ?3 WHERE id = ?1 AND code IS NULL",
+                    &[s(&r.id), s(&code), crate::db::n(u64::from(n))],
+                )
+                .map_err(|e| Error::RustError(e.message))?,
+            );
+        }
+        self.save_settings(&settings)?;
+        db.batch(batch).await?;
+        Ok(rows.len() as u32)
+    }
+
     /// IPN-07: a new year's tree has fresh ids; procedures and runs filed under a category move to
     /// its copy (they carry no codes, so nothing of theirs changes).
     async fn refile_in_d1(&self, workspace_id: &str, map: &BTreeMap<String, String>) -> Result<()> {
@@ -907,6 +974,8 @@ struct SchemeChange {
     #[serde(default)]
     mix_letter: Option<char>,
     number_width: Option<u8>,
+    #[serde(default)]
+    procedure_letter: Option<char>,
 }
 
 #[derive(Deserialize)]
@@ -1072,7 +1141,8 @@ impl WorkspaceRoom {
                         "year": settings.year,
                         "next_number": settings.next_number,
                         "max_number": settings.scheme.max_number(),
-                        "parts": settings.next_number - 1,
+                        "parts": settings.next_number - 1 - settings.procedures,
+                        "procedures": settings.procedures,
                         "raw_parts": self.sql().exec("SELECT 1 AS n FROM parts WHERE kind = 'raw' LIMIT 1", None)?.to_array::<Value>()?.len(),
                         "mix_parts": self.sql().exec("SELECT 1 AS n FROM parts WHERE json_extract(json, '$.is_mix') = 1 LIMIT 1", None)?.to_array::<Value>()?.len(),
                         "years": years.iter().map(|y| json!({ "year": y.year, "archived": y.archived != 0 })).collect::<Vec<_>>(),
@@ -1093,7 +1163,7 @@ impl WorkspaceRoom {
                     || body.catalogue_letter.is_some_and(|c| c.to_ascii_uppercase() != settings.scheme.catalogue_letter)
                     || body.number_width.is_some_and(|w| w != settings.scheme.number_width);
                 if settings.next_number > 1 && others {
-                    return fail(409, "the kind letters and number width are fixed once the first part exists");
+                    return fail(409, "the kind letters and number width are fixed once the first part or procedure is numbered");
                 }
                 if changes_raw
                     && !self.sql().exec("SELECT 1 AS n FROM parts WHERE kind = 'raw' LIMIT 1", None)?.to_array::<Value>()?.is_empty()
@@ -1115,6 +1185,15 @@ impl WorkspaceRoom {
                 }
                 if let Some(c) = body.mix_letter {
                     next.scheme.mix_letter = c.to_ascii_uppercase();
+                }
+                // PROC-04: and the procedure letter, until the first procedure is numbered.
+                if body.procedure_letter.is_some_and(|c| c.to_ascii_uppercase() != settings.scheme.procedure_letter)
+                    && settings.procedures > 0
+                {
+                    return fail(409, "the procedure letter is fixed once the first procedure is numbered");
+                }
+                if let Some(c) = body.procedure_letter {
+                    next.scheme.procedure_letter = c.to_ascii_uppercase();
                 }
                 if let Some(c) = body.designed_letter {
                     next.scheme.designed_letter = c.to_ascii_uppercase();

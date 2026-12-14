@@ -81,6 +81,8 @@ pub struct RunRow {
     reserved: Option<String>,
     /// RUN-24: the category it's filed under (its procedure's when it started), if any.
     category_id: Option<String>,
+    /// PROC-04: its procedure's number (`P00001`); the run is `P00001A RN3` (RUN-03b).
+    procedure_code: Option<String>,
 }
 
 /// Runs a serial-ordered list reads before sorting them here (the newest this many).
@@ -123,7 +125,7 @@ async fn sorted_runs(
 const RUN_COLS: &str =
     "SELECT r.id, r.procedure_id, r.revision_id, v.letter, p.title AS procedure_title, r.name, r.number, r.state, r.inactive,
        r.created_by, u.display_name AS creator_name, r.created_ms, r.deadline_ms, r.deadline_tz, r.completed_ms,
-       r.progress_total, r.progress_completed, r.progress_skipped, r.issue_count, r.updated_ms, r.reserved, r.category_id
+       r.progress_total, r.progress_completed, r.progress_skipped, r.issue_count, r.updated_ms, r.reserved, r.category_id, p.code AS procedure_code
      FROM runs r JOIN revisions v ON v.id = r.revision_id JOIN procedures p ON p.id = r.procedure_id JOIN users u ON u.id = r.created_by";
 
 async fn run_row(db: &D1Database, id: &str) -> Result<Option<RunRow>, ApiError> {
@@ -639,6 +641,8 @@ pub async fn workspace_runs(req: &Request, env: &Env, ws_id: &str) -> Result<Res
     let user = require_user(req, env).await?;
     let db = d1(env)?;
     acl::require_ws(&db, &user, ws_id, procedures_core::workspace::WsRole::Viewer).await?;
+    // PROC-04, RUN-03b: best effort, so the runs show their numbers.
+    let _ = crate::library::number_pending(env, &db, &user, ws_id).await;
     let url = req.url()?;
     let q = |k: &str| url.query_pairs().find(|(n, _)| n == k).map(|(_, v)| v.into_owned()).filter(|v| !v.is_empty());
     let mut sql = format!("{RUN_COLS} WHERE p.workspace_id = ?1 AND r.inactive = 0 AND p.inactive = 0");
@@ -667,10 +671,14 @@ pub async fn workspace_runs(req: &Request, env: &Env, ws_id: &str) -> Result<Res
         args.push(s(&pid));
         sql += &format!(" AND r.procedure_id = ?{}", args.len());
     }
-    // UI-07: by serial ("Seal check Rev A Run 3") or the run's own name.
+    // UI-07: by serial ("Seal check Rev A Run 3"), the run's own name, or its number (RUN-03b).
     if let Some(text) = q("q").map(|t| t.trim().to_string()).filter(|t| !t.is_empty()) {
         args.push(s(&crate::library::like_pattern(&text)?));
-        sql += &format!(" AND {}", serial_like(args.len()));
+        let like = serial_like(args.len());
+        sql += &match run_number_match(&text, &mut args) {
+            Some(num) => format!(" AND ({like} OR {num})"),
+            None => format!(" AND {like}"),
+        };
     }
     // RUN-24
     sql += &crate::library::CategoryFilter::parse(req)?.sql("r.category_id", &mut args)?;
@@ -695,6 +703,25 @@ pub async fn workspace_runs(req: &Request, env: &Env, ws_id: &str) -> Result<Res
 }
 
 /// UI-07: a run's serial ("Seal check Rev A Run 3") or own name matches the `LIKE` pattern ?i.
+/// RUN-03b: the condition for a search that is a run number (`P00001A RN3`, `P00001 RN3`,
+/// `RN3`) or a procedure number (its runs, PROC-04). `None`: the search isn't one.
+fn run_number_match(q: &str, args: &mut Vec<JsValue>) -> Option<String> {
+    let r = procedures_core::inv::ipn::parse_procedure_ref(q)?;
+    let mut all = Vec::new();
+    if let Some(cond) = crate::library::procedure_match(&r, args) {
+        all.push(cond);
+    }
+    if let Some(rev) = &r.revision {
+        args.push(s(rev));
+        all.push(format!("v.letter = ?{}", args.len()));
+    }
+    if let Some(num) = r.run {
+        args.push(n(u64::from(num)));
+        all.push(format!("r.number = ?{}", args.len()));
+    }
+    Some(format!("({})", all.join(" AND ")))
+}
+
 fn serial_like(i: usize) -> String {
     format!("(r.name LIKE ?{i} ESCAPE '\\' OR (p.title || ' Rev ' || v.letter || ' Run ' || COALESCE(r.number, '')) LIKE ?{i} ESCAPE '\\')")
 }
@@ -747,12 +774,14 @@ pub async fn search(req: &Request, env: &Env) -> Result<Response, ApiError> {
     }
     let like = crate::library::like_pattern(&q)?;
     let db = d1(env)?;
-    let rows: Vec<RunRow> = all(
-        &db,
-        &format!("{RUN_COLS} WHERE r.inactive = 0 AND p.inactive = 0 AND {} ORDER BY r.created_ms DESC LIMIT 200", serial_like(1)),
-        &[s(&like)],
-    )
-    .await?;
+    let mut args = vec![s(&like)];
+    let matches = match run_number_match(&q, &mut args) {
+        Some(num) => format!("({} OR {num})", serial_like(1)),
+        None => serial_like(1),
+    };
+    let rows: Vec<RunRow> =
+        all(&db, &format!("{RUN_COLS} WHERE r.inactive = 0 AND p.inactive = 0 AND {matches} ORDER BY r.created_ms DESC LIMIT 200"), &args)
+            .await?;
     // Access is per procedure: check each once.
     let mut seen: std::collections::BTreeMap<String, bool> = std::collections::BTreeMap::new();
     let mut visible = Vec::new();

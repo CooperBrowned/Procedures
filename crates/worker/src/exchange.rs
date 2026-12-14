@@ -88,6 +88,8 @@ pub async fn import(mut req: Request, env: &Env) -> Result<Response, ApiError> {
         batch.push(stmt(&db, "INSERT OR IGNORE INTO image_refs (sha256, procedure_id) VALUES (?1, ?2)", &[s(sha), s(&id)])?);
     }
     db.batch(batch).await?;
+    // PROC-04 (else when next listed or opened).
+    let _ = crate::library::number_pending(env, &db, &user, &ws).await;
     Ok(http::json(&serde_json::json!({ "id": id, "revision_id": rev_id, "letter": "A", "missing_images": missing }))?.with_status(201))
 }
 

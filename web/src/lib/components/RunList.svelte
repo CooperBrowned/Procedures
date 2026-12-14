@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { RunSummary } from '../run/api';
   import { runTitle } from '../run/title';
+  import { runNumber } from '../numbers';
   import { navigate } from '../router.svelte';
   import { formatTime } from '../time';
   import Icon from './Icon.svelte';
@@ -31,7 +32,7 @@
               {#if r.inactive}<span class="tag">Inactive</span>{/if}
             </span>
             <span class="item-meta">
-              {#if showProcedure}{r.procedure_title}{' · '}{/if}Started {formatTime(r.created_ms)} by {r.creator_name}{#if assignees?.[r.id]?.length}&nbsp;· for {assignees[r.id]!.join(', ')}{/if}{#if r.deadline_ms}&nbsp;· <span class:overdue={r.state === 'open' && r.deadline_ms < now}>due {formatTime(r.deadline_ms)}</span>{/if}
+              {#if runNumber(r)}<span class="mono" data-testid="run-number">{runNumber(r)}</span>{' · '}{/if}{#if showProcedure}{r.procedure_title}{' · '}{/if}Started {formatTime(r.created_ms)} by {r.creator_name}{#if assignees?.[r.id]?.length}&nbsp;· for {assignees[r.id]!.join(', ')}{/if}{#if r.deadline_ms}&nbsp;· <span class:overdue={r.state === 'open' && r.deadline_ms < now}>due {formatTime(r.deadline_ms)}</span>{/if}
             </span>
           </span>
           <span class="run-progress"><ProgressBar completed={r.progress_completed} skipped={r.progress_skipped} total={r.progress_total} compact /></span>

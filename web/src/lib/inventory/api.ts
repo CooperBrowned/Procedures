@@ -19,6 +19,8 @@ export interface Scheme {
   /** Recipes and mixtures: designed parts that are never stocked. */
   mix_letter: string;
   number_width: number;
+  /** PROC-04: procedures are numbered from the same counter (`P00001A`). */
+  procedure_letter?: string;
 }
 
 export interface Settings {
@@ -30,6 +32,8 @@ export interface Settings {
   /** RAW-01: 1 once a raw part exists (its letter is fixed from then). */
   raw_parts?: number;
   mix_parts?: number;
+  /** PROC-04: how many numbers went to procedures (the procedure letter is fixed from the first). */
+  procedures?: number;
   years: { year: number; archived: boolean }[];
 }
 
@@ -71,7 +75,7 @@ export interface TreeResponse {
   materials: number;
   info: Record<string, CategoryInfo>;
   scheme: Scheme;
-  /** IPN-01: the next part's number, the same whatever its category (`S_00012_A`, `M_00006`). */
+  /** IPN-01: the next part's number, the same whatever its category (`S00012A`, `M00006`). */
   next_designed: string | null;
   next_catalogue: string | null;
   next_raw: string | null;
@@ -427,12 +431,12 @@ export interface ItemView {
   filed_code?: string | null;
 }
 
-/** IPN-01: an item's full identifier: number, where it's filed, lot (`M_00005 · 27CAS · LT3-1`, `S_00012_A · 27LAV · SN4`). */
+/** IPN-01: an item's full identifier: number, where it's filed, lot (`M00005 · 27CAS · LT3-1`, `S00012A · 27LAV · SN4`). */
 export function fullCode(v: ItemView): string {
   return [v.ipn, v.filed_code, pieceCode(v.item)].filter(Boolean).join(' · ');
 }
 
-/** IPN-01: a part's number with its category beside it, `S_00012_A · 27CAS`. */
+/** IPN-01: a part's number with its category beside it, `S00012A · 27CAS`. */
 export function partCode(p: { ipn: string; category_code?: string | null }, ipn?: string): string {
   return [ipn ?? p.ipn, p.category_code].filter(Boolean).join(' · ');
 }

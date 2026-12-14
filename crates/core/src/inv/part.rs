@@ -990,7 +990,7 @@ impl Part {
     /// part, and tied only to revisions the part has.
     /// IPN-01: a part numbered before numbers lost their year and category (`S26LAV_00012_A`,
     /// `C26LAV_00013`, a recipe's S, a material's `R26RAL_00005`) takes the new form
-    /// (`S_00012_A`, `C_00013`, `R_00014_A`, `M_00005`), keeping its number and revisions. Its
+    /// (`S00012A`, `C00013`, `R00014A`, `M00005`), keeping its number and revisions. Its
     /// old numbers are kept so labels and searches still find it, and where it was filed becomes
     /// its category; a material's is returned instead, for its pieces (RAW-12).
     pub fn renumber(&mut self, scheme: &Scheme) -> Renumbered {
@@ -1382,9 +1382,9 @@ mod tests {
     fn ipn_01_designed_part_starts_with_draft_rev_a() {
         let (p, next) = create(&scheme(), &tree(27), 12, new(Kind::Designed), "p1".into(), "r1".into()).unwrap();
         assert_eq!(next, 13);
-        assert_eq!(p.revisions[0].ipn, "S_00012_A");
+        assert_eq!(p.revisions[0].ipn, "S00012A");
         assert!(!p.revisions[0].locked);
-        assert_eq!(p.current_ipn(), "S_00012_A");
+        assert_eq!(p.current_ipn(), "S00012A");
         assert_eq!(p.source, Some(Source::Make));
     }
 
@@ -1393,7 +1393,7 @@ mod tests {
         let mut n = new(Kind::Catalogue);
         n.tracking = Tracking::None;
         let (p, _) = create(&scheme(), &tree(27), 7, n.clone(), "p".into(), "r".into()).unwrap();
-        assert_eq!(p.filings[0].ipn, "C_00007");
+        assert_eq!(p.filings[0].ipn, "C00007");
         assert!(p.revisions.is_empty());
         assert_eq!(
             create(&scheme(), &tree(27), 100_000, n, "p".into(), "r".into()).unwrap_err(),
@@ -1425,10 +1425,10 @@ mod tests {
         n.form = Form::Liquid;
         n.tracking = Tracking::None;
         let (mut p, _) = create(&scheme(), &tree(27), 12, n, "p".into(), "r".into()).unwrap();
-        assert_eq!(p.revisions[0].ipn, "R_00012_A");
+        assert_eq!(p.revisions[0].ipn, "R00012A");
         let cat = catalog_of(&[&p]);
         p.lock(&cat, &tree(27), "r").unwrap();
-        assert_eq!(p.start_revision(&scheme(), &tree(27), None, "r2".into()).unwrap().ipn, "R_00012_B");
+        assert_eq!(p.start_revision(&scheme(), &tree(27), None, "r2".into()).unwrap().ipn, "R00012B");
     }
 
     #[test]
@@ -1444,11 +1444,11 @@ mod tests {
         p.start_revision(&scheme(), &tree(27), None, "r2".into()).unwrap();
         p.category = None;
         p.revisions[0].ipn = "S26LAV_00012_A".into();
-        p.revisions[1].ipn = "S_00012_B".into();
+        p.revisions[1].ipn = "S00012B".into();
         p.revisions[0].year = 26;
         assert_eq!(p.renumber(&scheme()), Renumbered { changed: true, material_was: None });
-        assert_eq!(p.all_ipns(), ["R_00012_A", "R_00012_B"]);
-        assert_eq!(p.former_ipns.iter().map(|f| f.ipn.as_str()).collect::<Vec<_>>(), ["S26LAV_00012_A", "S_00012_B"]);
+        assert_eq!(p.all_ipns(), ["R00012A", "R00012B"]);
+        assert_eq!(p.former_ipns.iter().map(|f| f.ipn.as_str()).collect::<Vec<_>>(), ["S26LAV_00012_A", "S00012B"]);
         assert_eq!(p.former_ipns[1].revision_id.as_deref(), Some("r2"));
         assert_eq!(p.category, Some(Placed { year: 26, category_id: "AV".into() }), "its latest locked revision's");
         assert!(!p.renumber(&scheme()).changed, "only once");
@@ -1462,7 +1462,7 @@ mod tests {
             Filing { year: 27, category_id: "ST".into(), ipn: "C27LST_00007".into() },
         ];
         assert!(c.renumber(&scheme()).changed);
-        assert_eq!(c.all_ipns(), ["C_00007"]);
+        assert_eq!(c.all_ipns(), ["C00007"]);
         assert_eq!(c.former_ipns.len(), 2);
         assert_eq!(c.filed(), Some((27, "ST")));
         // New parts need nothing.
@@ -1476,18 +1476,18 @@ mod tests {
         n.shape = Some(Shape::Block);
         n.category_id = String::new();
         let (mut p, _) = create(&scheme(), &tree(27), 5, n, "p".into(), "r".into()).unwrap();
-        assert_eq!(p.current_ipn(), "M_00005");
+        assert_eq!(p.current_ipn(), "M00005");
         assert_eq!(p.filed(), None, "its pieces are filed, not it");
         assert!(matches!(p.move_to(&tree(27), "ST"), Err(PartError::NotForKind(..))));
         assert!(!p.renumber(&scheme()).changed, "already numbered so");
         // One made before, filed and re-filed: one number, the old ones kept, where it was returned.
         p.filings = vec![
             Filing { year: 26, category_id: "AV".into(), ipn: "R26LAV_00005".into() },
-            Filing { year: 27, category_id: "AV".into(), ipn: "R_00005".into() },
+            Filing { year: 27, category_id: "AV".into(), ipn: "R00005".into() },
         ];
         assert_eq!(p.renumber(&scheme()).material_was, Some(Placed { year: 27, category_id: "AV".into() }));
-        assert_eq!(p.all_ipns(), ["M_00005"]);
-        assert_eq!(p.former_ipns.iter().map(|f| f.ipn.as_str()).collect::<Vec<_>>(), ["R26LAV_00005", "R_00005"]);
+        assert_eq!(p.all_ipns(), ["M00005"]);
+        assert_eq!(p.former_ipns.iter().map(|f| f.ipn.as_str()).collect::<Vec<_>>(), ["R26LAV_00005", "R00005"]);
         assert_eq!((p.filed(), p.category.clone()), (None, None));
         assert!(!p.renumber(&scheme()).changed, "only once");
     }
@@ -1547,15 +1547,15 @@ mod tests {
         assert_eq!(p.check_field("notes", None, false), Ok(FieldScope::Part));
 
         let b = p.start_revision(&scheme(), &tree(27), None, "r2".into()).unwrap();
-        assert_eq!((b.letter.as_str(), b.ipn.as_str(), b.locked), ("B", "S_00012_B", false));
+        assert_eq!((b.letter.as_str(), b.ipn.as_str(), b.locked), ("B", "S00012B", false));
         // B is a draft: A is still current, nothing superseded yet.
-        assert_eq!(p.current_ipn(), "S_00012_A");
+        assert_eq!(p.current_ipn(), "S00012A");
         assert_eq!(p.check_field("description", Some("r2"), false), Ok(FieldScope::Revision));
         let cat = catalog_of(&[&p]);
         p.lock(&cat, &tree(27), "r2").unwrap();
         assert_eq!(p.revision("r1").unwrap().superseded_by.as_deref(), Some("r2"));
-        assert_eq!(p.current_ipn(), "S_00012_B");
-        assert_eq!(p.all_ipns(), ["S_00012_A", "S_00012_B"]);
+        assert_eq!(p.current_ipn(), "S00012B");
+        assert_eq!(p.all_ipns(), ["S00012A", "S00012B"]);
     }
 
     #[test]
@@ -1571,7 +1571,7 @@ mod tests {
         });
         // It stays filed where it was (27LAV) unless moved.
         let b = p.start_revision(&scheme(), &t28, None, "r2".into()).unwrap();
-        assert_eq!(b.ipn, "S_00012_B");
+        assert_eq!(b.ipn, "S00012B");
         assert_eq!(p.filed(), Some((27, "AV")));
         let (mut q, _) = create(&scheme(), &tree(27), 13, new(Kind::Designed), "q".into(), "r1".into()).unwrap();
         q.lock(&catalog_of(&[&q]), &tree(27), "r1").unwrap();
@@ -1614,11 +1614,11 @@ mod tests {
     #[test]
     fn part_20_void_needs_the_ipn_and_a_reason() {
         let (mut p, _) = create(&scheme(), &tree(27), 12, new(Kind::Designed), "p1".into(), "r1".into()).unwrap();
-        assert_eq!(p.void("S_00013_A", "dup", "u", 1).unwrap_err(), PartError::WrongIpn);
-        assert_eq!(p.void("s_00012_a", "  ", "u", 1).unwrap_err(), PartError::NoReason);
-        p.void("s_00012_a", "made by mistake", "u", 1).unwrap();
+        assert_eq!(p.void("S00013A", "dup", "u", 1).unwrap_err(), PartError::WrongIpn);
+        assert_eq!(p.void("s00012a", "  ", "u", 1).unwrap_err(), PartError::NoReason);
+        p.void("s00012a", "made by mistake", "u", 1).unwrap();
         assert_eq!(p.check_field("notes", None, false).unwrap_err(), PartError::Void);
-        assert_eq!(p.void("S_00012_A", "again", "u", 2).unwrap_err(), PartError::Void);
+        assert_eq!(p.void("S00012A", "again", "u", 2).unwrap_err(), PartError::Void);
     }
 
     #[test]
@@ -1629,7 +1629,7 @@ mod tests {
         assert_eq!(p.move_to(&tree(27), "AV").unwrap_err(), PartError::AlreadyCurrent);
         assert_eq!(p.move_to(&tree(27), "L").unwrap_err(), PartError::Ipn(IpnError::NotALeaf));
         assert_eq!(p.move_to(&tree(27), "ST").unwrap(), Some(Placed { year: 27, category_id: "AV".into() }));
-        assert_eq!((p.current_ipn(), p.filed()), ("C_00007", Some((27, "ST"))));
+        assert_eq!((p.current_ipn(), p.filed()), ("C00007", Some((27, "ST"))));
         let (t28, ids) = tree(27).copy_for_year(28, {
             let mut i = 0;
             move || {
@@ -1638,7 +1638,7 @@ mod tests {
             }
         });
         p.move_to(&t28, &ids["ST"]).unwrap();
-        assert_eq!(p.all_ipns(), ["C_00007"]);
+        assert_eq!(p.all_ipns(), ["C00007"]);
     }
 
     #[test]
@@ -1716,7 +1716,7 @@ mod tests {
         l.tracking = Tracking::None;
         let (resin, _) = create(&scheme(), &tree(27), 4, l, "l".into(), "r".into()).unwrap();
         assert_eq!((resin.form, resin.tracking, resin.shape, resin.is_pieces()), (Form::Liquid, Tracking::Lot, None, false));
-        assert_eq!(resin.current_ipn(), "M_00004");
+        assert_eq!(resin.current_ipn(), "M00004");
     }
 
     #[test]

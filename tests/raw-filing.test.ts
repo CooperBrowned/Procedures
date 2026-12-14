@@ -29,7 +29,7 @@ describe('Raw pieces filed and reserved (RAW-12)', () => {
     const bar = round('914.4', '25.4');
     // Only raw pieces are filed, in categories that exist.
     // A material has no category, so its pieces must be given one.
-    expect(rod.filings[0]).toMatchObject({ ipn: 'M_00001', category_id: '' });
+    expect(rod.filings[0]).toMatchObject({ ipn: 'M00001', category_id: '' });
     expect((await add({ part_id: rod.id, qty: '2', size: bar, filed: undefined })).body.error).toMatch(/choose the category/);
     const free = (await add({ part_id: rod.id, qty: '2', size: bar })).body.items[0];
     expect(free.filed).toEqual({ year, category_id: 'e-pw', reserved: false });
@@ -39,8 +39,8 @@ describe('Raw pieces filed and reserved (RAW-12)', () => {
     expect(kept.lot).toBe('LT2');
     const view = (await c.get(inv(ws, `stock/${kept.id}`))).body;
     expect(view.filed_names).toEqual(['Mechanical', 'Fins']);
-    // IPN-01: written in its code as year and codes: M_00001 · 26MFN · LT2.
-    expect([view.ipn, view.filed_code, view.code]).toEqual(['M_00001', `${String(year).padStart(2, '0')}MFN`, 'LT2']);
+    // IPN-01: written in its code as year and codes: M00001 · 26MFN · LT2.
+    expect([view.ipn, view.filed_code, view.code]).toEqual(['M00001', `${String(year).padStart(2, '0')}MFN`, 'LT2']);
 
     // A fin and a nose cone, each one 100 mm blank. Each bar gives 8.
     const blank = round('100', '25');

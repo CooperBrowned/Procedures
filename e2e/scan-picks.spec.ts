@@ -119,7 +119,7 @@ test('make_04 scanning pieces at the part check and on the completion screen', a
   expect(after.size.l).toBe('250');
 });
 
-test('ipn_01 a recipe is numbered with the recipe letter, a material is M_', async ({ page }) => {
+test('ipn_01 a recipe is numbered with the recipe letter, a material is M', async ({ page }) => {
   const { ws } = await setup(page, 'mixnum');
   await page.goto(`/w/${ws}/parts`);
   await page.getByRole('button', { name: 'New part' }).first().click();
@@ -128,21 +128,21 @@ test('ipn_01 a recipe is numbered with the recipe letter, a material is M_', asy
   await dlg.getByLabel('Name').fill('Epoxy mix');
   await dlg.getByRole('combobox', { name: 'Category', exact: true }).selectOption({ label: 'M · Mechanical' });
   await dlg.getByRole('combobox', { name: 'Category, level 2' }).selectOption({ label: 'ST · Structures' });
-  await expect(dlg.getByText(/Will be S_00001_A · \d\dMST$/)).toBeVisible();
+  await expect(dlg.getByText(/Will be S00001A · \d\dMST$/)).toBeVisible();
   // PART-02: a designed part is counted: no unit to choose, and tracking is offered.
   await expect(dlg.getByRole('group', { name: 'Unit form' })).toHaveCount(0);
   await expect(dlg.getByText(/^Tracking:/)).toBeVisible();
   await shot(page, '23-new-designed-part');
   // PART-03: a recipe is its own kind: a liquid (no unit to choose), never tracked.
   await dlg.getByRole('button', { name: 'Recipe', exact: true }).click();
-  await expect(dlg.getByText(/Will be R_00001_A · \d\dMST$/)).toBeVisible();
+  await expect(dlg.getByText(/Will be R00001A · \d\dMST$/)).toBeVisible();
   await expect(dlg.getByRole('group', { name: 'Unit form' })).toHaveCount(0);
   await expect(dlg.getByText(/^Tracking:/)).toHaveCount(0);
   await expect(dlg).toContainText('Never stocked.');
   await shot(page, '23-new-recipe-number');
   await dlg.getByRole('button', { name: 'Create' }).click();
   await expect(page.getByRole('heading', { name: 'Epoxy mix' })).toBeVisible();
-  await expect(page.getByTestId('ipn')).toHaveText('R_00001_A');
+  await expect(page.getByTestId('ipn')).toHaveText('R00001A');
   await expect(page.getByTestId('part-category')).toBeVisible();
   await expect(page.locator('.tag', { hasText: /^Recipe$/ })).toBeVisible();
   await expect(page.locator('.tag', { hasText: /^Designed$/ })).toHaveCount(0);
@@ -156,7 +156,7 @@ test('ipn_01 a recipe is numbered with the recipe letter, a material is M_', asy
   await page.getByRole('button', { name: 'New part' }).first().click();
   await dlg.getByRole('button', { name: 'Raw material' }).click();
   await expect(dlg.getByRole('combobox', { name: 'Category', exact: true })).toHaveCount(0);
-  await expect(dlg.getByText('Will be M_00002', { exact: true })).toBeVisible();
+  await expect(dlg.getByText('Will be M00002', { exact: true })).toBeVisible();
   await expect(dlg).toContainText('each lot is filed when it’s added');
   await shot(page, '25-new-material-number');
   await dlg.getByRole('button', { name: 'Cancel' }).click();

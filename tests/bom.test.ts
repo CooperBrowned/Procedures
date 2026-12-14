@@ -128,9 +128,9 @@ describe('BOMs (BOM-01..08)', () => {
     const res = await c.get<string>(inv(ws, `parts/${rocket.id}/revisions/${rocket.revisions[0].id}/bom.csv?mode=indented`));
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toMatch(/text\/csv/);
-    expect(res.headers.get('content-disposition')).toMatch(/attachment; filename="S_\d{5}_A-bom-indented\.csv"/);
+    expect(res.headers.get('content-disposition')).toMatch(/attachment; filename="S\d{5}A-bom-indented\.csv"/);
     const text = res.body;
-    expect(text.split('\r\n')[2]).toMatch(/^2,C_\d{5},M3 screw,,4,8,ea,S1-S4,0.25,2,1.5,12,$/);
+    expect(text.split('\r\n')[2]).toMatch(/^2,C\d{5},M3 screw,,4,8,ea,S1-S4,0.25,2,1.5,12,$/);
     const flat = (await c.get<string>(inv(ws, `parts/${rocket.id}/revisions/${rocket.revisions[0].id}/bom.csv?mode=flat`))).body;
     expect(flat).toMatch(/Epoxy kit,,2,ea,12,24,,,mass/);
 

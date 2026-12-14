@@ -13,17 +13,17 @@ describe('Mixtures numbered apart (IPN-01)', () => {
     const { c, ws, part } = await workspace();
     const yy = String((await c.get(inv(ws, 'tree'))).body.tree.year).padStart(2, '0');
     const resin = await part({ kind: 'raw', name: 'Resin', form: 'liquid', tracking: 'lot' });
-    expect(resin.filings[0].ipn).toMatch(/^M_\d{5}$/);
+    expect(resin.filings[0].ipn).toMatch(/^M\d{5}$/);
     let s = (await c.get(inv(ws, 'settings'))).body;
     expect(s).toMatchObject({ scheme: { mix_letter: 'R', raw_letter: 'M' }, mix_parts: 0 });
-    expect((await c.get(inv(ws, 'tree'))).body.next_mix).toBe('R_00002_A');
+    expect((await c.get(inv(ws, 'tree'))).body.next_mix).toBe('R00002A');
     // Its own letter: not one of the others, and open while there's no recipe.
     expect((await c.patch(inv(ws, 'settings'), { mix_letter: 'S' })).status).toBe(400);
     expect((await c.patch(inv(ws, 'settings'), { mix_letter: 'x' })).status).toBe(200);
     const mix = await part({ kind: 'designed', name: 'Epoxy mix', form: 'liquid', tracking: 'none', is_mix: true });
-    expect(mix.revisions[0].ipn).toBe('X_00002_A');
+    expect(mix.revisions[0].ipn).toBe('X00002A');
     const plain = await part({ kind: 'designed', name: 'Bracket', tracking: 'serial' });
-    expect(plain.revisions[0].ipn).toBe('S_00003_A');
+    expect(plain.revisions[0].ipn).toBe('S00003A');
     expect(plain.category).toEqual({ year: Number(yy), category_id: 'e-pw' });
     s = (await c.get(inv(ws, 'settings'))).body;
     expect(s.mix_parts).toBe(1);
@@ -49,7 +49,7 @@ describe('Mixtures numbered apart (IPN-01)', () => {
     expect((await c.patch(inv(ws, `parts/${mix.id}`), { field: 'form', revision_id: mix.revisions[0].id, value: 'count' })).status).toBe(400);
     // In a CSV it's "recipe", both ways.
     const csv = (await c.get(inv(ws, 'parts?format=csv&kind=recipe'))).body as string;
-    expect(csv.split('\r\n')[1]).toMatch(/^X_00002_A,Epoxy mix,recipe,A,/);
+    expect(csv.split('\r\n')[1]).toMatch(/^X00002A,Epoxy mix,recipe,A,/);
     const imp = await c.post(inv(ws, 'import'), { apply: true, category_id: 'e-pw', rows: [{ name: 'Potting mix', kind: 'Recipe', unit: 'g' }] });
     expect(imp.status).toBe(200);
     const potting = (await c.get(inv(ws, 'parts?q=potting'))).body[0];

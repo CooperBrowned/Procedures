@@ -26,11 +26,16 @@ test('proc_01 where a new procedure goes, Edit on a locked one, drafts on Home',
   await expect(page).toHaveURL(/\/p\/[^/]+\/rev\/A$/);
   const proc = /\/p\/([^/]+)\//.exec(page.url())![1]!;
   await expect(page.getByRole('link', { name: 'Avionics' }).first()).toBeVisible();
+  // PROC-04: numbered like a part, with its revision.
+  await expect(page.getByTestId('procedure-number')).toHaveText(/^P\d{5}A$/);
 
   // The list counts it under its category, finds it by search, and Category… unfiles it.
   await page.goto(`/w/${ws}/procedures`);
   await expect(page.getByRole('list', { name: 'Categories' }).getByRole('link', { name: /Launch vehicle/ })).toContainText('1 procedure');
   await page.getByLabel('Search procedures').fill('igniter');
+  await expect(page.getByRole('list', { name: 'Procedures' }).getByRole('link')).toHaveCount(1);
+  const number = (await page.getByTestId('procedure-number').first().textContent())!;
+  await page.getByLabel('Search procedures').fill(number);
   await expect(page.getByRole('list', { name: 'Procedures' }).getByRole('link')).toHaveCount(1);
   await page.goto(`/p/${proc}`);
   await page.getByRole('button', { name: 'More actions' }).first().click();

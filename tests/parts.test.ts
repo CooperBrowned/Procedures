@@ -38,7 +38,7 @@ describe('IPN settings and categories (IPN-01..07, IPN-11)', () => {
   it('a new workspace starts with S/C/M/R letters, width 5, this year and counter 1', async () => {
     const { admin, ws } = await team();
     const s = (await admin.get(inv(ws, 'settings'))).body;
-    expect(s.scheme).toEqual({ designed_letter: 'S', catalogue_letter: 'C', raw_letter: 'M', mix_letter: 'R', number_width: 5 });
+    expect(s.scheme).toEqual({ designed_letter: 'S', catalogue_letter: 'C', raw_letter: 'M', mix_letter: 'R', number_width: 5, procedure_letter: 'P' });
     expect(s.year).toBe(new Date().getUTCFullYear() % 100);
     expect(s.next_number).toBe(1);
   });
@@ -54,7 +54,7 @@ describe('IPN settings and categories (IPN-01..07, IPN-11)', () => {
     const t = (await admin.get(inv(ws, 'tree'))).body;
     const yy = String(t.tree.year).padStart(2, '0');
     // IPN-01: the number is the same whatever the category, which is written beside it.
-    expect(t).toMatchObject({ next_designed: 'D_00001_A', next_catalogue: 'B_00001' });
+    expect(t).toMatchObject({ next_designed: 'D00001A', next_catalogue: 'B00001' });
     expect(t.info['cat-av']).toEqual({ prefix: 'LAV', code: `${yy}LAV`, leaf: true });
     expect(t.info['cat-l']).toMatchObject({ code: `${yy}L`, leaf: false });
     expect((await editor.post(inv(ws, 'parts'), designed('On a branch', 'cat-l'))).status).toBe(400);
@@ -71,15 +71,15 @@ describe('parts (PART-01..24)', () => {
     const yy = String((await admin.get(inv(ws, 'settings'))).body.year).padStart(2, '0');
     const a = (await editor.post(inv(ws, 'parts'), designed('Flight computer'))).body;
     const b = (await editor.post(inv(ws, 'parts'), catalogue('Torque wrench'))).body;
-    expect(a.summary).toMatchObject({ ipn: 'S_00001_A', category_code: `${yy}LAV` });
-    expect(b.summary).toMatchObject({ ipn: 'C_00002', category_code: `${yy}GTL` });
+    expect(a.summary).toMatchObject({ ipn: 'S00001A', category_code: `${yy}LAV` });
+    expect(b.summary).toMatchObject({ ipn: 'C00002', category_code: `${yy}GTL` });
     expect((await viewer.post(inv(ws, 'parts'), catalogue('Nope'))).status).toBe(403);
 
     const list = (await viewer.get(inv(ws, 'parts'))).body;
     expect(list.map((p: any) => p.name)).toEqual(['Torque wrench', 'Flight computer']);
     const byName = (await viewer.get(inv(ws, 'parts?q=torque'))).body;
     expect(byName.map((p: any) => p.id)).toEqual([b.part.id]);
-    const byIpn = (await viewer.get(inv(ws, `parts?q=${encodeURIComponent('s_00001')}`))).body;
+    const byIpn = (await viewer.get(inv(ws, `parts?q=${encodeURIComponent('s00001')}`))).body;
     expect(byIpn.map((p: any) => p.id)).toEqual([a.part.id]);
     // And by its category as written beside the number.
     expect((await viewer.get(inv(ws, `parts?q=${yy}lav`))).body.map((p: any) => p.id)).toEqual([a.part.id]);
@@ -122,11 +122,11 @@ describe('parts (PART-01..24)', () => {
     expect(b.status).toBe(200);
     const revB = b.body.part.revisions[1];
     expect(revB).toMatchObject({ letter: 'B', locked: false, description: 'Fibreglass, **5:1** ogive', design_mass: '412.5' });
-    expect(b.body.summary.ipn.endsWith('_A')).toBe(true); // A is still current until B is locked
+    expect(b.body.summary.ipn.endsWith('A')).toBe(true); // A is still current until B is locked
     await editor.post(inv(ws, `parts/${part.id}/revisions/${revB.id}/lock`));
     const after = (await editor.get(inv(ws, `parts/${part.id}`))).body;
     expect(after.part.revisions[0].superseded_by).toBe(revB.id);
-    expect(after.summary.ipn.endsWith('_B')).toBe(true);
+    expect(after.summary.ipn.endsWith('B')).toBe(true);
     expect(after.ipns).toHaveLength(2);
   });
 
@@ -174,7 +174,7 @@ describe('parts (PART-01..24)', () => {
 
     // A new revision keeps the number and the category it was in.
     const b = await editor.post(inv(ws, `parts/${d.id}/revisions`), {});
-    expect(b.body.part.revisions[1].ipn).toBe(`S_${n(d)}_B`);
+    expect(b.body.part.revisions[1].ipn).toBe(`S${n(d)}B`);
     expect(b.body.summary.category_code).toBe(`${yy}LST`);
     // Still filed in last year's tree, it locks (PART-18 needs a leaf: it was one).
     expect((await editor.post(inv(ws, `parts/${d.id}/revisions/${b.body.part.revisions[1].id}/lock`))).status).toBe(200);
@@ -183,14 +183,14 @@ describe('parts (PART-01..24)', () => {
     expect((await editor.post(inv(ws, `parts/${c.id}/category`), { category_id: 'nope' })).status).toBe(400);
     const moved = await editor.post(inv(ws, `parts/${c.id}/category`), { category_id: tl });
     expect(moved.status).toBe(200);
-    expect(moved.body.summary).toMatchObject({ ipn: `C_${n(c)}`, category_id: tl, year: year + 1, category_code: `${yy1}GTL` });
+    expect(moved.body.summary).toMatchObject({ ipn: `C${n(c)}`, category_id: tl, year: year + 1, category_code: `${yy1}GTL` });
     expect((await editor.post(inv(ws, `parts/${c.id}/category`), { category_id: tl })).status).toBe(409);
     const hist = (await editor.get(inv(ws, `parts/${c.id}/history`))).body;
     expect(hist.find((h: any) => h.type === 'part.moved')).toMatchObject({ type: 'part.moved', payload: { from: `${yy}GTL`, to: `${yy1}GTL`, to_id: tl } });
     expect((await admin.get(inv(ws, 'tree'))).body.used).toEqual({ [tl]: 1 });
     // Moving within the year too, and the number still finds it.
     expect((await editor.post(inv(ws, `parts/${c.id}/category`), { category_id: st })).body.summary.category_code).toBe(`${yy1}LST`);
-    expect((await editor.get(inv(ws, `ipn/C_${n(c)}`))).body.part_id).toBe(c.id);
+    expect((await editor.get(inv(ws, `ipn/C${n(c)}`))).body.part_id).toBe(c.id);
   });
 
   it('IPN-06 category codes change freely; a category in use stays and stays a leaf', async () => {

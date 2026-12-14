@@ -155,9 +155,9 @@
     feedback.toast(err || 'Code lengths saved', err ? 'error' : undefined);
   }
 
-  let scheme = $state({ designed_letter: '', catalogue_letter: '', raw_letter: 'M', mix_letter: 'R', number_width: 5 });
+  let scheme = $state({ designed_letter: '', catalogue_letter: '', raw_letter: 'M', mix_letter: 'R', number_width: 5, procedure_letter: 'P' });
   $effect(() => {
-    if (settings) scheme = { ...settings.scheme };
+    if (settings) scheme = { ...settings.scheme, procedure_letter: settings.scheme.procedure_letter ?? 'P' };
   });
   async function saveScheme(e: SubmitEvent) {
     e.preventDefault();
@@ -248,7 +248,7 @@
         </nav>
       {/snippet}
       {#snippet meta()}
-        Part numbers look like <span class="mono">{settings!.scheme.designed_letter}_{'1'.padStart(settings!.scheme.number_width, '0')}_A · {String(settings!.year).padStart(2, '0')}LAV</span>: kind, number and revision, then the category (year and codes) beside it. A part can move to another category; its number stays.
+        Part numbers look like <span class="mono">{settings!.scheme.designed_letter}{'1'.padStart(settings!.scheme.number_width, '0')}A · {String(settings!.year).padStart(2, '0')}LAV</span>: kind, number and revision, then the category (year and codes) beside it. A part can move to another category; its number stays.
         {settings!.parts} of {settings!.max_number.toLocaleString()} numbers used.
       {/snippet}
     </PageHeader>
@@ -330,14 +330,15 @@
       <h2>Part number format</h2>
       <form class="card stack" onsubmit={saveScheme}>
         <div class="row wrap">
-          <label>Designed letter <input class="mono short" bind:value={scheme.designed_letter} maxlength="1" disabled={settings.parts > 0} /></label>
-          <label>Catalogue letter <input class="mono short" bind:value={scheme.catalogue_letter} maxlength="1" disabled={settings.parts > 0} /></label>
+          <label>Designed letter <input class="mono short" bind:value={scheme.designed_letter} maxlength="1" disabled={settings.next_number > 1} /></label>
+          <label>Catalogue letter <input class="mono short" bind:value={scheme.catalogue_letter} maxlength="1" disabled={settings.next_number > 1} /></label>
           <label>Material letter <input class="mono short" bind:value={scheme.raw_letter} maxlength="1" disabled={!!settings.raw_parts} /></label>
           <label>Recipe letter <input class="mono short" bind:value={scheme.mix_letter} maxlength="1" disabled={!!settings.mix_parts} /></label>
-          <label>Number digits <input class="short" type="number" min="4" max="6" bind:value={scheme.number_width} disabled={settings.parts > 0} /></label>
+          <label>Procedure letter <input class="mono short" bind:value={scheme.procedure_letter} maxlength="1" disabled={!!settings.procedures} /></label>
+          <label>Number digits <input class="short" type="number" min="4" max="6" bind:value={scheme.number_width} disabled={settings.next_number > 1} /></label>
         </div>
-        {#if settings.parts > 0}<p class="small muted">Fixed once the first part exists{[!settings.raw_parts && 'the material letter until the first material', !settings.mix_parts && 'the recipe letter until the first recipe'].filter(Boolean).map((s, i) => `${i ? ' and ' : ', except '}${s}`).join('')}.</p>{/if}
-        {#if !settings.parts || !settings.raw_parts || !settings.mix_parts}<div class="row"><button class="button">Save format</button></div>{/if}
+        {#if settings.next_number > 1}<p class="small muted">Fixed once the first part or procedure is numbered{[!settings.raw_parts && 'the material letter until the first material', !settings.mix_parts && 'the recipe letter until the first recipe', !settings.procedures && 'the procedure letter until the first procedure'].filter(Boolean).map((s, i) => `${i ? ' and ' : ', except '}${s}`).join('')}.</p>{/if}
+        {#if settings.next_number <= 1 || !settings.raw_parts || !settings.mix_parts || !settings.procedures}<div class="row"><button class="button">Save format</button></div>{/if}
       </form>
 
       <h2>Year stamp</h2>

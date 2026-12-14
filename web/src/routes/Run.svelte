@@ -25,6 +25,7 @@
   import CommentThread from '../lib/run/CommentThread.svelte';
   import { RunConnection, type PreviewSetup } from '../lib/run/connection.svelte';
   import { runExtraName, runSerial } from '../lib/run/title';
+  import { runNumber } from '../lib/numbers';
   import HistoryDialog from '../lib/run/HistoryDialog.svelte';
   import VerificationInput from '../lib/run/VerificationInput.svelte';
   import { navigate, router } from '../lib/router.svelte';
@@ -536,7 +537,7 @@
         {#if run!.state.inactive}<span class="tag">{completed ? 'Inactive' : 'Cancelled'}</span>{/if}
       {/snippet}
       {#snippet meta()}
-        {#if runExtraName(summary!, run!.state.name)}<strong>{runExtraName(summary!, run!.state.name)}</strong>&nbsp;·&nbsp;{/if}Started {formatTime(summary!.created_ms)} by {summary!.creator_name}
+        {#if runNumber(summary!)}<span class="mono" data-testid="run-number">{runNumber(summary!)}</span>&nbsp;·&nbsp;{/if}{#if runExtraName(summary!, run!.state.name)}<strong>{runExtraName(summary!, run!.state.name)}</strong>&nbsp;·&nbsp;{/if}Started {formatTime(summary!.created_ms)} by {summary!.creator_name}
         {#if deadlineText}&nbsp;· Due {deadlineText}{/if}
         {#if run!.state.assignees.length}&nbsp;· Assigned to {run!.state.assignees.map((a) => conn.name(a)).join(', ')}{/if}
       {/snippet}

@@ -31,6 +31,8 @@ export interface RunSummary {
   updated_ms: number;
   /** RUN-24: the category it's filed under (its procedure's when it started); `null`: not filed. */
   category_id: string | null;
+  /** PROC-04: its procedure's number (`P00001`); the run is `P00001A RN3` (RUN-03b). */
+  procedure_code?: string | null;
 }
 
 export type NodeStatus =

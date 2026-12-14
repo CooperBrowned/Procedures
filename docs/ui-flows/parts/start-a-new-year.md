@@ -21,7 +21,7 @@ Start: a team member's `/`.
 3. Confirmation **Start year 27?** ("This year’s categories are copied to the new year, and the 26
    tree becomes read-only… This can’t be undone.") → **Start new year**.
 4. The page now shows the year-27 tree, editable. A **Year** dropdown appears for looking at older
-   trees. Parts filed in 26 keep showing their 26 codes (`S_00012_A · 26LAV`) until moved.
+   trees. Parts filed in 26 keep showing their 26 codes (`S00012A · 26LAV`) until moved.
 
 **Change a part's category (editor)**
 

@@ -109,6 +109,9 @@ export interface ListItem {
   updated_ms: number;
   /** PROC-03: the category it's filed under (`null`: not filed). */
   category_id: string | null;
+  /** PROC-04: its number (`P00001`) and current revision (latest locked, else the draft). */
+  code?: string | null;
+  letter?: string | null;
 }
 
 /** A search hit says where it lives (UI-07). A workspace's own list leaves these out. */
@@ -153,6 +156,9 @@ export interface ProcedureDetail {
   role: Role;
   /** PROC-03 */
   category_id: string | null;
+  /** PROC-04: `P00001` (each revision adds its letter), and numbers it had in other workspaces. */
+  code: string | null;
+  former_codes: string[];
   workspace: WsInfo | null;
   revisions: RevisionSummary[];
 }

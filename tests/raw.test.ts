@@ -35,7 +35,7 @@ describe('Raw material (RAW-01..08)', () => {
     const { c, ws, raw, add } = await setup();
     const al = await raw('6061-T6 bar', 'block');
     expect(al).toMatchObject({ kind: 'raw', shape: 'block', tracking: 'lot', form: 'count' });
-    expect(al.filings[0].ipn).toBe('M_00001');
+    expect(al.filings[0].ipn).toBe('M00001');
     expect(al.revisions).toEqual([]);
     // IPN-01: it has no category of its own, only (RAW-13) the one its pieces default to.
     const yy = String((await c.get(inv(ws, 'tree'))).body.tree.year).padStart(2, '0');
@@ -56,9 +56,9 @@ describe('Raw material (RAW-01..08)', () => {
     // A copy needs no category, and keeps the default.
     const copy = await c.post(inv(ws, `parts/${al.id}/copy`), { name: '7075 bar' });
     expect(copy.status).toBe(201);
-    expect(copy.body.summary).toMatchObject({ ipn: 'M_00002', category_code: null });
+    expect(copy.body.summary).toMatchObject({ ipn: 'M00002', category_code: null });
     expect(copy.body.part.piece_category).toMatchObject({ category_id: 'm-al' });
-    expect((await c.post(inv(ws, `parts/${copy.body.part.id}/void`), { ipn: 'M_00002', reason: 'test copy' })).status).toBe(200);
+    expect((await c.post(inv(ws, `parts/${copy.body.part.id}/void`), { ipn: 'M00002', reason: 'test copy' })).status).toBe(200);
     // No shape, or a shape on another kind: refused.
     expect((await c.post(inv(ws, 'parts'), { kind: 'raw', name: 'x', category_id: 'm-al', form: 'count', tracking: 'lot' })).status).toBe(400);
     expect((await c.post(inv(ws, 'parts'), { kind: 'catalogue', name: 'x', category_id: 'm-al', form: 'count', tracking: 'none', shape: 'round' })).status).toBe(400);

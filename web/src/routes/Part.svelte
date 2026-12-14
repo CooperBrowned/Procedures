@@ -156,7 +156,14 @@
   // Only each procedure's newest revision that uses the part; older ones are on the procedure's page.
   const users = $derived([...new Map(procs.filter((p) => p.role !== 'output').map((p) => [`${p.procedure_id}:${p.role}`, p])).values()]);
   // Numbers from the system it was imported from, for the revision on screen (read-only).
-  const formerIpns = $derived((part?.former_ipns ?? []).filter((f) => !f.revision_id || f.revision_id === rev?.id).map((f) => f.ipn));
+  // The same number with underscores (written that way before v0.3) still finds it, but isn't
+  // worth showing as a different one.
+  const bare = (ipn: string) => ipn.replaceAll('_', '').toUpperCase();
+  const formerIpns = $derived(
+    (part?.former_ipns ?? [])
+      .filter((f) => (!f.revision_id || f.revision_id === rev?.id) && bare(f.ipn) !== bare(rev ? rev.ipn : (detail?.summary.ipn ?? '')))
+      .map((f) => f.ipn),
+  );
   const canCreateProcedure = $derived(canEdit);
   let buildDialog = $state(false);
   const newBuildProcedure = () => (buildDialog = true);

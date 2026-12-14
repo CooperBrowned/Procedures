@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-// IPN-01: a part number is the kind, the number and the revision (S_00001_A); its category is
+// IPN-01: a part number is the kind, the number and the revision (S00001A); its category is
 // written beside it (· 27LAV) and can change without the number changing, with new labels offered.
 
 async function api(page: Page, method: string, path: string, body?: unknown) {
@@ -39,7 +39,7 @@ test('ipn_01 a part moves category and keeps its number', async ({ page }) => {
 
   // The number, with its category beside it, on the page and in the list.
   await page.goto(`/w/${ws}/parts/${fin.id}`);
-  await expect(page.getByTestId('ipn')).toHaveText('C_00001');
+  await expect(page.getByTestId('ipn')).toHaveText('C00001');
   await expect(page.getByTestId('part-category')).toHaveText(`· ${yy}LAV`);
   await page.goto(`/w/${ws}/parts?q=fin`);
   await expect(page.getByRole('link', { name: /Fin blank/ }).getByTestId('part-category')).toHaveText(`· ${yy}LAV`);
@@ -49,13 +49,13 @@ test('ipn_01 a part moves category and keeps its number', async ({ page }) => {
   await page.getByRole('button', { name: 'More actions' }).first().click();
   await page.getByRole('menuitem', { name: 'Change category…' }).click();
   const dlg = page.getByRole('dialog', { name: 'Change category' });
-  await expect(dlg).toContainText(`C_00001 keeps its number; ${yy}LAV beside it changes.`);
+  await expect(dlg).toContainText(`C00001 keeps its number; ${yy}LAV beside it changes.`);
   await dlg.getByRole('combobox', { name: 'Category', exact: true }).selectOption({ label: 'C · Composites' });
   await dlg.getByRole('combobox', { name: 'Category, level 2' }).selectOption({ label: 'AS · Aerostructures' });
   await shot(page, '26-change-category');
   expect(await noSideScroll(page)).toBe(true);
   await dlg.getByRole('button', { name: 'Move' }).click();
-  await expect(dlg.getByTestId('moved')).toContainText(`C_00001 · ${yy}CAS is now in Composites › Aerostructures.`);
+  await expect(dlg.getByTestId('moved')).toContainText(`C00001 · ${yy}CAS is now in Composites › Aerostructures.`);
   await expect(dlg.getByTestId('moved')).toContainText(`Labels already printed say ${yy}LAV. Print new ones for the part and its 1 stock item`);
   await shot(page, '27-moved-reprint');
   await dlg.getByRole('button', { name: 'Print new labels' }).click();
@@ -63,7 +63,7 @@ test('ipn_01 a part moves category and keeps its number', async ({ page }) => {
   await labels.getByLabel('Label size').selectOption({ label: 'Avery 5160 sheet (30 per page)' });
   await expect(labels).toContainText('2 labels on 1 sheet(s).');
   await page.keyboard.press('Escape');
-  await expect(page.getByTestId('ipn')).toHaveText('C_00001');
+  await expect(page.getByTestId('ipn')).toHaveText('C00001');
   await expect(page.getByTestId('part-category')).toHaveText(`· ${yy}CAS`);
 
   // The history says so, and the stock item shows where it's filed now.
@@ -73,5 +73,5 @@ test('ipn_01 a part moves category and keeps its number', async ({ page }) => {
   await page.keyboard.press('Escape');
   const item = (await api(page, 'GET', inv(`stock?part=${fin.id}`))).body[0];
   await page.goto(`/w/${ws}/stock/${item.item.id}`);
-  await expect(page.getByTestId('item-code')).toHaveText(`C_00001 · ${yy}CAS · LT1`);
+  await expect(page.getByTestId('item-code')).toHaveText(`C00001 · ${yy}CAS · LT1`);
 });

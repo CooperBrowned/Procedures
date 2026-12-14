@@ -1356,6 +1356,8 @@ impl WorkspaceRoom {
                 }
             }
             (Method::Post, ["internal", "make", rest]) if internal => match *rest {
+                // PROC-04: number the workspace's procedures that have none yet.
+                "number_procedures" => reply(&json!({ "numbered": self.number_procedures(&settings.workspace_id).await? }), 200),
                 // PROC-03, RUN-24: procedures and runs are filed in the current tree.
                 "category" => {
                     #[derive(Deserialize)]

@@ -20,7 +20,7 @@ Assumed start: the workspace page (`/w/<id>`, `Workspace.svelte`).
 
 The page, top to bottom:
 
-- An example part number ("Part numbers look like S_00001_A · 27LAV…") and "N of M numbers used".
+- An example part number ("Part numbers look like S00001A · 27LAV…") and "N of M numbers used".
 - **Year NN**, with a year dropdown once there's more than one.
 - **Code length per level** (e.g. "1, 2"). Always editable: codes are not part of part numbers.
 - The category tree: per row a **Code** and **Name**, **Add sub-category**, **Parameters (n)**, **×**.

@@ -17,7 +17,7 @@ Start: a team member's `/` (Home, titled **Personal**, error where the procedure
 3. **Kind**: tap **Catalogue**. The default is **Designed**. What each means is only in a tooltip.
 4. **Name**.
 5. **Category**: cascading dropdowns, one per level (`CategoryPicker.svelte`). The number appears:
-   "Will be **C_00001 · 26GCH**". If the list was filtered to a leaf, it's pre-picked.
+   "Will be **C00001 · 26GCH**". If the list was filtered to a leaf, it's pre-picked.
 6. If the category has templates, **Parameters this category asks for (optional)**.
 7. No unit form: a catalogue part is counted (PART-02). A bought liquid is a **Raw material**, chosen as **Liquid** beside the shapes (RAW-15).
 8. **Manufacturer**, **Manufacturer part number**.
@@ -47,7 +47,7 @@ Start: a team member's `/` (Home, titled **Personal**, error where the procedure
    manufacturer and MPN, no revisions") and **Made here** ("designed part: revisions and a BOM").
    The last kind used on this device is preselected.
 3. For Bought: **Name**, **Manufacturer**, **MPN** first. If the MPN matches an existing part, an
-   inline line: "Already here as C_00012 10k 0603. Open it?"
+   inline line: "Already here as C00012 10k 0603. Open it?"
 4. **Category**: pre-picked from the list's filter, else the last one used. Cascading dropdowns stay;
    a type-ahead "Code or name" box above them jumps straight to a leaf.
 5. Collapsed **Where to buy (optional)**: supplier, SKU, link, pack size and pack price, with the

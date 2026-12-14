@@ -7,7 +7,7 @@ export interface LabelData {
   id: string;
   /** The short link the QR code opens (LBL-01). */
   url: string;
-  /** The part number, which carries the revision (`S_00012_A`), so no revision line is printed. */
+  /** The part number, which carries the revision (`S00012A`), so no revision line is printed. */
   ipn: string;
   /** What tells this one apart from others with the same IPN: a serial, lot or piece (`SN1`,
    * `LT3-1`). IPN and code are what's needed to look it up, so each gets a line of its own. */

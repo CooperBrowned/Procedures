@@ -75,10 +75,10 @@ test('part_22 categories, a designed part, live editing and locking', async ({ b
   await dlg.getByRole('button', { name: 'Create' }).click();
   await expect(dlg.getByText('Choose Designed, Catalogue, Raw material or Recipe.')).toBeVisible();
   await dlg.getByRole('button', { name: 'Designed' }).click();
-  await expect(admin.getByText(/Will be S_00001_A · \d\dLAV/)).toBeVisible();
+  await expect(admin.getByText(/Will be S00001A · \d\dLAV/)).toBeVisible();
   await admin.getByRole('button', { name: 'Create' }).click();
   await expect(admin.getByRole('heading', { name: 'Flight computer' })).toBeVisible();
-  await expect(admin.getByTestId('ipn')).toHaveText('S_00001_A');
+  await expect(admin.getByTestId('ipn')).toHaveText('S00001A');
   await expect(admin.getByTestId('part-category')).toHaveText(/^\s*· \d\dLAV$/);
   const partPath = new URL(admin.url()).pathname;
   await axe(admin);
@@ -198,7 +198,7 @@ test('part_09 a catalogue part with a supplier; the part-number diagram (IPN-10,
   await expect(dlg.getByRole('combobox', { name: 'Category, level 2' })).toHaveCount(0);
   await dlg.getByRole('combobox', { name: 'Category', exact: true }).selectOption({ label: 'G · Ground' });
   await dlg.getByRole('combobox', { name: 'Category, level 2' }).selectOption({ label: 'CH · Chemicals' });
-  await expect(dlg.getByText(/Will be C_00001 · \d\dGCH$/)).toBeVisible();
+  await expect(dlg.getByText(/Will be C00001 · \d\dGCH$/)).toBeVisible();
   // PART-02: a catalogue part is counted: no unit form to choose.
   await expect(dlg.getByRole('group', { name: 'Unit form' })).toHaveCount(0);
   await dlg.getByRole('button', { name: 'Create' }).click();
@@ -224,7 +224,7 @@ test('part_09 a catalogue part with a supplier; the part-number diagram (IPN-10,
   await page.getByRole('menuitem', { name: 'Copy to a new part' }).click();
   const copy = page.getByRole('dialog');
   await expect(copy.getByLabel('Name')).toHaveValue('Copy of Rivet nut M4');
-  await expect(copy.getByText(/Will be C_00002 · \d\dGCH$/)).toBeVisible();
+  await expect(copy.getByText(/Will be C00002 · \d\dGCH$/)).toBeVisible();
   await copy.getByLabel('Name').fill('Rivet nut M5');
   await copy.getByRole('button', { name: 'Create' }).click();
   await expect(page.getByRole('heading', { name: 'Rivet nut M5' })).toBeVisible();
@@ -235,7 +235,7 @@ test('part_09 a catalogue part with a supplier; the part-number diagram (IPN-10,
   const again = page.getByRole('dialog');
   await expect(again.getByRole('button', { name: 'Catalogue' })).toHaveAttribute('aria-pressed', 'false');
   await again.getByRole('button', { name: 'Catalogue' }).click();
-  await expect(again.getByText(/Will be C_00003 · \d\dGCH$/)).toBeVisible();
+  await expect(again.getByText(/Will be C00003 · \d\dGCH$/)).toBeVisible();
   await again.getByLabel('Name').fill('Rivet nut M6');
   await again.getByLabel('Supplier').fill('Glue Barn');
   await again.getByLabel('Price (USD)').fill('12');

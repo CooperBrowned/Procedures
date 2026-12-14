@@ -10,7 +10,7 @@ const label: LabelData = {
   kind: 'item',
   id: 'x',
   url: 'https://procedures.example.test/q/ab3k9mzt',
-  ipn: 'S_00002_A',
+  ipn: 'S00002A',
   code: 'SN1',
   name: 'Battery pack <4S> & harness',
   extra: '27EPW',
@@ -40,7 +40,7 @@ describe('labels (LBL-01..03)', () => {
     const size = sizeOf('dk62');
     const svg = toSvg(pages([label], size));
     expect(svg).toContain('width="62mm" height="29mm"');
-    expect(svg).toContain('>S_00002_A<');
+    expect(svg).toContain('>S00002A<');
     expect(svg).toContain('>SN1<');
     expect(svg).toContain('>27EPW<');
     expect(svg).not.toContain('Rev ');
@@ -63,7 +63,7 @@ describe('labels (LBL-01..03)', () => {
     const entries = pdf.slice(xref).split('\n').slice(3).filter((l) => / n $/.test(l));
     entries.forEach((e, i) => expect(pdf.slice(Number(e.slice(0, 10)), Number(e.slice(0, 10)) + 12)).toMatch(new RegExp(`^${i + 1} 0 obj`)));
 
-    expect(toText([label])).toBe('S_00002_A\tSN1\tBattery pack <4S> & harness\t27EPW\n');
+    expect(toText([label])).toBe('S00002A\tSN1\tBattery pack <4S> & harness\t27EPW\n');
     expect(toSvg([qrOnlyPage(label.url)])).toContain('width="30mm"');
   });
 
@@ -77,7 +77,7 @@ describe('labels (LBL-01..03)', () => {
   });
 
   it('LBL-03 3D text is a closed mesh at 4 mm cap height and the chosen thickness', () => {
-    expect(textLines(label)).toEqual(['S_00002_A', 'SN1', '27EPW', 'Battery pack <4S> & harness']);
+    expect(textLines(label)).toEqual(['S00002A', 'SN1', '27EPW', 'Battery pack <4S> & harness']);
     const one = triangles(dots(['H']), 0.2);
     const zs = one.flatMap((t) => t.map((p) => p[2]));
     const ys = one.flatMap((t) => t.map((p) => p[1]));

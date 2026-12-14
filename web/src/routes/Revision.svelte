@@ -7,6 +7,7 @@
   import Menu, { type MenuItem } from '../lib/components/Menu.svelte';
   import NoAccess from '../lib/components/NoAccess.svelte';
   import PageHeader from '../lib/components/PageHeader.svelte';
+  import { procedureNumber } from '../lib/numbers';
   import RevisionView from '../lib/components/RevisionView.svelte';
   import RunList from '../lib/components/RunList.svelte';
   import StartRunDialog from '../lib/components/StartRunDialog.svelte';
@@ -255,6 +256,7 @@
         {#if rev!.superseded_by}<span class="tag tag-muted">Superseded by Rev {rev!.superseded_by}</span>{/if}
       {/snippet}
       {#snippet meta()}
+        {#if proc!.code}<span class="mono" data-testid="procedure-number">{procedureNumber(proc!.code, rev!.letter)}</span>{" · "}{/if}
         {#if isDraft}
           Started {formatTime(rev!.created_ms)} · <span class:muted={saveText !== 'All changes saved'}>{saveText}</span>
         {:else}

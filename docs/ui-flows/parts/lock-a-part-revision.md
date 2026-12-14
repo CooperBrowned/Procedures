@@ -28,7 +28,7 @@ Start: a team member's `/`. Find the part: top-bar search → tap (2 taps).
 
 5. **⋯ › Start a new revision** (only when no draft exists). No confirmation. Rev B appears as a
    copy of Rev A, edit mode turns on.
-6. Rev B keeps the part's number (`S_00012_B`) and category, whatever the year stamp; moving
+6. Rev B keeps the part's number (`S00012B`) and category, whatever the year stamp; moving
    it is **⋯ › Change category…** (IPN-01).
 7. An abandoned draft: **Mark inactive** in the revision bar.
 
