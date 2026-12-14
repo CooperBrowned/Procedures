@@ -1356,6 +1356,11 @@ impl WorkspaceRoom {
                 }
             }
             (Method::Post, ["internal", "make", rest]) if internal => match *rest {
+                // SCHED-02/03: a goal's plan.
+                "goal_plan" => match req.json::<super::goals::GoalPlanBody>().await {
+                    Ok(b) => self.goal_plan(settings, b).await,
+                    Err(e) => fail(400, format!("bad goal: {e}")),
+                },
                 // PROC-04: number the workspace's procedures that have none yet.
                 "number_procedures" => reply(&json!({ "numbered": self.number_procedures(&settings.workspace_id).await? }), 200),
                 // PROC-03, RUN-24: procedures and runs are filed in the current tree.

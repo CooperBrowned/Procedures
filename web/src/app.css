@@ -743,6 +743,11 @@ code {
     gap: 0;
   }
 
+  /* SCHED-01: six fit; Schedule is under More here. */
+  .ws-tabs-inner > a.ws-tab-wide {
+    display: none;
+  }
+
   .ws-tabs-inner > a,
   .ws-tabs-inner > .menu {
     flex: 1;
@@ -1625,6 +1630,12 @@ textarea.invalid {
 .tag-warn {
   background: var(--warn-bg);
   color: var(--warn);
+}
+
+/* SCHED-08: a task or goal behind its dates. */
+.tag-late {
+  background: var(--danger-bg);
+  color: var(--danger);
 }
 
 a.tag {

@@ -16,6 +16,7 @@
 //! `lease_denied`, `pong`, `error`.
 
 mod exchange;
+mod goals;
 mod make;
 mod stock;
 

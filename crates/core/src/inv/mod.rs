@@ -15,6 +15,7 @@ pub mod order;
 pub mod part;
 pub mod qty;
 pub mod raw;
+pub mod schedule;
 pub mod serials;
 pub mod stock;
 pub mod units;

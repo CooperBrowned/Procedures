@@ -9,6 +9,7 @@ mod db;
 mod draft_room;
 mod draftdoc;
 mod exchange;
+mod goals;
 mod http;
 mod images;
 mod inventory;
@@ -88,6 +89,13 @@ async fn route(req: Request, env: &Env) -> std::result::Result<Response, ApiErro
         (Method::Post, ["api", "workspaces", "personal"]) => workspaces::create_personal(&req, env).await,
         (Method::Get, ["api", "workspaces", id]) => workspaces::get(&req, env, id).await,
         (Method::Get, ["api", "workspaces", id, "runs"]) => runs::workspace_runs(&req, env, id).await,
+        (Method::Get, ["api", "workspaces", id, "goals"]) => goals::list(&req, env, id).await,
+        (Method::Post, ["api", "workspaces", id, "goals"]) => goals::create(req, env, id).await,
+        (Method::Post, ["api", "workspaces", id, "goals", "plan"]) => goals::preview(req, env, id).await,
+        (Method::Get, ["api", "goals", id]) => goals::get(&req, env, id).await,
+        (Method::Patch, ["api", "goals", id]) => goals::update(req, env, id).await,
+        (Method::Post, ["api", "goals", id, "replan"]) => goals::replan(req, env, id).await,
+        (Method::Patch, ["api", "goals", id, "tasks", tid]) => goals::update_task(req, env, id, tid).await,
         (Method::Get, ["api", "workspaces", id, "drafts"]) => workspaces::drafts(&req, env, id).await,
         (Method::Get, ["api", "workspaces", id, "recent"]) => workspaces::recent(&req, env, id).await,
         (Method::Patch, ["api", "workspaces", id]) => workspaces::update(req, env, id).await,

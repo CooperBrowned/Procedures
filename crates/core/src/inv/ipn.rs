@@ -129,9 +129,14 @@ pub struct Decoded {
     pub mix: bool,
 }
 
+/// SCHED-01: goals are `G00001`, so no part kind or procedures use G. Their tasks are numbered
+/// within the goal, as runs are within a procedure: `G00001 TK2`.
+pub const GOAL_LETTER: char = 'G';
+const RESERVED_LETTERS: [char; 1] = [GOAL_LETTER];
+
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
 pub enum IpnError {
-    #[error("the part kind letters and the procedure letter must be five different capital letters")]
+    #[error("the part kind letters and the procedure letter must be five different capital letters, not G (goals use it)")]
     BadKindLetters,
     #[error("the part number width must be {MIN_NUMBER_WIDTH}–{MAX_NUMBER_WIDTH} digits")]
     BadNumberWidth,
@@ -179,7 +184,7 @@ fn is_code_char(c: char) -> bool {
 
 impl Scheme {
     pub fn validate(&self) -> Result<(), IpnError> {
-        let ok = |c: char| c.is_ascii_uppercase();
+        let ok = |c: char| c.is_ascii_uppercase() && !RESERVED_LETTERS.contains(&c);
         let l = [self.designed_letter, self.catalogue_letter, self.raw_letter, self.mix_letter, self.procedure_letter];
         if !l.iter().all(|&c| ok(c)) || (0..l.len()).any(|i| l[i + 1..].contains(&l[i])) {
             return Err(IpnError::BadKindLetters);
@@ -214,9 +219,15 @@ impl Scheme {
         if !taken.contains(&self.procedure_letter) {
             return false;
         }
-        let free = |c: &char| !taken.contains(c);
+        let free = |c: &char| !taken.contains(c) && !RESERVED_LETTERS.contains(c);
         self.procedure_letter = ('P'..='Z').find(free).or_else(|| ('A'..='Z').find(free)).unwrap_or('P');
         true
+    }
+
+    /// SCHED-01: a goal's number (`G00001`).
+    pub fn goal_number(&self, number: u32) -> Result<String, IpnError> {
+        self.check_number(number)?;
+        Ok(format!("{GOAL_LETTER}{:0w$}", number, w = self.number_width as usize))
     }
 
     /// PROC-04: a procedure's number without its revision (`P00001`).
@@ -606,6 +617,14 @@ mod tests {
         assert!(Scheme { mix_letter: 'm', ..Scheme::default() }.validate().is_err());
         assert!(Scheme { procedure_letter: 'S', ..Scheme::default() }.validate().is_err(), "procedures have their own letter");
         assert_eq!(Scheme::default().procedure_number(12).unwrap(), "P00012");
+        // SCHED-01: G is goals'.
+        assert_eq!(Scheme::default().goal_number(3).unwrap(), "G00003");
+        assert!(Scheme { designed_letter: 'G', ..Scheme::default() }.validate().is_err());
+        assert!(Scheme { procedure_letter: 'T', ..Scheme::default() }.validate().is_ok());
+        let mut s = Scheme { catalogue_letter: 'A', designed_letter: 'B', raw_letter: 'C', mix_letter: 'D', procedure_letter: 'A', ..Scheme::default() };
+        s.procedure_letter = 'A';
+        assert!(s.free_procedure_letter());
+        assert_eq!(s.procedure_letter, 'P');
         let mut s = Scheme { catalogue_letter: 'P', ..Scheme::default() };
         assert!(s.free_procedure_letter());
         assert_eq!(s.procedure_letter, 'Q');

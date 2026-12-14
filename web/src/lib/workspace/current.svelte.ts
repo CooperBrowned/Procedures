@@ -106,7 +106,7 @@ export function workspaceOfPath(path: string): string | null {
   return m ? decodeURIComponent(m[1]!) : null;
 }
 
-export type WsTab = 'home' | 'procedures' | 'runs' | 'parts' | 'stock' | 'more';
+export type WsTab = 'home' | 'procedures' | 'runs' | 'schedule' | 'parts' | 'stock' | 'more';
 
 /** Which workspace tab a path belongs under (§3), or null for pages outside the tabs. */
 export function tabOfPath(path: string): WsTab | null {
@@ -121,6 +121,8 @@ export function tabOfPath(path: string): WsTab | null {
       return 'procedures';
     case 'runs':
       return 'runs';
+    case 'schedule':
+      return 'schedule';
     case 'parts':
       return 'parts';
     case 'stock':
