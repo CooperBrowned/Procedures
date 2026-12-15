@@ -8,7 +8,7 @@
   import PieceFiling from './PieceFiling.svelte';
   import LocationSelect from './LocationSelect.svelte';
   import { lastFiling, recentLocations, useFiling, useLocation, useStockPart } from './remember';
-  import { labelDetail, labelExtra, pieceCode, sizeFrom, sizeText } from './raw';
+  import { labelDetail, labelFields, pieceCode, sizeFrom, sizeText } from './raw';
   import SizeFields from './SizeFields.svelte';
 
   // STK-08: add stock — an amount in any unit the part takes, or packs of a supplier listing;
@@ -246,7 +246,7 @@
       id: it.id,
       ipn: rev?.ipn ?? part.filings.at(-1)?.ipn ?? '',
       name: part.name,
-      code: pieceCode(it), extra: labelExtra(it, filedCodeOf(it)),
+      code: pieceCode(it), ...labelFields(it, filedCodeOf(it)),
       detail: labelDetail(it),
     }))}
   />

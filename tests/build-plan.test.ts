@@ -53,8 +53,9 @@ describe('build timeline (BOM-09)', () => {
     expect(byPart(rows, board.id).maker.procedure_id).toBe(populate.procedureId);
     expect(byPart(rows, fc.id)).toMatchObject({ kind: 'make', runs: 2, hours: '12', days: 2, start: '2027-01-21', end: '2027-01-23', critical: true });
     expect(byPart(rows, fc.id).maker).toMatchObject({ procedure_id: assemble.procedureId, code: expect.stringMatching(/^P\d{5}$/) });
-    // The MCU has no lead time: flagged, counted as none, not on the longest chain.
-    expect(byPart(rows, mcu.id)).toMatchObject({ kind: 'buy', days: 0, critical: false, flags: ['no_lead_time'] });
+    // The MCU has no lead time: flagged and assumed two weeks, as long as the PCB, so it's on the
+    // longest chain too.
+    expect(byPart(rows, mcu.id)).toMatchObject({ kind: 'buy', days: 14, end: '2027-01-18', critical: true, flags: ['no_lead_time'] });
     // Screws are in stock: ready today.
     expect(byPart(rows, screw.id)).toMatchObject({ kind: 'stock', need: '8', in_stock: '8', start: '2027-01-04', end: '2027-01-04' });
     // Without counting stock the screws are bought too (no lead time either).

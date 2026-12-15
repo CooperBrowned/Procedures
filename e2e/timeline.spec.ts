@@ -80,11 +80,11 @@ test('bom_09 a part page shows how long it takes to build from today', async ({ 
   await expect(section.getByRole('heading', { name: 'Build timeline' })).toBeVisible();
   // PCB 14 days → board 3 days (its lead time beats 10 h) → assembly 1 day (6 h): 18 days.
   await expect(page.getByTestId('timeline-summary')).toContainText('18 days');
-  await expect(page.getByTestId('timeline-summary')).toContainText('16 h hands-on');
+  await expect(page.getByTestId('timeline-summary')).toContainText('Hands-on16 h');
   const rows = page.getByTestId('timeline-row');
   await expect(rows).toHaveCount(5);
   await expect(rows.nth(0)).toContainText('Flight computer');
-  await expect(rows.nth(0)).toContainText(/P\d{5}A × 1 run · 6 h hands-on · 1 d/);
+  await expect(rows.nth(0)).toContainText(/P\d{5}A × 1 run · 6 h hands-on/);
   await expect(rows.filter({ hasText: 'Flight computer PCB' })).toContainText('Buy 1 · 14 d lead time');
   await expect(rows.filter({ hasText: 'M3 screw' })).toContainText('4 in stock');
   // The longest chain: assembly, board, PCB; the MCU (5 days) and screws aren't on it.
@@ -107,5 +107,13 @@ test('bom_09 a part page shows how long it takes to build from today', async ({ 
   // Not counting stock: the screws are bought too.
   await section.getByLabel('Use stock on hand').uncheck();
   await expect(rows.filter({ hasText: 'M3 screw' })).toContainText('Buy 8');
-  await expect(section).toContainText('M3 screw has no lead time: counted as ready today.');
+  await expect(section).toContainText('M3 screw has no lead time: assumed 2 weeks.');
+  await expect(rows.filter({ hasText: 'M3 screw' })).toContainText('14 d lead time (assumed)');
+  if (process.env.AUDIT) {
+    // A long one, past what fits: the days scroll under the names.
+    await api(page, 'PATCH', inv(`parts/${pcb.id}`), { field: 'lead_days', value: '75' });
+    await expect(page.getByTestId('timeline-summary')).toContainText('80 days');
+    await section.screenshot({ path: `ui-audit-shots/timeline-long-${test.info().project.name}.png` });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  }
 });

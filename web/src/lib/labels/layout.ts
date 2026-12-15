@@ -10,11 +10,16 @@ export interface LabelData {
   /** The part number, which carries the revision (`S00012A`), so no revision line is printed. */
   ipn: string;
   /** What tells this one apart from others with the same IPN: a serial, lot or piece (`SN1`,
-   * `LT3-1`). IPN and code are what's needed to look it up, so each gets a line of its own. */
+   * `LT3-1`). IPN and code are what's needed to look it up: together, big, on the first line. */
   code?: string | null;
   name: string;
-  /** Nice to have, under those: the category or filing (`27CAS`), a piece's own name and size;
-   * a location's path. */
+  /** The category or filing (`27CAS`), before the name on the second line. */
+  category?: string | null;
+  /** A raw piece's size at fixed digits (`1.000×2.000×4.000 in`): a line of its own, never cut. */
+  dims?: string | null;
+  /** A piece's own name (STK-17). */
+  piece?: string | null;
+  /** A location's path. */
   extra?: string | null;
   /** A last small line where there's room: a raw piece's supplier and date received (RAW-07). */
   detail?: string | null;
@@ -93,6 +98,39 @@ function wrap(text: string, size: number, width: number, lines: number): string[
   return out;
 }
 
+/** What a label line is for; each layout picks its sizes from it. */
+export type LineRole = 'key' | 'meta' | 'dims' | 'small';
+
+export interface LabelLine {
+  text: string;
+  role: LineRole;
+  /** Shrunk to fit, never cut: what looks it up, and a size. The rest is cut with an ellipsis. */
+  keep: boolean;
+  mono: boolean;
+  bold: boolean;
+  /** May run on to more lines when there's room left after the lines under it. */
+  wrap: boolean;
+}
+
+/**
+ * LBL-02: what a label says, by priority. First, big and bold, the IPN (which carries the
+ * revision) and the serial, lot or piece together (`M00003 LT1`): those look it up. Then smaller:
+ * the category and the part's name; a raw piece's size on a line of its own at fixed digits;
+ * the piece's own name; where it came from. Lines that don't fit are left off from the bottom.
+ * A location: its name, then its path.
+ */
+export function labelLines(l: LabelData): LabelLine[] {
+  const line = (text: string, role: LineRole, o: Partial<LabelLine> = {}): LabelLine => ({ text, role, keep: false, mono: false, bold: false, wrap: false, ...o });
+  if (!l.ipn) return [line(l.name, 'key', { bold: true }), ...(l.extra ? [line(l.extra, 'meta', { wrap: true })] : [])];
+  const out = [line([l.ipn, l.code].filter(Boolean).join(' '), 'key', { keep: true, mono: true, bold: true })];
+  // The name runs on into whatever room the lines under it leave.
+  out.push(line([l.category, l.name].filter(Boolean).join(' · '), 'meta', { wrap: true }));
+  if (l.dims) out.push(line(l.dims, 'dims', { keep: true, mono: true }));
+  if (l.piece) out.push(line(l.piece, 'small'));
+  if (l.detail) out.push(line(l.detail, 'small'));
+  return out;
+}
+
 function qrShapes(url: string, x: number, y: number, side: number): Shape[] {
   const m = qrMatrix(url);
   const quiet = 2; // modules of margin inside `side`
@@ -100,32 +138,33 @@ function qrShapes(url: string, x: number, y: number, side: number): Shape[] {
   return qrRuns(m).map((r) => ({ t: 'rect' as const, x: x + (r.x + quiet) * cell, y: y + (r.y + quiet) * cell, w: r.w * cell, h: cell }));
 }
 
-/** One label at (x, y): QR on the left; on the right the IPN and code, then the nice-to-haves. */
+/** One label at (x, y): QR on the left; on the right `labelLines`, top down. */
 export function labelShapes(l: LabelData, size: Size, x = 0, y = 0, qr = true): Shape[] {
   const pad = Math.min(2, size.h * 0.08);
   const side = qr ? size.h - pad * 2 : 0;
   const tx = x + pad + (qr ? side + pad : 0);
   const tw = size.w - (tx - x) - pad;
   const scale = size.h / 29;
-  const big = 4.2 * scale;
-  const small = 3 * scale;
+  const SIZE: Record<LineRole, number> = { key: 4.6 * scale, meta: 3 * scale, dims: 3 * scale, small: 2.7 * scale };
   const shapes: Shape[] = qr ? qrShapes(l.url, x + pad, y + pad, side) : [];
-  let cy = y + pad + big;
-  const line = (text: string, s: number, bold: boolean, mono: boolean) => {
-    shapes.push({ t: 'text', x: tx, y: cy, size: s, bold, mono, text: fit(text, s, tw, mono) });
-    cy += s * 1.3;
-  };
-  // The IPN is what people read off a shelf: shrink it to fit rather than cut it.
-  const shrink = (t: string, s: number) => Math.max(small * 0.8, Math.min(s, tw / (t.length * MONO_ADVANCE)));
-  if (l.ipn) line(l.ipn, shrink(l.ipn, big), true, true);
-  else line(l.name, big, true, false);
-  if (l.code) line(l.code, shrink(l.code, big * 0.85), true, true);
-  if (l.extra) line(l.extra, small, false, false);
-  // The name gets whatever lines are left, up to two (one when there's a detail line after it).
-  const room = Math.floor((y + size.h - pad - cy) / (small * 1.3)) + 1;
-  const detail = l.detail && room >= 2 ? l.detail : null;
-  if (l.ipn) for (const w of wrap(l.name, small, tw, Math.max(1, Math.min(detail ? 1 : 2, room - (detail ? 1 : 0))))) line(w, small, false, false);
-  if (detail) line(detail, small * 0.9, false, false);
+  const bottom = y + size.h - pad;
+  let cy = y + pad;
+  const lines = labelLines(l);
+  lines.forEach((ln, i) => {
+    // What's kept shrinks to fit the width rather than being cut.
+    const s = ln.keep ? Math.max(SIZE.small * 0.8, Math.min(SIZE[ln.role], tw / (ln.text.length * (ln.mono ? MONO_ADVANCE : ADVANCE)))) : SIZE[ln.role];
+    if (cy + s > bottom + 0.01) return;
+    // A wrapping line takes up to three lines, as long as what's left still fits after it.
+    const after = lines.slice(i + 1).reduce((h, n) => h + SIZE[n.role] * 1.3, 0);
+    const room = ln.wrap ? Math.max(1, Math.min(3, Math.floor((bottom - cy - after + s * 0.3) / (s * 1.3)))) : 1;
+    const parts = ln.keep ? [ln.text] : wrap(ln.text, s, tw, room);
+    for (const t of parts) {
+      if (cy + s > bottom + 0.01) break;
+      cy += s;
+      shapes.push({ t: 'text', x: tx, y: cy, size: s, bold: ln.bold, mono: ln.mono, text: ln.keep ? t : fit(t, s, tw, ln.mono) });
+      cy += s * 0.3;
+    }
+  });
   return shapes;
 }
 
@@ -189,5 +228,5 @@ export function toSvg(ps: Page[]): string {
 
 /** LBL-02 .txt: IPN, code, name and the rest, tab-separated, one label per line. */
 export function toText(labels: LabelData[]): string {
-  return labels.map((l) => [l.ipn, l.code ?? '', l.name, l.extra ?? '', ...(l.detail ? [l.detail] : [])].map((x) => x.replace(/[\t\r\n]+/g, ' ')).join('\t')).join('\n') + '\n';
+  return labels.map((l) => [l.ipn, l.code ?? '', l.name, [l.category, l.piece, l.dims, l.extra].filter(Boolean).join(' · '), ...(l.detail ? [l.detail] : [])].map((x) => x.replace(/[\t\r\n]+/g, ' ')).join('\t')).join('\n') + '\n';
 }

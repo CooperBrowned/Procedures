@@ -34,7 +34,7 @@
   import { formatTime } from '../lib/time';
   import { confirmAction, feedback, toast } from '../lib/ui/feedback.svelte';
   import { fitToViewport } from '../lib/ui/fit';
-  import { labelDetail, labelExtra, pieceCode, sizeShort } from '../lib/inventory/raw';
+  import { labelDetail, labelFields, pieceCode, sizeShort } from '../lib/inventory/raw';
 
   let {
     id,
@@ -115,7 +115,7 @@
         id: v.item.id,
         ipn: v.ipn,
         name: v.part?.name ?? 'Part',
-        code: pieceCode(v.item), extra: labelExtra(v.item, v.filed_code),
+        code: pieceCode(v.item), ...labelFields(v.item, v.filed_code),
         detail: labelDetail(v.item),
       }));
       labelsOpen = true;

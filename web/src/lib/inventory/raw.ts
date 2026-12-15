@@ -245,13 +245,33 @@ export function pieceCode(it: { serial: string | null; lot: string | null; piece
   return it.serial ?? (it.lot ? (it.piece ? `${it.lot}-${it.piece}` : it.lot) : null);
 }
 
-/** LBL-02: the nice-to-have line under an item label's IPN and code: where it's filed (`27CAS`),
- * its own name (STK-17) and, for a raw piece, its size (RAW-07). The code has its own line. */
-export function labelExtra(
-  it: { serial: string | null; lot: string | null; piece?: number | null; size?: Size | null; name?: string | null },
+/** LBL-02: a size for a label: inches to a fixed three decimals and no spaces, so every size of
+ * a shape prints the same width (`1.000×2.000×4.000 in`, `Ø1.000×36.000 in`,
+ * `Ø1.000×0.065w×12.000 in` for a tube: OD, wall, length). */
+export function sizeFixed(s: Size): string {
+  const i = (mm: string | number) => (Number(mm) / 25.4).toFixed(3);
+  switch (s.shape) {
+    case 'block':
+      return `${i(s.l)}×${i(s.w)}×${i(s.h)} in`;
+    case 'round':
+      return `Ø${i(s.d)}×${i(s.l)} in`;
+    case 'tube':
+      return `Ø${i(s.od)}×${i(s.wall)}w×${i(s.l)} in`;
+    case 'plate':
+    case 'sheet': {
+      const b = outlineBox(s.outline);
+      return `${b.rect ? '' : 'L '}${i(b.l)}×${i(b.w)}${s.shape === 'plate' ? `×${i(s.t)}` : ''} in`;
+    }
+  }
+}
+
+/** LBL-02: what an item label says under its IPN and code: where it's filed (`27CAS`), its own
+ * name (STK-17) and, for a raw piece, its size (RAW-07), each laid out by the label. */
+export function labelFields(
+  it: { size?: Size | null; name?: string | null },
   filedCode?: string | null,
-): string | null {
-  return [filedCode, it.name?.trim(), it.size ? sizeShort(it.size) : null].filter(Boolean).join(' · ') || null;
+): { category: string | null; piece: string | null; dims: string | null } {
+  return { category: filedCode?.trim() || null, piece: it.name?.trim() || null, dims: it.size ? sizeFixed(it.size) : null };
 }
 
 /** RAW-07: and, on labels with room, where it came from and when. */

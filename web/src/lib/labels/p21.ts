@@ -2,7 +2,7 @@
 // speaks a TSPL-like text protocol: a job is `SIZE`/`GAP`/`DENSITY`/`CLS`, then `BITMAP` with
 // one bit per dot (1 = white, 0 = black), then `PRINT`. Protocol facts from the public
 // reverse-engineering notes (github.com/merlinschumacher/nelko-p21-print), checked on a P21.
-import type { LabelData } from './layout';
+import { labelLines, type LabelData, type LineRole } from './layout';
 import { qrMatrix } from './qr';
 
 /** The head is 96 dots (12 mm at 203 dpi) across the 14 mm tape; a 40 mm label is 320 dots. */
@@ -55,20 +55,24 @@ export interface TextLine {
   size: number;
   bold: boolean;
   mono: boolean;
+  /** Shrunk to fit, never cut. */
+  keep: boolean;
+  /** May run on to a second line when there's room. */
+  wrap: boolean;
 }
 
-/** What the text area says, by priority: the IPN (which carries the revision) and the serial or
- * lot, each on its own line since both are needed to look it up; then the nice-to-haves (category,
- * then name) on one smaller line, cut or wrapped as room allows. A location: its name, then path. */
+/** Dot sizes for each kind of line (`labelLines`): the IPN and code big, the rest small. */
+const DOTS: Record<LineRole, number> = { key: 25, meta: 16, dims: 16, small: 14 };
+
+/** LBL-02 on the P21: `labelLines` at the printer's sizes. Thin strokes fade on thermal paper, so
+ * everything mono is bold. */
 export function textLines(l: LabelData): TextLine[] {
-  const out: TextLine[] = [];
-  if (l.ipn) out.push({ text: l.ipn, size: 24, bold: true, mono: true });
-  else out.push({ text: l.name, size: 22, bold: true, mono: false });
-  if (l.code) out.push({ text: l.code, size: 21, bold: true, mono: true });
-  const rest = [l.extra ?? '', l.ipn ? l.name : ''].filter(Boolean).join(' · ');
-  if (rest) out.push({ text: rest, size: 16, bold: false, mono: false });
-  return out;
+  return labelLines(l).map((x) => ({ text: x.text, size: DOTS[x.role], bold: x.bold || x.mono, mono: x.mono, keep: x.keep, wrap: x.wrap }));
 }
+
+const MONO_FONT = 'Consolas, "Roboto Mono", "DejaVu Sans Mono", Menlo, "Courier New", monospace';
+const SANS_FONT = 'Helvetica, Arial, sans-serif';
+const GAP = 3;
 
 /** Draw `lines` on a canvas the size of the label and threshold it (browser only). */
 export function canvasText(area: { x: number; w: number; h: number }, lines: TextLine[]): Dots {
@@ -80,37 +84,43 @@ export function canvasText(area: { x: number; w: number; h: number }, lines: Tex
   ctx.fillRect(0, 0, LABEL_DOTS, HEAD_DOTS);
   ctx.fillStyle = '#000';
   ctx.textBaseline = 'alphabetic';
-  const font = (t: TextLine, size: number) => `${t.bold ? 'bold ' : ''}${size}px ${t.mono ? '"Courier New", Courier, monospace' : 'Helvetica, Arial, sans-serif'}`;
-  // The first line shrinks to fit (an IPN is read off a shelf, so never cut it); the rest are
-  // cut with an ellipsis, and the last line wraps once if there's room.
-  const placed: { t: TextLine; size: number; text: string }[] = [];
-  lines.forEach((t, i) => {
-    let size = t.size;
+  const font = (t: TextLine, size: number) => `${t.bold ? 'bold ' : ''}${size}px ${t.mono ? MONO_FONT : SANS_FONT}`;
+  const width = (t: TextLine, size: number, s: string) => {
     ctx.font = font(t, size);
-    if (i === 0) {
-      while (size > 12 && ctx.measureText(t.text).width > area.w) ctx.font = font(t, --size);
-    }
-    placed.push({ t, size, text: t.text });
+    return ctx.measureText(s).width;
+  };
+  // What's kept shrinks to fit the width (an IPN is read off a shelf: never cut it).
+  const sized = lines.map((t) => {
+    let size = t.size;
+    if (t.keep) while (size > 11 && width(t, size, t.text) > area.w) size--;
+    return { t, size };
   });
-  const gap = 3;
-  let used = placed.reduce((h, p) => h + p.size + gap, -gap);
-  const last = placed[placed.length - 1];
-  if (last && placed.length > 1) {
-    ctx.font = font(last.t, last.size);
-    if (ctx.measureText(last.text).width > area.w && used + last.size + gap <= area.h - 4) {
-      const words = last.text.split(/\s+/);
+  // Lines are in priority order: leave off from the bottom what doesn't fit.
+  const room = area.h - 4;
+  const kept: typeof sized = [];
+  let used = -GAP;
+  for (const s of sized) {
+    if (used + GAP + s.size > room) break;
+    kept.push(s);
+    used += GAP + s.size;
+  }
+  // A line that may wrap takes a second line when there's room for it.
+  const placed: { t: TextLine; size: number; text: string }[] = [];
+  for (const { t, size } of kept) {
+    if (t.wrap && width(t, size, t.text) > area.w && used + GAP + size <= room) {
       let first = '';
-      for (const w of words) {
+      for (const w of t.text.split(/\s+/)) {
         const next = first ? `${first} ${w}` : w;
-        if (ctx.measureText(next).width > area.w) break;
+        if (width(t, size, next) > area.w) break;
         first = next;
       }
-      if (first && first !== last.text) {
-        placed.push({ t: last.t, size: last.size, text: last.text.slice(first.length).trim() });
-        last.text = first;
-        used += last.size + gap;
+      if (first) {
+        placed.push({ t, size, text: first }, { t, size, text: t.text.slice(first.length).trim() });
+        used += GAP + size;
+        continue;
       }
     }
+    placed.push({ t, size, text: t.text });
   }
   let y = Math.max(2, Math.floor((area.h - used) / 2));
   for (const p of placed) {
@@ -122,7 +132,7 @@ export function canvasText(area: { x: number; w: number; h: number }, lines: Tex
     }
     y += Math.round(p.size * 0.8);
     ctx.fillText(s, area.x, y);
-    y += Math.round(p.size * 0.2) + gap;
+    y += Math.round(p.size * 0.2) + GAP;
   }
   const px = ctx.getImageData(0, 0, LABEL_DOTS, HEAD_DOTS).data;
   return Array.from({ length: HEAD_DOTS }, (_, r) =>
@@ -133,16 +143,32 @@ export function canvasText(area: { x: number; w: number; h: number }, lines: Tex
   );
 }
 
-/** A picture of the dots, for the dialog's preview (browser only). */
-export function dotsPreview(dots: Dots, scale = 3): string {
+/**
+ * A picture of the dots, for the dialog's preview (browser only). A thermal head's dots spread a
+ * little into each other on the paper, so each is drawn as a round dot a bit bigger than its
+ * square and the picture is shown smoothed, which is what a print looks like; drawing hard square
+ * pixels and shrinking them to fit the dialog dropped whole rows and columns of dots.
+ */
+export function dotsPreview(dots: Dots, scale = 4): string {
   const canvas = document.createElement('canvas');
   canvas.width = LABEL_DOTS * scale;
   canvas.height = HEAD_DOTS * scale;
   const ctx = canvas.getContext('2d')!;
   ctx.fillStyle = '#fff';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.fillStyle = '#000';
-  dots.forEach((row, r) => row.forEach((on, c) => on && ctx.fillRect(c * scale, r * scale, scale, scale)));
+  ctx.fillStyle = '#1a1a1a';
+  const r = scale * 0.68;
+  ctx.beginPath();
+  dots.forEach((row, y) =>
+    row.forEach((on, x) => {
+      if (!on) return;
+      const cx = (x + 0.5) * scale;
+      const cy = (y + 0.5) * scale;
+      ctx.moveTo(cx + r, cy);
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    }),
+  );
+  ctx.fill();
   return canvas.toDataURL('image/png');
 }
 

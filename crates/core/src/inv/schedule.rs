@@ -20,6 +20,9 @@ use thiserror::Error;
 
 /// SCHED-04: the calendar for build hours: 8 working hours a day, every day.
 pub const HOURS_PER_DAY: i128 = 8;
+/// BOM-09: a bought part (catalogue or raw) with no lead time anywhere is assumed to take two
+/// weeks to arrive, and flagged [`Flag::NoLeadTime`].
+pub const DEFAULT_BUY_LEAD_DAYS: u32 = 14;
 /// A plan has at most this many rows; past it the rest is cut off and flagged.
 pub const MAX_ROWS: usize = 400;
 
@@ -78,7 +81,7 @@ pub enum Flag {
     NoProcedure,
     /// Made, with neither a lead time nor build hours: given one day.
     NoTime,
-    /// Bought, with no lead time: given none.
+    /// Bought, with no lead time: given [`DEFAULT_BUY_LEAD_DAYS`].
     NoLeadTime,
     /// The plan was too big; rows past [`MAX_ROWS`] were left out.
     Truncated,
@@ -263,7 +266,10 @@ impl Expander<'_, '_> {
             row.qty = short;
             match meta.buy_lead_days.or(meta.lead_days) {
                 Some(d) => row.days = ceil_days(d) as u32,
-                None => row.flags.push(Flag::NoLeadTime),
+                None => {
+                    row.days = DEFAULT_BUY_LEAD_DAYS;
+                    row.flags.push(Flag::NoLeadTime);
+                }
             }
             self.rows.push(row);
             return;
@@ -546,7 +552,7 @@ mod tests {
         // The board's parts are for the 4 it makes. One MCU is in stock, the rest bought.
         let mcu = by(&r, "root/l1/b2");
         assert_eq!((mcu.kind, mcu.need, mcu.in_stock, mcu.qty), (RowKind::Buy, q("4"), q("1"), q("3")));
-        assert_eq!(mcu.flags, vec![Flag::NoLeadTime]);
+        assert_eq!((mcu.flags.as_slice(), mcu.days), ([Flag::NoLeadTime].as_slice(), DEFAULT_BUY_LEAD_DAYS), "no lead time: two weeks");
         assert_eq!(by(&r, "root/l1/b1").days, 14, "the preferred listing's lead time wins over the part's");
         // A designed part marked buy is bought.
         assert_eq!((by(&r, "root/l2").kind, by(&r, "root/l2").days), (RowKind::Buy, 10));
@@ -622,7 +628,8 @@ mod tests {
         // Everything else is bought today and waits; it isn't on the longest chain.
         assert_eq!(d(&r, "root/l3"), ("2027-01-04".into(), "2027-01-09".into(), false), "screws: 5 days");
         assert_eq!(d(&r, "root/l4/p1"), ("2027-01-04".into(), "2027-01-11".into(), false), "resin: 7 days");
-        assert!(!by(&r, "root/l1/b2").critical);
+        // The MCU has no lead time: two weeks, the same as the PCB, so it's on the longest chain too.
+        assert_eq!(d(&r, "root/l1/b2"), ("2027-01-04".into(), "2027-01-18".into(), true));
         // Nothing to wait for: it's done when it's made.
         let mut one = vec![by(&r, "root").clone()];
         one[0].parent = None;

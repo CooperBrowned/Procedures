@@ -15,9 +15,9 @@ export type Vec = [number, number, number];
 export type Tri = [Vec, Vec, Vec];
 
 /** The text lines of a label, each cut to a printable length. */
-export function textLines(l: { ipn: string; code?: string | null; name: string; extra?: string | null }): string[] {
+export function textLines(l: { ipn: string; code?: string | null; name: string; category?: string | null; extra?: string | null }): string[] {
   const cut = (s: string) => (s.length > MAX_CHARS ? `${s.slice(0, MAX_CHARS - 1)}~` : s);
-  return [l.ipn, l.code ?? '', l.extra ?? '', l.name].map((s) => cut(s.trim())).filter(Boolean);
+  return [l.ipn, l.code ?? '', l.category ?? l.extra ?? '', l.name].map((s) => cut(s.trim())).filter(Boolean);
 }
 
 /** Lit dots of the lines, x right and y up, in dots. */

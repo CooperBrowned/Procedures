@@ -7,7 +7,7 @@
   import { router } from '../router.svelte';
   import { inventory, itemName, type ItemView, type StockItem } from './api';
   import CutDrawing from './CutDrawing.svelte';
-  import { blankFrom, blankText, DEFAULT_KERF_MM, fmtLen, fmtLenShort, labelDetail, labelExtra, pieceCode, sizeText, type Blank, type Cut } from './raw';
+  import { blankFrom, blankText, DEFAULT_KERF_MM, fmtLen, fmtLenShort, labelDetail, labelFields, pieceCode, sizeText, type Blank, type Cut } from './raw';
   import { recentReasons, useReason } from './remember';
   import SizeFields from './SizeFields.svelte';
   import RunPick, { type ForRun } from './RunPick.svelte';
@@ -268,6 +268,6 @@
     bind:open={labelOpen}
     {workspaceId}
     title={`Label: ${view.part?.name ?? 'Part'} ${pieceCode(leftover) ?? ''}`}
-    records={[{ kind: 'item', id: leftover.id, ipn: view.ipn, name: view.part?.name ?? 'Part', code: pieceCode(leftover), extra: labelExtra(leftover), detail: labelDetail(leftover) }]}
+    records={[{ kind: 'item', id: leftover.id, ipn: view.ipn, name: view.part?.name ?? 'Part', code: pieceCode(leftover), ...labelFields(leftover), detail: labelDetail(leftover) }]}
   />
 {/if}

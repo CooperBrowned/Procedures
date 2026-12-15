@@ -11,7 +11,7 @@ const label: LabelData = {
   ipn: 'S00042B',
   code: 'SN12',
   name: 'Igniter harness assembly',
-  extra: '27EPW',
+  category: '27EPW',
 };
 
 describe('LBL-06 Nelko P21', () => {
@@ -51,12 +51,24 @@ describe('LBL-06 Nelko P21', () => {
     }
   });
 
-  it('LBL-02 says the IPN and the serial on lines of their own, then category and name', () => {
+  it('LBL-02 says the IPN and the serial together, big, then category and name', () => {
     const lines = textLines(label);
-    expect(lines.map((l) => l.text)).toEqual(['S00042B', 'SN12', '27EPW · Igniter harness assembly']);
-    // The two that look it up are bold and bigger than the nice-to-haves; no revision line (it's in the IPN).
-    expect(lines.map((l) => [l.bold, l.size > 16])).toEqual([[true, true], [true, true], [false, false]]);
+    expect(lines.map((l) => l.text)).toEqual(['S00042B SN12', '27EPW · Igniter harness assembly']);
+    // The line that looks it up is bold, bigger than the rest and never cut; the name may wrap.
+    expect(lines.map((l) => [l.bold, l.size > 16, l.keep, l.wrap])).toEqual([
+      [true, true, true, false],
+      [false, false, false, true],
+    ]);
     expect(lines.some((l) => /Rev/.test(l.text))).toBe(false);
+    // A raw piece: its size on a line of its own, never cut, then its own name. The name wraps
+    // only into room those leave.
+    const raw = textLines({ ...label, ipn: 'M00003', code: 'LT1', name: '6061 Rectangular Bar', dims: '1.000×2.000×4.000 in', piece: 'CNC Block Stock' });
+    expect(raw.map((l) => [l.text, l.keep, l.wrap])).toEqual([
+      ['M00003 LT1', true, false],
+      ['27EPW · 6061 Rectangular Bar', false, true],
+      ['1.000×2.000×4.000 in', true, false],
+      ['CNC Block Stock', false, false],
+    ]);
     // A part label has no code; a location has no IPN.
     expect(textLines({ ...label, code: null }).map((l) => l.text)).toEqual(['S00042B', '27EPW · Igniter harness assembly']);
     expect(textLines({ ...label, ipn: '', code: null, extra: null }).map((l) => l.text)).toEqual(['Igniter harness assembly']);

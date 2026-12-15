@@ -3,7 +3,7 @@
   import LabelDialog from '../labels/LabelDialog.svelte';
   import type { LabelRecord } from '../labels/layout';
   import { inventory, itemName, type ItemView } from '../inventory/api';
-  import { labelDetail, labelExtra, pieceCode, sizeShort } from '../inventory/raw';
+  import { labelDetail, labelFields, pieceCode, sizeShort } from '../inventory/raw';
   import { navigate } from '../router.svelte';
   import { feedback } from '../ui/feedback.svelte';
   import { uuidv7 } from '../ids';
@@ -87,7 +87,7 @@
       ipn: v.ipn,
       name: v.part?.name ?? 'Part',
       code: pieceCode(v.item),
-      extra: labelExtra(v.item, v.filed_code),
+      ...labelFields(v.item, v.filed_code),
       detail: labelDetail(v.item),
     }));
     labelsOpen = true;

@@ -13,7 +13,7 @@ const label: LabelData = {
   ipn: 'S00002A',
   code: 'SN1',
   name: 'Battery pack <4S> & harness',
-  extra: '27EPW',
+  category: '27EPW',
 };
 
 describe('labels (LBL-01..03)', () => {
@@ -40,12 +40,13 @@ describe('labels (LBL-01..03)', () => {
     const size = sizeOf('dk62');
     const svg = toSvg(pages([label], size));
     expect(svg).toContain('width="62mm" height="29mm"');
-    expect(svg).toContain('>S00002A<');
-    expect(svg).toContain('>SN1<');
-    expect(svg).toContain('>27EPW<');
+    // IPN and serial together on the first line, then category and name.
+    expect(svg).toContain('>S00002A SN1<');
+    expect(svg).toContain('>27EPW · Battery');
     expect(svg).not.toContain('Rev ');
     expect(svg).toContain('&lt;4S&gt;');
-    expect(svg).toContain('&amp; harness');
+    expect(svg).toContain('&amp;<');
+    expect(svg).toContain('>harness<');
     expect(svg).not.toContain('<4S>');
     // Everything stays inside the label.
     for (const s of labelShapes(label, size)) {
@@ -73,7 +74,7 @@ describe('labels (LBL-01..03)', () => {
     expect(ps).toHaveLength(2);
     expect(ps[0]!.w).toBeCloseTo(215.9);
     const texts = ps[1]!.shapes.filter((s) => s.t === 'text').map((s) => (s.t === 'text' ? s.text : ''));
-    expect(texts).toContain('SN31');
+    expect(texts).toContain('S00002A SN31');
   });
 
   it('LBL-03 3D text is a closed mesh at 4 mm cap height and the chosen thickness', () => {

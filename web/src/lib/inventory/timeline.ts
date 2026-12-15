@@ -23,19 +23,58 @@ export function shortDate(d: string, thisYear = new Date().getFullYear()): strin
   return t.toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC', ...(t.getUTCFullYear() !== thisYear ? { year: 'numeric' } : {}) });
 }
 
-/**
- * Where to put date marks along a span of `days` days from `start`: about six, on whole weeks once
- * the span is long enough. Returns offsets in days (0 and the end are always included).
- */
-export function ticks(days: number): number[] {
-  if (days <= 0) return [0];
-  const step = days <= 7 ? 1 : days <= 14 ? 2 : days <= 49 ? 7 : days <= 120 ? 14 : Math.ceil(days / 6 / 7) * 7;
-  const out: number[] = [];
-  for (let i = 0; i < days; i += step) out.push(i);
-  // The end, with its label (often with a year) clear of the last mark's, on a phone too.
-  if (out.length > 1 && days - out.at(-1)! < step * 0.75) out.pop();
-  out.push(days);
+export interface CalDay {
+  /** Days from today. */
+  i: number;
+  date: string;
+  /** Day of the month. */
+  dom: number;
+  /** 0 = Sunday … 6 = Saturday. */
+  dow: number;
+}
+
+/** `n` calendar days from `today`, today first. */
+export function calendarDays(today: string, n: number): CalDay[] {
+  return Array.from({ length: Math.max(1, n) }, (_, i) => {
+    const date = addDays(today, i);
+    const t = new Date(utc(date));
+    return { i, date, dom: t.getUTCDate(), dow: t.getUTCDay() };
+  });
+}
+
+/** The months those days fall in: where each starts (a day index), how many days it has here,
+ * and its name (`Jan`, `Jan 2028` when it isn't `thisYear`; the long name when `long`). */
+export function monthSpans(days: CalDay[], thisYear = new Date().getFullYear(), long = false): { from: number; n: number; name: string; short: string }[] {
+  const out: { from: number; n: number; name: string; short: string }[] = [];
+  for (const d of days) {
+    if (out.length && d.dom !== 1) {
+      out[out.length - 1]!.n++;
+      continue;
+    }
+    const t = new Date(utc(d.date));
+    const name = t.toLocaleDateString(undefined, { month: long ? 'long' : 'short', timeZone: 'UTC', ...(t.getUTCFullYear() !== thisYear ? { year: 'numeric' } : {}) });
+    const short = t.toLocaleDateString(undefined, { month: 'short', timeZone: 'UTC' });
+    out.push({ from: d.i, n: 1, name, short });
+  }
   return out;
+}
+
+/** Which days get their number written under the axis, for days `dayW` px wide: every day when
+ * there's room, else every other, else Mondays only. Today and the finish always do. */
+export function numbered(d: CalDay, dayW: number, last: number): boolean {
+  if (d.i === 0 || d.i === last) return true;
+  // Keep the finish's number clear of the one before it.
+  const near = d.i < last && (last - d.i) * dayW < 26;
+  if (near) return false;
+  if (dayW >= 20) return true;
+  if (dayW >= 13) return d.i % 2 === 0 && d.i > 1;
+  return d.dow === 1 && d.i * dayW >= 26;
+}
+
+/** `Mon, Jan 23`, with the year when it isn't `thisYear`. */
+export function longDate(d: string, thisYear = new Date().getFullYear()): string {
+  const t = new Date(utc(d));
+  return t.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC', ...(t.getUTCFullYear() !== thisYear ? { year: 'numeric' } : {}) });
 }
 
 /** `3 d`, `0 d`, `1 d`. */

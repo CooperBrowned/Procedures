@@ -5169,10 +5169,6 @@ input.short {
   border-radius: 6px;
   background: #fff;
 }
-/* LBL-06: the P21 preview is the printer's own dots; keep them crisp. */
-.label-preview[src^='data:image/png'] {
-  image-rendering: pixelated;
-}
 
 .label-dialog fieldset {
   border: 1px solid var(--border);
@@ -5302,202 +5298,614 @@ input.short {
   align-items: flex-end;
 }
 
-/* BOM-09: the build timeline on a part page. A label column and a track; bars from today. */
-.timeline-controls {
-  gap: 8px 20px;
-}
-
-.timeline-summary {
-  margin: 0;
-  font-size: var(--fs-md);
-}
-
-.timeline {
+/* BOM-09: the build timeline, a calendar of its own under "Can we build it?": a tinted card, a
+   column a day (weekends shaded, Mondays and month starts ruled), bars over the days each task
+   takes. Names stay put (sticky) while the days scroll sideways. */
+.build-timeline {
+  --bt-bg: color-mix(in srgb, var(--accent) 4%, var(--surface));
+  --bt-line: color-mix(in srgb, var(--text) 9%, transparent);
+  --bt-week: color-mix(in srgb, var(--text) 22%, transparent);
+  --bt-weekend: color-mix(in srgb, var(--text) 5%, transparent);
+  /* Blue means one thing: on the chain that sets the date. Texture says made (solid) or bought. */
+  --bt-make: color-mix(in srgb, var(--text) 26%, var(--surface));
+  --bt-today: color-mix(in srgb, var(--accent) 10%, transparent);
+  margin-top: 12px;
+  padding: 14px 16px 12px;
+  background: var(--bt-bg);
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--border));
+  border-radius: var(--radius);
   display: flex;
   flex-direction: column;
-  border-top: 1px solid var(--separator);
-}
-
-.tl-row {
-  display: grid;
-  grid-template-columns: minmax(180px, 38%) minmax(0, 1fr);
-  gap: 12px;
-  align-items: center;
-  padding: 6px 0;
-  border-bottom: 1px solid var(--separator);
-}
-
-.tl-axis {
-  padding: 4px 0 2px;
-  border-bottom: none;
-}
-
-.tl-label {
-  display: flex;
-  flex-direction: column;
+  gap: 10px;
   min-width: 0;
-  padding-left: calc(var(--depth, 0) * 14px);
 }
 
-.tl-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--text);
+.bt-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
 }
 
-.tl-detail {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.bt-title {
+  flex: 1 1 160px;
+  min-width: 0;
 }
 
-.tl-detail a {
-  color: inherit;
+.bt-head h3 {
+  margin: 0;
+  font-size: var(--fs-base);
 }
 
-.tl-track {
-  position: relative;
-  height: 24px;
-  /* Room for the end date's label and the last bar's text. */
-  margin-right: 28px;
+.bt-icon {
+  width: 26px;
+  height: 26px;
+  flex: none;
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.8;
+  stroke-linecap: round;
 }
 
-.tl-axis .tl-track {
-  height: 18px;
+.bt-sub {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--muted);
 }
 
-.tl-tick {
-  position: absolute;
-  top: 0;
-  transform: translateX(-50%);
+/* The answer, big and green: green is "ready" here and in the chart. */
+.bt-ready {
+  margin: 0;
+  text-align: right;
+}
+
+.bt-ready dt {
   font-size: var(--fs-xs);
   color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.bt-ready dd {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.15;
+  color: var(--ok);
+  font-variant-numeric: tabular-nums;
+}
+
+.bt-ready .bt-estimate {
+  font-family: var(--font);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  color: var(--warn);
+  line-height: 1.3;
+}
+
+.bt-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 16px;
+  padding-top: 8px;
+  border-top: 1px solid color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.bt-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 24px;
+  margin: 0;
+}
+
+.bt-stat {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.bt-stat dt {
+  font-size: var(--fs-xs);
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.bt-stat dd {
+  margin: 0;
+  font-size: var(--fs-md);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.bt-frame {
+  min-width: 0;
+  border: 1px solid var(--bt-line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.bt-scroll {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+
+/* More days off to a side: fade that edge of the days (not the names) so it reads as "scroll". */
+.bt-frame {
+  position: relative;
+}
+
+.bt-fade::after,
+.bt-fade-start::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 28px;
+  z-index: 4;
+  pointer-events: none;
+}
+
+.bt-fade::after {
+  right: 0;
+  background: linear-gradient(to left, var(--surface), transparent);
+}
+
+.bt-fade-start::before {
+  left: var(--label-w, 0px);
+  background: linear-gradient(to right, var(--surface), transparent);
+}
+
+.bt-chart {
+  display: grid;
+  width: max-content;
+  min-width: 100%;
+  position: relative;
+}
+
+/* The day columns, behind the rows. */
+.bt-col {
+  grid-row: 1 / -1;
+  border-left: 1px solid var(--bt-line);
+  pointer-events: none;
+}
+
+.bt-weekend {
+  background-color: var(--bt-weekend);
+}
+
+.bt-monday {
+  border-left-color: var(--bt-week);
+}
+
+.bt-month {
+  border-left: 2px solid color-mix(in srgb, var(--text) 40%, transparent);
+}
+
+.bt-today {
+  background-color: var(--bt-today);
+}
+
+/* Days after it's ready (a short build still shows a week): faded over their shading. */
+.bt-after {
+  background-image: linear-gradient(color-mix(in srgb, var(--bt-bg) 70%, transparent), color-mix(in srgb, var(--bt-bg) 70%, transparent));
+}
+
+/* Narrow days: no stripes. Weeks lightly ruled, months dashed, weekends barely there. */
+.bt-dense .bt-col:not(.bt-month, .bt-done) {
+  border-left-color: transparent;
+}
+
+.bt-dense .bt-monday:not(.bt-month, .bt-done) {
+  border-left-color: var(--bt-line);
+}
+
+.bt-dense .bt-weekend {
+  background-color: color-mix(in srgb, var(--text) 2.5%, transparent);
+}
+
+.bt-dense .bt-month:not(.bt-done) {
+  border-left: 1px dashed color-mix(in srgb, var(--text) 35%, transparent);
+}
+
+.bt-done {
+  background-color: color-mix(in srgb, var(--ok) 12%, transparent);
+  border-left: 2px solid var(--ok);
+}
+
+.bt-row {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  align-items: center;
+  position: relative;
+  border-bottom: 1px solid var(--bt-line);
+}
+
+.bt-row > * {
+  grid-row: 1;
+}
+
+.bt-axis {
+  border-bottom: none;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.bt-daynums {
+  border-bottom: 1px solid var(--bt-week);
+  padding-bottom: 3px;
+}
+
+.bt-months {
+  padding-top: 4px;
+}
+
+.bt-monthname {
+  justify-self: start;
+  position: relative;
+  z-index: 3;
+  max-width: 100%;
+  font-weight: 600;
+  color: var(--text);
+  padding: 0 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  background: var(--surface);
+}
+
+.bt-dow,
+.bt-num {
+  text-align: center;
+  line-height: 18px;
   white-space: nowrap;
 }
 
-.tl-tick:first-child {
-  transform: none;
+.bt-weekend-text {
+  color: var(--faint);
 }
 
-.tl-tick-end {
-  transform: translateX(-85%);
-  color: var(--text);
-  font-weight: 600;
-}
-
-.tl-grid {
-  position: absolute;
-  top: -6px;
-  bottom: -6px;
-  width: 1px;
-  background: var(--separator);
-}
-
-.tl-bar {
-  position: absolute;
-  top: 3px;
-  bottom: 3px;
-  min-width: 4px;
-  border-radius: 4px;
-  display: flex;
-  align-items: center;
-  overflow: visible;
-}
-
-.tl-make {
-  background: color-mix(in srgb, var(--accent) 45%, transparent);
-}
-
-.tl-buy {
-  background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--muted) 30%, transparent) 0 5px, color-mix(in srgb, var(--muted) 14%, transparent) 5px 10px);
-  border: 1px solid color-mix(in srgb, var(--muted) 45%, transparent);
-}
-
-.tl-critical .tl-make {
+.bt-num-today,
+.bt-num-done {
+  justify-self: center;
+  min-width: min(20px, var(--day-w));
+  padding: 0 3px;
+  border-radius: 999px;
+  font-weight: 700;
+  color: var(--accent-text);
   background: var(--accent);
 }
 
-.tl-critical .tl-buy {
-  border-color: var(--accent);
-  background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--accent) 45%, transparent) 0 5px, color-mix(in srgb, var(--accent) 22%, transparent) 5px 10px);
+.bt-num-done {
+  background: var(--ok);
+  color: var(--surface);
 }
 
-.tl-critical .tl-name {
+.bt-num-after {
+  color: var(--faint);
+}
+
+/* Narrow days: the badges hang off their day's left edge rather than being clipped. */
+.bt-dense .bt-num-today,
+.bt-dense .bt-num-done {
+  justify-self: start;
+  min-width: 20px;
+  position: relative;
+  z-index: 3;
+}
+
+/* Names: sticky on the left, opaque so the days scroll under them. */
+.bt-label {
+  grid-column: 1;
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  padding: 6px 10px 6px calc(10px + var(--depth, 0) * 18px);
+  background: var(--surface);
+  border-right: 1px solid var(--bt-week);
+}
+
+/* The chain that sets the date, marked in the names too. */
+.tl-critical .bt-label {
+  box-shadow: inset 3px 0 var(--accent);
+}
+
+.bt-corner {
+  border-right-color: transparent;
+}
+
+.bt-label-in {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* Dark: the grid and today's tint need more to show on a dark surface. */
+:root[data-theme='dark'] .build-timeline {
+  --bt-line: color-mix(in srgb, var(--text) 13%, transparent);
+  --bt-week: color-mix(in srgb, var(--text) 32%, transparent);
+  --bt-weekend: color-mix(in srgb, var(--text) 8%, transparent);
+  --bt-today: color-mix(in srgb, var(--accent) 18%, transparent);
+  --bt-make: color-mix(in srgb, var(--text) 34%, var(--surface));
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .build-timeline {
+    --bt-line: color-mix(in srgb, var(--text) 13%, transparent);
+    --bt-week: color-mix(in srgb, var(--text) 32%, transparent);
+    --bt-weekend: color-mix(in srgb, var(--text) 8%, transparent);
+    --bt-today: color-mix(in srgb, var(--accent) 18%, transparent);
+    --bt-make: color-mix(in srgb, var(--text) 34%, var(--surface));
+  }
+}
+
+/* Phones: the name on a line of its own over its bar, held at the left while the days scroll. */
+.bt-stacked .bt-row > * {
+  grid-row: 2;
+}
+
+.bt-stacked .bt-label {
+  grid-row: 1;
+  grid-column: 1 / -1;
+  position: static;
+  background: none;
+  border-right: none;
+  padding: 6px 0 0;
+}
+
+.bt-stacked .bt-corner {
+  display: none;
+}
+
+.bt-stacked .bt-label-in {
+  position: sticky;
+  left: 0;
+  width: max-content;
+  max-width: min(100%, calc(100vw - 48px));
+  margin-left: calc(var(--depth, 0) * 12px);
+  padding: 1px 8px;
+  background: var(--surface);
+  border-radius: 4px;
+}
+
+.bt-stacked .tl-critical .bt-label {
+  box-shadow: none;
+}
+
+.bt-stacked .tl-critical .bt-label-in {
+  box-shadow: inset 3px 0 var(--accent);
+}
+
+/* In stock: the name line says so; no empty bar row under it. */
+.bt-stacked .bt-row-stock .bt-stock {
+  display: none;
+}
+
+.bt-stacked .bt-row-stock .bt-label {
+  padding-bottom: 6px;
+}
+
+.bt-stacked .bt-bar,
+.bt-stacked .bt-stock,
+.bt-stacked .bt-point {
+  margin-top: 2px;
+  margin-bottom: 6px;
+}
+
+.bt-name {
+  text-wrap: balance;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  color: var(--text);
+  font-size: var(--fs-sm);
+  line-height: 1.3;
+}
+
+.bt-name .mono {
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+
+.bt-detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+
+.bt-detail a {
+  color: inherit;
+}
+
+.tl-critical .bt-name {
   font-weight: 600;
 }
 
-/* The day count sits just past the bar's end, so short bars stay readable. */
-.tl-bar-text {
-  position: absolute;
-  left: calc(100% + 4px);
-  font-size: var(--fs-xs);
-  color: var(--muted);
-  white-space: nowrap;
+.bt-track {
+  align-self: stretch;
 }
 
-.tl-point {
+.bt-bar {
+  position: relative;
+  z-index: 1;
+  height: 20px;
+  margin: 0 1px;
+  border-radius: 5px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  min-width: 4px;
+}
+
+.bt-make {
+  background: var(--bt-make);
+}
+
+.bt-buy {
+  background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--muted) 30%, var(--surface)) 0 5px, color-mix(in srgb, var(--muted) 12%, var(--surface)) 5px 10px);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--muted) 55%, transparent);
+}
+
+/* A time nobody gave (assumed two weeks, or a day): dashed, and "?" after the count. */
+.bt-assumed {
+  outline: 1.5px dashed var(--warn);
+  outline-offset: 1px;
+}
+
+.tl-critical .bt-make {
+  background: var(--accent);
+}
+
+.tl-critical .bt-buy {
+  background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--accent) 42%, var(--surface)) 0 5px, color-mix(in srgb, var(--accent) 18%, var(--surface)) 5px 10px);
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+
+.bt-bar-text {
+  padding: 0 6px;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.tl-critical .bt-make .bt-bar-text {
+  color: var(--accent-text);
+}
+
+.bt-make .bt-bar-text {
+  color: var(--text);
+}
+
+/* Too short to hold its day count: the count sits just past its end. */
+.bt-bar-narrow {
+  border-radius: 2px;
+}
+
+/* A short bar that ends on the ready day: its count goes before it, clear of the ready line. */
+.bt-bar.bt-bar-narrow.bt-bar-end .bt-bar-text {
+  left: auto;
+  right: 100%;
+}
+
+.bt-bar.bt-bar-narrow .bt-bar-text {
   position: absolute;
-  top: 50%;
+  left: 100%;
+  padding: 0 4px;
+  color: var(--muted);
+}
+
+.bt-tight .bt-stock {
+  justify-self: start;
+  margin-left: 2px;
+}
+
+.bt-stock {
+  z-index: 1;
+  justify-self: center;
+  color: var(--ok);
+  font-weight: 700;
+}
+
+.bt-point {
+  z-index: 1;
+  justify-self: start;
   width: 10px;
   height: 10px;
-  transform: translate(-1px, -50%) rotate(45deg);
+  transform: translateX(-5px) rotate(45deg);
   background: var(--muted);
   border-radius: 2px;
 }
 
-.tl-point-stock {
-  transform: translate(-1px, -50%);
-  width: auto;
-  height: auto;
-  background: none;
-  color: var(--ok);
-  font-weight: 700;
-  font-size: var(--fs-sm);
-}
-
-.timeline-legend {
+.bt-legend {
+  list-style: none;
+  margin: 0;
+  padding: 0;
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 10px;
-  margin: 0;
+  gap: 4px 16px;
+  color: var(--muted);
 }
 
-.tl-key {
+.bt-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.bt-key {
   display: inline-block;
   width: 18px;
   height: 10px;
   border-radius: 3px;
-  margin-left: 6px;
 }
 
-.tl-key-make {
-  background: color-mix(in srgb, var(--accent) 45%, transparent);
+.bt-key-make {
+  background: var(--bt-make);
 }
 
-.tl-key-buy {
-  background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--muted) 30%, transparent) 0 4px, color-mix(in srgb, var(--muted) 14%, transparent) 4px 8px);
-  border: 1px solid color-mix(in srgb, var(--muted) 45%, transparent);
+.bt-key-buy {
+  background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--muted) 30%, var(--surface)) 0 4px, color-mix(in srgb, var(--muted) 12%, var(--surface)) 4px 8px);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--muted) 55%, transparent);
 }
 
-.tl-key-critical {
+.bt-key-critical {
   background: var(--accent);
 }
 
-/* Phones: each row's bar sits under its name, across the full width. */
+.bt-key-critical-buy {
+  margin-left: -2px;
+  background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--accent) 42%, var(--surface)) 0 4px, color-mix(in srgb, var(--accent) 18%, var(--surface)) 4px 8px);
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+
+.bt-key-assumed {
+  outline: 1.5px dashed var(--warn);
+  outline-offset: -1px;
+}
+
+.bt-notes {
+  margin: 0;
+  padding-left: 1.1rem;
+  color: var(--warn);
+  display: grid;
+  gap: 2px;
+}
+
 @media (max-width: 639px) {
-  .tl-row {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 4px;
+  .build-timeline {
+    padding: 12px 10px 10px;
+    margin-left: -4px;
+    margin-right: -4px;
   }
 
-  .tl-axis .tl-label {
-    display: none;
+  .bt-label {
+    padding: 5px 6px 5px calc(6px + var(--depth, 0) * 8px);
   }
 
-  .tl-label {
-    padding-left: calc(var(--depth, 0) * 10px);
+  .bt-summary {
+    gap: 6px 20px;
+  }
+
+  .bt-ready {
+    flex-basis: 100%;
+    text-align: left;
+    padding-left: 38px;
   }
 }
 

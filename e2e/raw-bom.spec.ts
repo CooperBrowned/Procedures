@@ -134,7 +134,7 @@ test('raw_09 a BOM blank, the build check in blanks, and a run that cuts them', 
   await expect(labels).toContainText('Labels for the pieces left after cutting');
   const [download] = await Promise.all([page.waitForEvent('download'), labels.getByRole('button', { name: 'Text (.txt)' }).click()]);
   const text = await (await import('node:fs/promises')).readFile((await download.path())!, 'utf8');
-  expect(text).toMatch(/LT1-1\t6061 round\t\d\dMST · Ø1 × 27.75 in/);
+  expect(text).toMatch(/LT1-1\t6061 round\t\d\dMST · Ø1.000×27.750 in/);
   const stock = (await api(page, 'GET', inv(`parts/${rod.id}/stock`))).body.items.map((v: { item: { qty: string; piece?: number } }) => [v.item.piece ?? 0, v.item.qty]);
   expect(stock.sort()).toEqual([
     [0, '1'],

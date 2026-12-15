@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { blankFrom, fmtLen, labelExtra, lenIn, outlineBox, parseLen, pieceCode, sizeFrom, sizeShort, sizeText } from './raw';
+import { blankFrom, fmtLen, labelFields, sizeFixed, lenIn, outlineBox, parseLen, pieceCode, sizeFrom, sizeShort, sizeText } from './raw';
 
 describe('raw material sizes (RAW-03)', () => {
   it('reads decimals, fractions and mixed numbers in the chosen unit, or the unit typed', () => {
@@ -42,8 +42,11 @@ describe('raw material sizes (RAW-03)', () => {
   it('names a piece LT3-1 and labels it with its size (RAW-06/07); the code has its own line (LBL-02)', () => {
     expect(pieceCode({ serial: null, lot: 'LT3', piece: 1 })).toBe('LT3-1');
     expect(pieceCode({ serial: null, lot: 'LT3' })).toBe('LT3');
-    expect(labelExtra({ serial: null, lot: 'LT3', piece: 2, size: { shape: 'block', l: '50.8', w: '25.4', h: '25.4' } })).toBe('2 × 1 × 1 in');
-    expect(labelExtra({ serial: null, lot: 'LT1', name: ' Fin stock ', size: { shape: 'round', l: '914.4', d: '25.4' } })).toBe('Fin stock · Ø1 × 36 in');
-    expect(labelExtra({ serial: 'SN1', lot: null }, '27CAS')).toBe('27CAS');
+    // Sizes print to a fixed three decimals, so a shape's size line is always as wide.
+    expect(labelFields({ size: { shape: 'block', l: '50.8', w: '25.4', h: '25.4' } })).toEqual({ category: null, piece: null, dims: '2.000×1.000×1.000 in' });
+    expect(labelFields({ name: ' Fin stock ', size: { shape: 'round', l: '914.4', d: '25.4' } }, '27CAS')).toEqual({ category: '27CAS', piece: 'Fin stock', dims: 'Ø1.000×36.000 in' });
+    expect(sizeFixed({ shape: 'tube', l: '304.8', od: '25.4', wall: '1.651' })).toBe('Ø1.000×0.065w×12.000 in');
+    expect(sizeFixed({ shape: 'plate', t: '6.35', outline: [{ x: '0', y: '0', w: '101.6', h: '50.8' }] })).toBe('4.000×2.000×0.250 in');
+    expect(labelFields({}, '27CAS')).toEqual({ category: '27CAS', piece: null, dims: null });
   });
 });

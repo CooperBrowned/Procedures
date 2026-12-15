@@ -20,7 +20,7 @@
   import CategoryPicker from '../lib/inventory/CategoryPicker.svelte';
   import LiveField from '../lib/inventory/LiveField.svelte';
   import SuppliersDialog from '../lib/inventory/SuppliersDialog.svelte';
-  import { blankText, DEFAULT_KERF_MM, fmtLen, labelDetail, labelExtra, pieceCode, lenIn, lenUnit, parseLen, shapeInfo } from '../lib/inventory/raw';
+  import { blankText, DEFAULT_KERF_MM, fmtLen, labelDetail, labelFields, pieceCode, lenIn, lenUnit, parseLen, shapeInfo } from '../lib/inventory/raw';
   import { navigate, router } from '../lib/router.svelte';
   import { formatTime } from '../lib/time';
   import { confirmAction, feedback } from '../lib/ui/feedback.svelte';
@@ -270,8 +270,8 @@
   const moveLabels = $derived(
     part && detail
       ? [
-          { kind: 'part' as const, id: part.id, ipn: detail.summary.ipn, name: part.name, extra: detail.summary.category_code },
-          ...move.items.map((v) => ({ kind: 'item' as const, id: v.item.id, ipn: v.ipn, name: part!.name, code: pieceCode(v.item), extra: labelExtra(v.item, v.filed_code), detail: labelDetail(v.item) })),
+          { kind: 'part' as const, id: part.id, ipn: detail.summary.ipn, name: part.name, category: detail.summary.category_code },
+          ...move.items.map((v) => ({ kind: 'item' as const, id: v.item.id, ipn: v.ipn, name: part!.name, code: pieceCode(v.item), ...labelFields(v.item, v.filed_code), detail: labelDetail(v.item) })),
         ]
       : [],
   );
@@ -710,7 +710,7 @@
       bind:open={labelOpen}
       workspaceId={id}
       title={`Label: ${part.name}`}
-      records={[{ kind: 'part', id: part.id, ipn: rev ? rev.ipn : detail.summary.ipn, name: part.name, extra: detail.summary.category_code }]}
+      records={[{ kind: 'part', id: part.id, ipn: rev ? rev.ipn : detail.summary.ipn, name: part.name, category: detail.summary.category_code }]}
     />
     <LabelDialog bind:open={moveLabelOpen} workspaceId={id} title={`New labels: ${part.name}`} records={moveLabels} />
 
