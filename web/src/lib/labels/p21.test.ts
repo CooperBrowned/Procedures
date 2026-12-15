@@ -62,11 +62,11 @@ describe('LBL-06 Nelko P21', () => {
     expect(lines.some((l) => /Rev/.test(l.text))).toBe(false);
     // A raw piece: its size on a line of its own, never cut, then its own name. The name wraps
     // only into room those leave.
-    const raw = textLines({ ...label, ipn: 'M00003', code: 'LT1', name: '6061 Rectangular Bar', dims: '1.000×2.000×4.000 in', piece: 'CNC Block Stock' });
+    const raw = textLines({ ...label, ipn: 'M00003', code: 'LT1', name: '6061 Rectangular Bar', dims: '1.00×2.00×4.00 in', piece: 'CNC Block Stock' });
     expect(raw.map((l) => [l.text, l.keep, l.wrap])).toEqual([
       ['M00003 LT1', true, false],
       ['27EPW · 6061 Rectangular Bar', false, true],
-      ['1.000×2.000×4.000 in', true, false],
+      ['1.00×2.00×4.00 in', true, false],
       ['CNC Block Stock', false, false],
     ]);
     // A part label has no code; a location has no IPN.

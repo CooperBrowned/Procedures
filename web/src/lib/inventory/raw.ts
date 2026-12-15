@@ -245,22 +245,24 @@ export function pieceCode(it: { serial: string | null; lot: string | null; piece
   return it.serial ?? (it.lot ? (it.piece ? `${it.lot}-${it.piece}` : it.lot) : null);
 }
 
-/** LBL-02: a size for a label: inches to a fixed three decimals and no spaces, so every size of
- * a shape prints the same width (`1.000×2.000×4.000 in`, `Ø1.000×36.000 in`,
- * `Ø1.000×0.065w×12.000 in` for a tube: OD, wall, length). */
+/** LBL-02: a size for a label: inches at fixed decimals and no spaces, so every size of a shape
+ * prints the same width. Sides that get cut to two decimals, as raw stock is measured; a
+ * thickness, OD or wall, which must match a blank within 0.001 in (RAW-01), to three
+ * (`1.00×2.00×4.00 in`, `Ø1.00×36.00 in`, `Ø1.000×0.065w×12.00 in` for a tube: OD, wall, length). */
 export function sizeFixed(s: Size): string {
-  const i = (mm: string | number) => (Number(mm) / 25.4).toFixed(3);
+  const i = (mm: string | number) => (Number(mm) / 25.4).toFixed(2);
+  const m = (mm: string | number) => (Number(mm) / 25.4).toFixed(3);
   switch (s.shape) {
     case 'block':
       return `${i(s.l)}×${i(s.w)}×${i(s.h)} in`;
     case 'round':
       return `Ø${i(s.d)}×${i(s.l)} in`;
     case 'tube':
-      return `Ø${i(s.od)}×${i(s.wall)}w×${i(s.l)} in`;
+      return `Ø${m(s.od)}×${m(s.wall)}w×${i(s.l)} in`;
     case 'plate':
     case 'sheet': {
       const b = outlineBox(s.outline);
-      return `${b.rect ? '' : 'L '}${i(b.l)}×${i(b.w)}${s.shape === 'plate' ? `×${i(s.t)}` : ''} in`;
+      return `${b.rect ? '' : 'L '}${i(b.l)}×${i(b.w)}${s.shape === 'plate' ? `×${m(s.t)}` : ''} in`;
     }
   }
 }

@@ -15,7 +15,7 @@ export interface LabelData {
   name: string;
   /** The category or filing (`27CAS`), before the name on the second line. */
   category?: string | null;
-  /** A raw piece's size at fixed digits (`1.000×2.000×4.000 in`): a line of its own, never cut. */
+  /** A raw piece's size at fixed digits (`1.00×2.00×4.00 in`): a line of its own, never cut. */
   dims?: string | null;
   /** A piece's own name (STK-17). */
   piece?: string | null;
