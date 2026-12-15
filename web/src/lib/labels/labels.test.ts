@@ -82,8 +82,8 @@ describe('labels (LBL-01..03)', () => {
     // The printed label's lines: IPN and code together, then category and name (wrapped once).
     expect(textLines(label)).toEqual(['S00002A SN1', '27EPW · Battery pack <4S> &', 'harness']);
     // A raw piece: its size and name; separators, sizes and fractions all drawable, nothing as '?'.
-    const raw = textLines({ ipn: 'M00003', code: 'LT1', name: '6061 Plate ¼ in', category: '27TML', dims: 'Ø1.000×0.065w×12.00 in', piece: 'CNC Block Stock' });
-    expect(raw).toEqual(['M00003 LT1', '27TML · 6061 Plate 1/4 in', 'Ø1.000×0.065w×12.00 in', 'CNC Block Stock']);
+    const raw = textLines({ ipn: 'M00003', code: 'LT1', name: '6061 Plate ¼ in', category: '27TML', dims: 'Ø1.00×0.07w×12.00 in', piece: 'CNC Block Stock' });
+    expect(raw).toEqual(['M00003 LT1', '27TML · 6061 Plate 1/4 in', 'Ø1.00×0.07w×12.00 in', 'CNC Block Stock']);
     expect(raw.join('')).not.toMatch(/[?]/);
     for (const ch of raw.join('')) expect(glyph(ch), ch).not.toEqual(glyph('?'));
     const one = triangles(dots(['H']), 0.2);
