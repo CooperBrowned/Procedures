@@ -68,6 +68,9 @@ test('stk_08 add, use, move and check stock in the browser', async ({ browser })
   await expect(page.getByRole('heading', { name: '18650 cell LT1' })).toBeVisible();
   await page.getByRole('button', { name: 'Use', exact: true }).click();
   const use = page.getByRole('dialog');
+  // Use it, or use it in a run: chosen each time, nothing to start with.
+  await expect(use.getByRole('button', { name: 'Use', exact: true })).toBeDisabled();
+  await use.getByRole('group', { name: 'What it’s used for' }).getByRole('button', { name: 'Use it', exact: true }).click();
   await use.getByLabel('How much was used').fill('30');
   await use.getByLabel('Reason').fill('Pack build');
   await use.getByRole('button', { name: 'Use', exact: true }).click();

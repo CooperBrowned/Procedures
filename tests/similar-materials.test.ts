@@ -12,6 +12,7 @@ describe('similar materials (RAW-16)', () => {
     const plate = await part({ kind: 'raw', name: '6061 Plate Stock', shape: 'plate', tracking: 'lot', category_id: '' });
     const bar7075 = await part({ kind: 'raw', name: '7075 bar', shape: 'block', tracking: 'lot', category_id: '' });
     const epoxy = await part({ kind: 'raw', name: 'West System epoxy', form: 'liquid', tracking: 'lot', category_id: '' });
+    const pla = await part({ kind: 'raw', name: 'PLA 1.75 mm black', form: 'filament', tracking: 'lot', category_id: '' });
     const find = async (name: string, shape: string) => {
       const r = await c.get(inv(ws, `parts/similar-materials?${new URLSearchParams({ name, shape })}`));
       expect(r.status, JSON.stringify(r.body)).toBe(200);
@@ -31,6 +32,10 @@ describe('similar materials (RAW-16)', () => {
     // Liquids against liquids.
     expect(await find('Epoxy resin', 'liquid')).toEqual([epoxy.id]);
     expect(await find('Epoxy resin', 'block')).toEqual([]);
+    // RAW-17: filament against filament, never a liquid (neither has a shape).
+    expect(await find('PLA black', 'filament')).toEqual([pla.id]);
+    expect(await find('PLA black', 'liquid')).toEqual([]);
+    expect(await find('Epoxy resin', 'filament')).toEqual([]);
     const hit = (await c.get(inv(ws, `parts/similar-materials?name=6061&shape=block`))).body.parts[0];
     expect(hit).toMatchObject({ name: '6061 Rectangular Stock', ipn: expect.stringMatching(/^M\d{5}$/), obsolete: false, shape: 'block' });
     // Voided parts don't count.

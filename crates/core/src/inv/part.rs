@@ -273,7 +273,8 @@ fn describe_blocker(b: &LockBlocker) -> String {
 
 /// PART-05: the suggested tracking mode for a new part.
 /// PART-02, RAW-15: the one unit form each kind has. A designed or catalogue part is counted in
-/// whole items; a recipe is a liquid; raw material is pieces of a shape, or a liquid.
+/// whole items; a recipe is a liquid; raw material is pieces of a shape, or a liquid (or
+/// filament, RAW-17: see [`form_allowed`]).
 pub fn required_form(kind: Kind, is_mix: bool, shape: Option<super::raw::Shape>) -> super::units::Form {
     use super::units::Form;
     match kind {
@@ -284,8 +285,14 @@ pub fn required_form(kind: Kind, is_mix: bool, shape: Option<super::raw::Shape>)
     }
 }
 
+/// RAW-17: raw material without a shape is a liquid or 3D printer filament, both kept by mass;
+/// every other part has just the one form [`required_form`] gives.
+pub fn form_allowed(kind: Kind, is_mix: bool, shape: Option<super::raw::Shape>, form: super::units::Form) -> bool {
+    form == required_form(kind, is_mix, shape) || (kind == Kind::Raw && shape.is_none() && form == super::units::Form::Filament)
+}
+
 fn check_form(kind: Kind, is_mix: bool, shape: Option<super::raw::Shape>, form: super::units::Form) -> Result<(), PartError> {
-    if form == required_form(kind, is_mix, shape) {
+    if form_allowed(kind, is_mix, shape, form) {
         return Ok(());
     }
     Err(PartError::BadValue(
@@ -415,9 +422,10 @@ pub fn create(
     // either way it's always lot-tracked. PART-02: designed and catalogue parts are counted in
     // whole items, and a recipe is a liquid.
     let (form, tracking) = match (new.kind, new.shape) {
-        (Kind::Raw, None) if new.form != super::units::Form::Liquid => {
-            return Err(PartError::BadValue("choose the material's shape, or Liquid".into()))
+        (Kind::Raw, None) if !matches!(new.form, super::units::Form::Liquid | super::units::Form::Filament) => {
+            return Err(PartError::BadValue("choose the material's shape, Liquid or Filament".into()))
         }
+        (Kind::Raw, None) => (new.form, Tracking::Lot),
         (Kind::Raw, _) => (required_form(new.kind, new.is_mix, new.shape), Tracking::Lot),
         (_, Some(_)) => return Err(PartError::NotForKind("a shape", new.kind.name())),
         (_, None) => {
@@ -1714,9 +1722,23 @@ mod tests {
         assert!(bad(create(&scheme(), &tree(27), 4, l.clone(), "l".into(), "r".into())), "no shape and not a liquid");
         l.form = Form::Liquid;
         l.tracking = Tracking::None;
-        let (resin, _) = create(&scheme(), &tree(27), 4, l, "l".into(), "r".into()).unwrap();
+        let (resin, _) = create(&scheme(), &tree(27), 4, l.clone(), "l".into(), "r".into()).unwrap();
         assert_eq!((resin.form, resin.tracking, resin.shape, resin.is_pieces()), (Form::Liquid, Tracking::Lot, None, false));
         assert_eq!(resin.current_ipn(), "M00004");
+        // RAW-17: or 3D printer filament, also by mass and lot-tracked (a spool is a lot); its form
+        // is fixed, and only a raw material without a shape can be filament.
+        l.form = Form::Filament;
+        let (mut pla, _) = create(&scheme(), &tree(27), 5, l, "f".into(), "r".into()).unwrap();
+        assert_eq!((pla.form, pla.tracking, pla.shape, pla.is_pieces()), (Form::Filament, Tracking::Lot, None, false));
+        assert!(matches!(pla.apply_field("form", None, json!("liquid"), false), Err(PartError::BadValue(_))));
+        let mut bar = new(Kind::Raw);
+        bar.shape = Some(Shape::Round);
+        bar.form = Form::Filament;
+        let (bar, _) = create(&scheme(), &tree(27), 6, bar, "b".into(), "r".into()).unwrap();
+        assert_eq!(bar.form, Form::Count, "a shape fixes the form");
+        let mut cat = new(Kind::Catalogue);
+        cat.form = Form::Filament;
+        assert!(bad(create(&scheme(), &tree(27), 7, cat, "c".into(), "r".into())), "filament is a raw material");
     }
 
     #[test]

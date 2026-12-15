@@ -126,8 +126,11 @@ pub fn order(b: &Bundle) -> Result<Vec<usize>, String> {
         if p.kind != Kind::Raw && p.shape.is_some() {
             return Err(format!("{}: only raw material has a shape", p.name));
         }
-        if p.kind == Kind::Raw && p.shape.is_none() && p.form != crate::inv::units::Form::Liquid {
-            return Err(format!("{}: raw material has a shape, or is a liquid", p.name));
+        if p.kind == Kind::Raw
+            && p.shape.is_none()
+            && !matches!(p.form, crate::inv::units::Form::Liquid | crate::inv::units::Form::Filament)
+        {
+            return Err(format!("{}: raw material has a shape, or is a liquid or filament", p.name));
         }
     }
     if !index.contains_key(b.root.as_str()) {

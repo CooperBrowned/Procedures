@@ -131,7 +131,8 @@ test('make_12b cutting a bar from its own page for an open run takes it for that
   await page.goto(`/w/${ws}/stock/${bar.id}`);
   await page.getByRole('button', { name: 'Cut', exact: true }).click();
   const cut = page.getByRole('dialog');
-  await cut.getByTestId('for-run-open').click();
+  await cut.getByRole('group', { name: 'The piece cut off' }).getByRole('button', { name: 'Use it in a run' }).click();
+  await expect(cut.getByRole('button', { name: 'Cut for the run' })).toBeDisabled();
   await cut.getByTestId('for-run').selectOption({ label: 'Make a fin bracket Rev A Run 1' });
   await expect(cut.getByTestId('run-blank')).toContainText('Ø 1.000 × 4.000 in');
   await expect(cut.getByLabel('Blanks to cut')).toHaveValue('1');

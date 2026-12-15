@@ -1516,7 +1516,12 @@ impl WorkspaceRoom {
             // it, who may still go ahead.
             (Method::Get, ["parts", "similar-materials"]) => {
                 let name = query("name").unwrap_or_default();
-                let shape = query("shape").filter(|s| s != "liquid");
+                // A liquid or filament (RAW-15/17) has no shape: it's compared by its form.
+                let asked = query("shape").unwrap_or_default();
+                let (shape, form) = match asked.as_str() {
+                    "liquid" | "filament" => (None, Some(asked.clone())),
+                    _ => (Some(asked.clone()), None),
+                };
                 let wanted = material_name(&name);
                 #[derive(Deserialize)]
                 struct Row {
@@ -1525,17 +1530,18 @@ impl WorkspaceRoom {
                     ipn: String,
                     obsolete: i64,
                     shape: Option<String>,
+                    form: Option<String>,
                 }
                 let rows = self
                     .sql()
                     .exec(
-                        "SELECT id, name, ipn, obsolete, json_extract(json, '$.shape') AS shape FROM parts WHERE kind = 'raw' AND void = 0",
+                        "SELECT id, name, ipn, obsolete, json_extract(json, '$.shape') AS shape, json_extract(json, '$.form') AS form FROM parts WHERE kind = 'raw' AND void = 0",
                         None,
                     )?
                     .to_array::<Row>()?;
                 let mut out: Vec<serde_json::Value> = rows
                     .into_iter()
-                    .filter(|r| r.shape == shape && similar(&wanted, &material_name(&r.name)))
+                    .filter(|r| r.shape == shape && (form.is_none() || r.form == form) && similar(&wanted, &material_name(&r.name)))
                     .map(|r| json!({ "id": r.id, "name": r.name, "ipn": r.ipn, "obsolete": r.obsolete != 0, "shape": r.shape }))
                     .collect();
                 out.truncate(10);

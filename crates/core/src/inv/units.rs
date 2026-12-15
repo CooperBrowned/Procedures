@@ -1,7 +1,7 @@
 //! Unit forms and conversions (§23, UNIT-01..07).
 //!
 //! Every part has a [`Form`] that fixes its canonical unit: each, metre, square metre, or gram
-//! (liquids are kept by mass, UNIT-02). Users may type any unit of a compatible dimension; a
+//! (liquids and 3D printer filament are kept by mass, UNIT-02, RAW-17). Users may type any unit of a compatible dimension; a
 //! part's [`Factors`] bridge mass to count, length, area or volume.
 
 use super::qty::{Qty, Ratio};
@@ -15,6 +15,8 @@ pub enum Form {
     Length,
     Area,
     Liquid,
+    /// RAW-17: 3D printer filament, kept by mass; by length once its g/m is set.
+    Filament,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -34,7 +36,7 @@ impl Form {
             Form::Count => Dimension::Count,
             Form::Length => Dimension::Length,
             Form::Area => Dimension::Area,
-            Form::Liquid => Dimension::Mass,
+            Form::Liquid | Form::Filament => Dimension::Mass,
         }
     }
 
@@ -44,7 +46,7 @@ impl Form {
             Form::Count => "ea",
             Form::Length => "m",
             Form::Area => "m²",
-            Form::Liquid => "g",
+            Form::Liquid | Form::Filament => "g",
         }
     }
 }
@@ -56,7 +58,7 @@ pub struct Factors {
     /// g per each (Count parts; also lets bulk parts be counted by weighing).
     #[serde(default)]
     pub unit_mass: Option<Qty>,
-    /// g/m (Length parts).
+    /// g/m (Length parts, and filament: lets it be entered by length).
     #[serde(default)]
     pub linear_density: Option<Qty>,
     /// g/m² (Area parts).
@@ -231,7 +233,10 @@ pub fn to_canonical(form: Form, factors: &Factors, amount: &str, unit: &str) -> 
             let n = base.checked_div(factor(factors.unit_mass, "mass per item")?).ok_or(UnitError::Overflow)?;
             Ratio::int(n.round_whole().ok_or(UnitError::Overflow)?)
         }
-        (Form::Length, Dimension::Length) | (Form::Area, Dimension::Area) | (Form::Liquid, Dimension::Mass) => base,
+        (Form::Length, Dimension::Length) | (Form::Area, Dimension::Area) | (Form::Liquid | Form::Filament, Dimension::Mass) => base,
+        (Form::Filament, Dimension::Length) => {
+            base.checked_mul(factor(factors.linear_density, "linear density (g/m)")?).ok_or(UnitError::Overflow)?
+        }
         (Form::Length, Dimension::Mass) => {
             base.checked_div(factor(factors.linear_density, "linear density (g/m)")?).ok_or(UnitError::Overflow)?
         }
@@ -253,7 +258,10 @@ pub fn from_canonical(form: Form, factors: &Factors, qty: Qty, unit: &str) -> Re
         (Form::Count, Dimension::Count)
         | (Form::Length, Dimension::Length)
         | (Form::Area, Dimension::Area)
-        | (Form::Liquid, Dimension::Mass) => q,
+        | (Form::Liquid | Form::Filament, Dimension::Mass) => q,
+        (Form::Filament, Dimension::Length) => {
+            q.checked_div(factor(factors.linear_density, "linear density (g/m)")?).ok_or(UnitError::Overflow)?
+        }
         (_, Dimension::Mass) => mass_of(form, factors, qty).ok_or(UnitError::MissingFactor("density"))?.as_ratio(),
         (Form::Liquid, Dimension::Volume) => q.checked_div(factor(factors.density, "density (g/mL)")?).ok_or(UnitError::Overflow)?,
         _ => return Err(UnitError::Incompatible { unit: def.symbol.to_string(), form: form_name(form) }),
@@ -264,7 +272,7 @@ pub fn from_canonical(form: Form, factors: &Factors, qty: Qty, unit: &str) -> Re
 /// Mass in grams of a canonical quantity, when the part's factors allow it (BOM-05).
 pub fn mass_of(form: Form, factors: &Factors, qty: Qty) -> Option<Qty> {
     let per = match form {
-        Form::Liquid => return Some(qty),
+        Form::Liquid | Form::Filament => return Some(qty),
         Form::Count => factors.unit_mass?,
         Form::Length => factors.linear_density?,
         Form::Area => factors.areal_density?,
@@ -282,6 +290,7 @@ pub fn units_for(form: Form) -> impl Iterator<Item = &'static UnitDef> {
                 | (Form::Area, Dimension::Area)
                 | (Form::Liquid, Dimension::Mass)
                 | (Form::Liquid, Dimension::Volume)
+                | (Form::Filament, Dimension::Mass)
         )
     })
 }
@@ -292,6 +301,7 @@ pub fn form_name(form: Form) -> &'static str {
         Form::Length => "length",
         Form::Area => "area",
         Form::Liquid => "liquid",
+        Form::Filament => "filament",
     }
 }
 
@@ -332,6 +342,20 @@ mod tests {
         assert_eq!(to_canonical(Form::Area, &none, "2", "ft^2").unwrap(), q("0.185806"));
         assert_eq!(to_canonical(Form::Length, &none, "3", "Inches").unwrap(), q("0.0762"));
         assert_eq!(to_canonical(Form::Count, &none, "12", "").unwrap(), q("12"));
+    }
+
+    /// RAW-17: filament is kept in grams; with its g/m set it can be entered and shown in metres.
+    #[test]
+    fn raw_17_filament_by_mass_or_length() {
+        let none = Factors::default();
+        assert_eq!(to_canonical(Form::Filament, &none, "1", "kg").unwrap(), q("1000"));
+        assert!(matches!(to_canonical(Form::Filament, &none, "10", "m"), Err(UnitError::MissingFactor(_))));
+        let pla = Factors { linear_density: Some(q("2.98")), ..Default::default() };
+        assert_eq!(to_canonical(Form::Filament, &pla, "10", "m").unwrap(), q("29.8"));
+        assert_eq!(from_canonical(Form::Filament, &pla, q("298"), "m").unwrap(), Ratio::parse_decimal("100").unwrap());
+        assert!(to_canonical(Form::Filament, &pla, "1", "L").is_err(), "not by volume");
+        assert_eq!(mass_of(Form::Filament, &none, q("250")), Some(q("250")));
+        assert!(units_for(Form::Filament).all(|u| u.dimension == Dimension::Mass));
     }
 
     #[test]

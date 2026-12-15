@@ -17,6 +17,7 @@
     length: 'mm, cm, m, in, ft, yd (or a mass once the linear density is set)',
     area: 'mm², cm², m², in², ft², yd² (or a mass with the areal density)',
     liquid: 'g, kg, oz, lb, or mL, L, fl oz, qt, gal once the density is set',
+    filament: 'g, kg, oz, lb, or m, ft once the grams per metre is set',
   };
   const defaultUnit = $derived(FORMS.find((f) => f.value === form)?.unit ?? 'ea');
 

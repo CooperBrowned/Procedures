@@ -9,12 +9,13 @@
 
   // MAKE-12: using or cutting a piece from its own page can be for an open run that uses this
   // part: it's then taken for that run, as if from the run's Get stock, and needs no reason.
-  // The runs are looked up only when asked (each open run's plan says what it still needs).
+  // The runs are looked up once the dialog's "Use it in a run" is chosen (each open run's plan
+  // says what it still needs); the run itself is picked here, none to start with.
   let { workspaceId, partId, value = $bindable(null) }: { workspaceId: string; partId: string; value?: ForRun | null } = $props();
 
   // The open runs looked at, newest first: enough for a shop's work in progress.
   const LOOK_AT = 25;
-  let phase = $state<'closed' | 'loading' | 'ready'>('closed');
+  let phase = $state<'loading' | 'ready'>('loading');
   let options = $state<ForRun[]>([]);
   let chosen = $state('');
   const title = (r: RunSummary) => `${r.procedure_title} Rev ${r.letter}${r.number ? ` Run ${r.number}` : ''}`;
@@ -34,6 +35,7 @@
     }
     phase = 'ready';
   }
+  look();
   function pick(id: string) {
     chosen = id;
     value = options.find((o) => o.runId === id) ?? null;
@@ -41,15 +43,13 @@
   const amount = (o: ForRun) => `${o.remaining} ${o.blank ? (o.remaining === '1' ? 'blank' : 'blanks') : (o.unit ?? '')}`.trim();
 </script>
 
-{#if phase === 'closed'}
-  <button type="button" class="link-button" onclick={look} data-testid="for-run-open">For a run…</button>
-{:else if phase === 'loading'}
+{#if phase === 'loading'}
   <p class="small muted" role="status">Looking for open runs that use this…</p>
 {:else if options.length}
   <label>
-    For a run (optional)
-    <select value={chosen} onchange={(e) => pick((e.currentTarget as HTMLSelectElement).value)} data-testid="for-run">
-      <option value="">Not for a run</option>
+    Which run
+    <select value={chosen} onchange={(e) => pick((e.currentTarget as HTMLSelectElement).value)} data-testid="for-run" required>
+      <option value="" disabled>Choose a run…</option>
       {#each options as o (o.runId)}<option value={o.runId}>{o.title}</option>{/each}
     </select>
   </label>

@@ -8,7 +8,7 @@ import { pieceCode, type Blank, type CutAt, type Shape, type Size } from './raw'
 
 /** PART-02: designed (revisions), catalogue (bought as-is) or raw material (§30). */
 export type Kind = 'designed' | 'catalogue' | 'raw';
-export type Form = 'count' | 'length' | 'area' | 'liquid';
+export type Form = 'count' | 'length' | 'area' | 'liquid' | 'filament';
 export type Tracking = 'serial' | 'lot' | 'none';
 export type Source = 'make' | 'buy';
 
@@ -960,17 +960,19 @@ export function inventory(ws: string) {
 
 // ---- Presentation helpers --------------------------------------------------------------------
 
-/** UNIT-01: the four forms, with the icon (an Icon.svelte name), short label and the longer hover explanation. */
+/** UNIT-01: the forms, with the icon (an Icon.svelte name), short label and the longer hover explanation. */
 export const FORMS: { value: Form; label: string; icon: string; unit: string; help: string }[] = [
   { value: 'count', label: 'Count', icon: 'count', unit: 'ea', help: 'Counted in whole items: bolts, boards, motors. Can also be entered by weight once the unit mass is set.' },
   { value: 'length', label: 'Length', icon: 'length', unit: 'm', help: 'Bar, rod, tube, wire, filament, tape. Stored in metres; cutting 300 mm off a 1 m bar leaves the same bar at 700 mm.' },
   { value: 'area', label: 'Area', icon: 'area', unit: 'm²', help: 'Sheet, plate, fabric, film. Stored in square metres.' },
   { value: 'liquid', label: 'Liquid', icon: 'liquid', unit: 'g', help: 'Resin, solvent, oil. Stored and shown by mass (grams); can be entered by volume once the density is set.' },
+  { value: 'filament', label: 'Filament', icon: 'filament', unit: 'g', help: '3D printer filament. Stored and shown by mass (grams); can be entered by length once the grams per metre is set.' },
 ];
 
-/** PART-02, RAW-15: the one unit form a part of each kind has (the core checks it too). */
-export function requiredForm(p: { kind: Kind; is_mix?: boolean; shape?: string | null }): Form {
-  if (p.kind === 'raw') return p.shape ? 'count' : 'liquid';
+/** PART-02, RAW-15/17: the one unit form a part of each kind has (the core checks it too). Raw
+ * material without a shape is a liquid, or filament when it's that. */
+export function requiredForm(p: { kind: Kind; is_mix?: boolean; shape?: string | null; form?: Form | null }): Form {
+  if (p.kind === 'raw') return p.shape ? 'count' : p.form === 'filament' ? 'filament' : 'liquid';
   return p.kind === 'designed' && p.is_mix ? 'liquid' : 'count';
 }
 

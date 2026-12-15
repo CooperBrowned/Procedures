@@ -48,7 +48,7 @@
   const field = $derived(`bom:${rev.id}`);
   const lockedBy = $derived(live.heldByOther(field));
   const canWrite = $derived(editable && !rev.locked && !lockedBy);
-  const unit = $derived(rev.form === 'liquid' ? 'g' : rev.form === 'length' ? 'm' : rev.form === 'area' ? 'm²' : 'ea');
+  const unit = $derived(rev.form === 'liquid' || rev.form === 'filament' ? 'g' : rev.form === 'length' ? 'm' : rev.form === 'area' ? 'm²' : 'ea');
   // BOM-04: a mix's recipe is per one canonical unit; grams read better per kg.
   const perKg = $derived(part.is_mix && unit === 'g');
 

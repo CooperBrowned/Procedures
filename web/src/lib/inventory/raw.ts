@@ -41,10 +41,11 @@ export interface Dim {
 }
 
 /** RAW-01: the shapes, what each is for, and the dimensions a piece (and a blank) has. */
+/** RAW-01: the shapes, flat to solid: sheet (2D), plate (2.5D), then block, round and tube. */
 export const SHAPES: { value: Shape; label: string; icon: string; help: string; dims: Dim[] }[] = [
-  { value: 'block', label: 'Block', icon: 'block', help: 'Bar and block stock: length × width × height. A demand fits any piece at least that big, any way round.', dims: [{ key: 'l', label: 'Length' }, { key: 'w', label: 'Width' }, { key: 'h', label: 'Height' }] },
-  { value: 'plate', label: 'Plate', icon: 'plate', help: 'Plate with a fixed thickness: a demand needs exactly that thickness (¼ in won’t do for 6 mm). Cuts leave one L-shaped piece.', dims: [{ key: 'l', label: 'Length' }, { key: 'w', label: 'Width' }, { key: 't', label: 'Thickness' }] },
   { value: 'sheet', label: 'Sheet', icon: 'sheet', help: 'Sheet, cloth and film, by length × width (carbon fibre, G10, foil). Cuts leave one L-shaped piece.', dims: [{ key: 'l', label: 'Length' }, { key: 'w', label: 'Width' }] },
+  { value: 'plate', label: 'Plate', icon: 'plate', help: 'Plate with a fixed thickness: a demand needs exactly that thickness (¼ in won’t do for 6 mm). Cuts leave one L-shaped piece.', dims: [{ key: 'l', label: 'Length' }, { key: 'w', label: 'Width' }, { key: 't', label: 'Thickness' }] },
+  { value: 'block', label: 'Block', icon: 'block', help: 'Bar and block stock: length × width × height. A demand fits any piece at least that big, any way round.', dims: [{ key: 'l', label: 'Length' }, { key: 'w', label: 'Width' }, { key: 'h', label: 'Height' }] },
   { value: 'round', label: 'Round', icon: 'round', help: 'Round bar and rod: length and diameter. A demand fits any piece at least that long and thick.', dims: [{ key: 'l', label: 'Length' }, { key: 'd', label: 'Diameter' }] },
   { value: 'tube', label: 'Tube', icon: 'tube', help: 'Tube: length, outside diameter and wall. A demand needs exactly that OD and wall, and at least its length.', dims: [{ key: 'l', label: 'Length' }, { key: 'od', label: 'Outside diameter' }, { key: 'wall', label: 'Wall' }] },
 ];

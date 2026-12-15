@@ -2795,6 +2795,57 @@ label.check-inline {
   flex: 1 1 auto;
 }
 
+/* A choice in a dialog spans its width, its buttons sharing it evenly, rather than sitting at
+   the left (Kind, The piece cut off, How much). Small inline ones (in/mm) stay their size. */
+.dialog .seg:not(.seg-small) {
+  display: flex;
+}
+
+.dialog .seg:not(.seg-small):not(.wrap) > .seg-btn {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0 8px;
+}
+
+/* RAW-01/15/17: the material's shape, one choice in one box: the five shapes cut to size on
+   the top row (icon above the name, so five fit a phone), then under a rule, Liquid and Filament
+   at half the width each, so no button is left alone on a row. */
+.dialog .seg.shape-pick {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 2px;
+}
+
+.dialog .seg.shape-pick > .shape-btn {
+  grid-column: span 2;
+}
+
+.dialog .seg.shape-pick > .bulk-btn {
+  grid-column: span 5;
+}
+
+.shape-rule {
+  grid-column: 1 / -1;
+  height: 1px;
+  margin: 2px 8px;
+  background: var(--border);
+}
+
+.dialog .seg.shape-pick > .shape-btn.shape-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 6px 2px;
+  min-height: 56px;
+}
+
+.seg.shape-pick > .shape-btn .icon {
+  margin: 0;
+  vertical-align: 0;
+}
+
 .kv {
   display: grid;
   grid-template-columns: max-content 1fr;

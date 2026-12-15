@@ -50,7 +50,10 @@
   let choice = $state(0);
   let reason = $state('');
   let scrapRest = $state(false);
-  let keep = $state(false);
+  // RAW-05/14, MAKE-12: what the piece cut off is for, chosen every time (nothing to start with,
+  // so a run's blank isn't cut as a plain use by habit): used, used in a run, or kept.
+  let purpose = $state<'use' | 'run' | 'keep' | null>(null);
+  const keep = $derived(purpose === 'keep');
   // MAKE-12: cutting the run's own blanks for an open run that uses this material.
   let forRun = $state<ForRun | null>(null);
   let runBlanks = $state('1');
@@ -70,7 +73,8 @@
     if (open)
       untrack(() => {
         reason = error = '';
-        scrapRest = keep = false;
+        scrapRest = false;
+        purpose = null;
         forRun = null;
         cuts = [];
         choice = 0;
@@ -132,9 +136,14 @@
   const cut = $derived(offered[choice] ?? null);
   const several = $derived(Number(it.qty) > 1);
 
+  function choose(p: 'use' | 'run' | 'keep') {
+    purpose = p;
+    if (p !== 'run') forRun = null;
+  }
+
   async function submit(e: SubmitEvent) {
     e.preventDefault();
-    if (!blank || !cut) return;
+    if (!blank || !cut || !purpose) return;
     busy = true;
     error = '';
     try {
@@ -202,18 +211,22 @@
       <p class="small">
         {several ? `One of ${it.qty} pieces` : 'This piece'}: <strong>{sizeText(it.size)}</strong>. Kerf {fmtLen(k)}.
       </p>
-      <RunPick {workspaceId} partId={view.part?.id ?? it.part_id} bind:value={forRun} />
+      <div class="seg" role="group" aria-label="The piece cut off">
+        <button type="button" class="seg-btn" aria-pressed={purpose === 'use'} onclick={() => choose('use')}>Use it</button>
+        <button type="button" class="seg-btn" aria-pressed={purpose === 'run'} onclick={() => choose('run')}>Use it in a run</button>
+        <button type="button" class="seg-btn" aria-pressed={purpose === 'keep'} onclick={() => choose('keep')}>Keep both pieces</button>
+      </div>
+      <p class="small muted" data-testid="cut-what">
+        {#if keep}Cut in two: both pieces stay in stock, and the one cut off gets its own label.
+        {:else if purpose === 'use'}The piece you cut off is used up, for what you say it’s for. What’s left stays in stock{several ? ', as a new piece with its own label' : ''}.
+        {:else if purpose === 'run'}Taken for an open run that uses this, cut to the run’s blank: no reason needed. What’s left stays in stock.
+        {:else}Choose what happens to the piece you cut off. For a run’s blanks, choose <strong>Use it in a run</strong>.{/if}
+      </p>
+      {#if purpose === 'run'}<RunPick {workspaceId} partId={view.part?.id ?? it.part_id} bind:value={forRun} />{/if}
       {#if forRun && runBlank}
         <p class="small" data-testid="run-blank">The run’s blank: <strong>{blankText(runBlank)}</strong>, used by the run.</p>
         <label>Blanks to cut <input class="short" inputmode="numeric" bind:value={runBlanks} required /></label>
       {:else}
-      <div class="seg" role="group" aria-label="The piece cut off">
-        <button type="button" class="seg-btn" aria-pressed={!keep} onclick={() => (keep = false)}>Use it</button>
-        <button type="button" class="seg-btn" aria-pressed={keep} onclick={() => (keep = true)}>Keep both pieces</button>
-      </div>
-      <p class="small muted" data-testid="cut-what">
-        {#if keep}Cut in two: both pieces stay in stock, and the one cut off gets its own label.{:else}The piece you cut off is used up, for what you say it’s for. What’s left stays in stock{several ? ', as a new piece with its own label' : ''}.{/if}
-      </p>
       {#if sides.length}
         <div class="stack-tight">
           <span class="small muted" id="cut-across">Cut across</span>
@@ -244,12 +257,12 @@
             <button type="button" class="button small" onclick={() => (choice = (choice + 1) % offered.length)}>Another way</button>
           </div>
         {/if}
-        {#if cut.rest && !keep && !forRun}<label class="row"><input type="checkbox" bind:checked={scrapRest} /> Throw away what’s left</label>{/if}
+        {#if cut.rest && purpose === 'use'}<label class="row"><input type="checkbox" bind:checked={scrapRest} /> Throw away what’s left</label>{/if}
       {/if}
-      {#if !keep && !forRun}
+      {#if purpose === 'use'}
         <label>What it’s for <input bind:value={reason} maxlength="2000" required /></label>
       {/if}
-      {#if reasons.length && !keep && !forRun}
+      {#if reasons.length && purpose === 'use'}
         <div class="pick-chips" role="group" aria-label="Recent reasons">
           {#each reasons as r (r)}<button type="button" class="pick-chip" aria-pressed={reason === r} onclick={() => (reason = r)}>{r}</button>{/each}
         </div>
@@ -257,7 +270,7 @@
       {#if error}<p class="error" role="alert">{error}</p>{/if}
       <div class="row dialog-actions">
         <button type="button" class="button" onclick={() => (open = false)}>Cancel</button>
-        <button class="button primary" disabled={!connection.online || busy || !cut}>{connection.online ? (forRun ? 'Cut for the run' : keep ? 'Cut in two' : 'Cut and use') : 'Needs a connection'}</button>
+        <button class="button primary" disabled={!connection.online || busy || !cut || !purpose || (purpose === 'run' && !forRun)}>{connection.online ? (purpose === 'run' ? 'Cut for the run' : keep ? 'Cut in two' : purpose === 'use' ? 'Cut and use' : 'Cut') : 'Needs a connection'}</button>
       </div>
     </form>
   {/if}

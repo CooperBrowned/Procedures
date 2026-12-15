@@ -115,7 +115,11 @@ test('raw_01 raw material: shape, sizes in inches, a cut with its drawing, the o
   await page.getByRole('button', { name: 'Cut', exact: true }).click();
   const cut = page.getByRole('dialog');
   await expect(cut.getByRole('heading')).toHaveText(/^Cut: /);
-  await expect(cut.getByRole('button', { name: 'Use it' })).toHaveAttribute('aria-pressed', 'true');
+  // Nothing is chosen to start with: use it, use it in a run, or keep both.
+  const what = cut.getByRole('group', { name: 'The piece cut off' });
+  for (const name of ['Use it', 'Use it in a run', 'Keep both pieces']) await expect(what.getByRole('button', { name, exact: true })).toHaveAttribute('aria-pressed', 'false');
+  await expect(cut.getByTestId('cut-what')).toContainText('Choose what happens to the piece you cut off');
+  await what.getByRole('button', { name: 'Use it', exact: true }).click();
   await expect(cut).toContainText('The piece you cut off is used up');
   const blank = cut.getByRole('group', { name: 'Cut off', exact: true });
   await expect(blank.getByLabel('Diameter')).toHaveCount(0);
@@ -187,6 +191,7 @@ test('raw_05 a block is cut across one side: the piece cut off keeps the whole c
   // Across the longest side to start with: 0.5 in off it is a 0.5 × 2 × 1 slab, leaving 3.375.
   const across = cut.getByRole('group', { name: 'Cut across' });
   await expect(across.getByRole('button', { name: 'the 4.000 in side' })).toHaveAttribute('aria-pressed', 'true');
+  await cut.getByRole('group', { name: 'The piece cut off' }).getByRole('button', { name: 'Use it', exact: true }).click();
   await cut.getByRole('group', { name: 'Cut off', exact: true }).getByLabel('Length to cut off').fill('1/2');
   await expect(cut.getByTestId('cut-used')).toContainText('0.500 × 2.000 × 1.000 in');
   await expect(cut.getByTestId('cut-rest')).toContainText('3.375 × 2.000 × 1.000 in');
@@ -268,4 +273,22 @@ test('raw_15 a liquid is a raw material: measured in grams, its lots filed', asy
   await expect(page.getByTestId('item-code')).toHaveText(/^M00001 · \d\dCRS · LT1$/);
   await expect(page.getByTestId('item-filed')).toContainText('Composites › Resins');
   await shot(page, '15d-liquid-lot', true);
+
+  // RAW-17: 3D printer filament is its own choice beside Liquid: weighed, one lot per spool.
+  await page.goto(`/w/${ws}/parts`);
+  await page.getByRole('button', { name: 'New part' }).first().click();
+  await dlg.getByRole('button', { name: 'Raw material' }).click();
+  await dlg.getByLabel('Name').fill('PLA 1.75 mm black');
+  await dlg.getByRole('group', { name: 'Shape' }).getByRole('button', { name: /Filament/ }).click();
+  await expect(dlg).toContainText('Each spool is a lot');
+  await dlg.getByLabel('Grams per metre (g/m)').fill('2.98');
+  await shot(page, '15e-new-filament');
+  await dlg.getByRole('button', { name: 'Create' }).click();
+  await expect(page.locator('.tag', { hasText: 'Raw material' })).toBeVisible();
+  await page.getByRole('button', { name: 'Add stock' }).click();
+  await expect(add.getByRole('group', { name: 'Size of each piece' })).toHaveCount(0);
+  await add.getByRole('group', { name: 'Filed under' }).getByLabel('Filed under', { exact: true }).selectOption('c');
+  await add.getByLabel('Quantity').fill('1000');
+  await add.getByRole('button', { name: 'Add stock' }).click();
+  await expect(add).toContainText('Added 1000 g of PLA 1.75 mm black');
 });

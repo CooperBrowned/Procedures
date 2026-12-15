@@ -328,6 +328,7 @@
     length: { key: 'linear_density', label: 'Linear density (g/m)', help: 'Lets lengths be entered by mass.' },
     area: { key: 'areal_density', label: 'Areal density (g/m²)', help: 'Lets areas be entered by mass.' },
     liquid: { key: 'density', label: 'Density (g/mL)', help: 'Lets it be entered by volume.' },
+    filament: { key: 'linear_density', label: 'Grams per metre (g/m)', help: 'Lets it be entered by length (1.75 mm PLA is about 2.98 g/m).' },
   } as const;
   // §30: raw material is priced per kg, by each piece's mass from the density.
   const raw = $derived(part?.kind === 'raw' && !!part.shape);

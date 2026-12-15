@@ -33,6 +33,9 @@
   let reasons = $state<string[]>([]);
   // MAKE-12: a use can be for an open run, which then counts it (no reason needed).
   let forRun = $state<ForRun | null>(null);
+  // Chosen every time, nothing to start with, so a run's stock isn't used as a plain use by habit.
+  let inRun = $state<boolean | null>(null);
+  const askRun = $derived(op === 'use-up' && !!view.part);
   // One-tap reasons: the usual ones for a count, plus the last few typed here.
   const reasonChips = $derived([...new Set([...(op === 'adjust' ? ['Spot check', 'Cycle count'] : []), ...reasons])].slice(0, 5));
 
@@ -50,6 +53,7 @@
         qty = '';
         to = reason = error = '';
         forRun = null;
+        inRun = null;
         unit = u;
         recentLocs = recentLocations(workspaceId);
         reasons = recentReasons(workspaceId);
@@ -125,6 +129,14 @@
 <Dialog bind:open title={op ? `${TITLES[op]}: ${itemName(view)}` : ''}>
   {#if op}
     <form class="stack" onsubmit={submit}>
+      {#if askRun}
+        <div class="seg" role="group" aria-label="What it’s used for">
+          <button type="button" class="seg-btn" aria-pressed={inRun === false} onclick={() => ((inRun = false), (forRun = null))}>Use it</button>
+          <button type="button" class="seg-btn" aria-pressed={inRun === true} onclick={() => (inRun = true)}>Use it in a run</button>
+        </div>
+        {#if inRun === null}<p class="small muted">Choose one. For stock an open run needs, choose <strong>Use it in a run</strong>: it’s taken for that run, with no reason needed.</p>{/if}
+        {#if inRun}<RunPick {workspaceId} partId={view.part!.id} bind:value={forRun} />{/if}
+      {/if}
       {#if (op === 'move' || op === 'split' || op === 'use-up' || op === 'adjust') && !serial}
         <div class="row">
           <label class="grow">
@@ -165,8 +177,7 @@
         {/if}
         <p class="small muted">Installed items stay on record and can be removed later. Lot and untracked stock is used up instead.</p>
       {/if}
-      {#if op === 'use-up' && view.part}<RunPick {workspaceId} partId={view.part.id} bind:value={forRun} />{/if}
-      {#if op === 'adjust' || (op === 'use-up' && !forRun) || op === 'scrap' || op === 'damaged'}
+      {#if op === 'adjust' || (op === 'use-up' && !inRun) || op === 'scrap' || op === 'damaged'}
         <label>Reason{op === 'damaged' ? ' (optional)' : ' (what it was for)'} <input bind:value={reason} maxlength="2000" required={op !== 'damaged'} /></label>
         {#if reasonChips.length}
           <div class="pick-chips" role="group" aria-label="Recent reasons">
@@ -179,7 +190,7 @@
       {#if error}<p class="error" role="alert">{error}</p>{/if}
       <div class="row dialog-actions">
         <button type="button" class="button" onclick={() => (open = false)}>Cancel</button>
-        <button class="button primary" disabled={!connection.online || busy || ((op === 'move' || op === 'uninstall') && !to) || (op === 'install' && !parent)}>{connection.online ? TITLES[op] : 'Needs a connection'}</button>
+        <button class="button primary" disabled={!connection.online || busy || ((op === 'move' || op === 'uninstall') && !to) || (op === 'install' && !parent) || (askRun && (inRun === null || (inRun && !forRun)))}>{connection.online ? TITLES[op] : 'Needs a connection'}</button>
       </div>
     </form>
   {/if}
