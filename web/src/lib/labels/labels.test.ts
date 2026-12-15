@@ -2,6 +2,7 @@ import { unzipSync, strFromU8 } from 'fflate';
 import jsQR from 'jsqr';
 import { describe, expect, it } from 'vitest';
 import { labelShapes, pages, qrOnlyPage, sizeOf, toSvg, toText, type LabelData } from './layout';
+import { glyph } from './font5x7';
 import { CAP_HEIGHT, dots, labelMesh, textLines, to3mf, toStl, triangles, type Tri } from './mesh';
 import { toPdf } from './pdf';
 import { qrMatrix } from './qr';
@@ -78,7 +79,13 @@ describe('labels (LBL-01..03)', () => {
   });
 
   it('LBL-03 3D text is a closed mesh at 4 mm cap height and the chosen thickness', () => {
-    expect(textLines(label)).toEqual(['S00002A', 'SN1', '27EPW', 'Battery pack <4S> & harness']);
+    // The printed label's lines: IPN and code together, then category and name (wrapped once).
+    expect(textLines(label)).toEqual(['S00002A SN1', '27EPW · Battery pack <4S> &', 'harness']);
+    // A raw piece: its size and name; separators, sizes and fractions all drawable, nothing as '?'.
+    const raw = textLines({ ipn: 'M00003', code: 'LT1', name: '6061 Plate ¼ in', category: '27TML', dims: 'Ø1.000×0.065w×12.000 in', piece: 'CNC Block Stock' });
+    expect(raw).toEqual(['M00003 LT1', '27TML · 6061 Plate 1/4 in', 'Ø1.000×0.065w×12.000 in', 'CNC Block Stock']);
+    expect(raw.join('')).not.toMatch(/[?]/);
+    for (const ch of raw.join('')) expect(glyph(ch), ch).not.toEqual(glyph('?'));
     const one = triangles(dots(['H']), 0.2);
     const zs = one.flatMap((t) => t.map((p) => p[2]));
     const ys = one.flatMap((t) => t.map((p) => p[1]));

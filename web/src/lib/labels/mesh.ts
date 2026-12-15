@@ -3,7 +3,8 @@
 // it in the slicer. Each dot is a closed box face-joined to its neighbours, so the mesh is
 // closed and consistently wound.
 import { strToU8, zipSync } from 'fflate';
-import { glyph, GLYPH_H, GLYPH_W } from './font5x7';
+import { glyph, GLYPH_H, GLYPH_W, spell } from './font5x7';
+import { labelLines, type LabelText } from './layout';
 
 export const CAP_HEIGHT = 4; // mm [ASSUMED] smallest legible for a 0.4 mm nozzle
 const DOT = CAP_HEIGHT / GLYPH_H;
@@ -14,10 +15,23 @@ const MAX_CHARS = 32;
 export type Vec = [number, number, number];
 export type Tri = [Vec, Vec, Vec];
 
-/** The text lines of a label, each cut to a printable length. */
-export function textLines(l: { ipn: string; code?: string | null; name: string; category?: string | null; extra?: string | null }): string[] {
+/** The text lines of a label, as the printed one has them (`labelLines`, LBL-02) less where it
+ * came from: a name that runs long wraps once, then everything is cut to a printable length. */
+export function textLines(l: LabelText): string[] {
   const cut = (s: string) => (s.length > MAX_CHARS ? `${s.slice(0, MAX_CHARS - 1)}~` : s);
-  return [l.ipn, l.code ?? '', l.category ?? l.extra ?? '', l.name].map((s) => cut(s.trim())).filter(Boolean);
+  const out: string[] = [];
+  for (const ln of labelLines({ ...l, detail: null })) {
+    let s = spell(ln.text.trim());
+    if (ln.wrap && s.length > MAX_CHARS) {
+      const at = s.lastIndexOf(' ', MAX_CHARS);
+      if (at > MAX_CHARS / 2) {
+        out.push(s.slice(0, at));
+        s = s.slice(at + 1);
+      }
+    }
+    out.push(cut(s));
+  }
+  return out.filter(Boolean);
 }
 
 /** Lit dots of the lines, x right and y up, in dots. */
@@ -57,7 +71,7 @@ export function triangles(on: Set<string>, thickness: number): Tri[] {
 }
 
 /** Several labels' text, one block under another. */
-export function labelMesh(labels: { ipn: string; code?: string | null; name: string; extra?: string | null }[], thickness: number): Tri[] {
+export function labelMesh(labels: LabelText[], thickness: number): Tri[] {
   const all = new Set<string>();
   let base = 0;
   for (const l of [...labels].reverse()) {

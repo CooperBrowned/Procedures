@@ -25,6 +25,9 @@ export interface LabelData {
   detail?: string | null;
 }
 
+/** What a label says, without where it points. */
+export type LabelText = Pick<LabelData, 'ipn' | 'code' | 'name' | 'category' | 'dims' | 'piece' | 'extra' | 'detail'>;
+
 /** What a page knows about a record; the short link is added when the label is made. */
 export type LabelRecord = Omit<LabelData, 'url'>;
 
@@ -119,7 +122,7 @@ export interface LabelLine {
  * the piece's own name; where it came from. Lines that don't fit are left off from the bottom.
  * A location: its name, then its path.
  */
-export function labelLines(l: LabelData): LabelLine[] {
+export function labelLines(l: LabelText): LabelLine[] {
   const line = (text: string, role: LineRole, o: Partial<LabelLine> = {}): LabelLine => ({ text, role, keep: false, mono: false, bold: false, wrap: false, ...o });
   if (!l.ipn) return [line(l.name, 'key', { bold: true }), ...(l.extra ? [line(l.extra, 'meta', { wrap: true })] : [])];
   const out = [line([l.ipn, l.code].filter(Boolean).join(' '), 'key', { keep: true, mono: true, bold: true })];

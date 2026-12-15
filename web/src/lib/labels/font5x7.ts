@@ -97,7 +97,22 @@ const GLYPHS: Record<string, number[]> = {
   '|': [0x00, 0x00, 0x7f, 0x00, 0x00],
   '}': [0x00, 0x41, 0x36, 0x08, 0x00],
   '~': [0x08, 0x04, 0x08, 0x10, 0x08],
+  // What labels print beyond ASCII: separators, sizes (LBL-02).
+  '·': [0x00, 0x00, 0x08, 0x00, 0x00],
+  '×': [0x22, 0x14, 0x08, 0x14, 0x22],
+  'Ø': [0x5c, 0x32, 0x2a, 0x26, 0x1d],
+  'ø': [0x58, 0x64, 0x54, 0x4c, 0x34],
+  '°': [0x00, 0x06, 0x09, 0x06, 0x00],
+  '›': [0x00, 0x22, 0x14, 0x08, 0x00],
 };
+
+/** Characters drawn as several (`¼` as `1/4`), or as a near one (`–` as `-`). */
+const SPELLED: Record<string, string> = { '¼': '1/4', '½': '1/2', '¾': '3/4', '⅛': '1/8', '⅜': '3/8', '⅝': '5/8', '⅞': '7/8', '–': '-', '—': '-', '…': '~', '“': '"', '”': '"', '‘': "'", '’': "'", '\u00a0': ' ' };
+
+/** Text as the font can draw it. */
+export function spell(s: string): string {
+  return [...s].map((c) => SPELLED[c] ?? c).join('');
+}
 
 /** Columns for a character; anything the font lacks prints as '?'. */
 export function glyph(ch: string): number[] {
