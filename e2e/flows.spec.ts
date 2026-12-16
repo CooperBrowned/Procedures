@@ -53,7 +53,7 @@ test('ui_01 write, lock and run a procedure', async ({ page }) => {
   await page.keyboard.type('Pressure');
   await expect(page.getByText('All changes saved')).toBeVisible();
 
-  // Lock (REV-04: the acknowledgement is required).
+  // Lock (REV-04: the acknowledgment is required).
   await page.getByRole('button', { name: 'Lock Rev A' }).first().click();
   const confirm = page.getByRole('dialog');
   await confirm.getByLabel('I understand Rev A can never be edited again').check();

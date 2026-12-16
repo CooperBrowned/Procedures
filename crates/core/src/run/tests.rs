@@ -387,7 +387,7 @@ fn sync_02_replay_is_idempotent() {
 }
 
 #[test]
-fn sync_06_clock_skew_labelled() {
+fn sync_06_clock_skew_labeled() {
     let mut h = Harness::new();
     h.connect_wall = Some(h.now + 60 * 60 * 1000);
     let e = h.ok(1, 10, check("s1", "chk", true));
@@ -423,7 +423,7 @@ fn rt_06_offline_text_edits_greatest_hlc_wins_loser_superseded() {
 }
 
 #[test]
-fn sync_08_late_synced_events_merge_and_are_labelled() {
+fn sync_08_late_synced_events_merge_and_are_labeled() {
     let mut h = Harness::new();
     fill_everything(&mut h, 10);
     h.ok(1, 100, EventBody::RunCompleted { make: None });

@@ -125,7 +125,7 @@ fn read_node<T: ReadTxn>(txn: &T, id: &str, m: &MapRef) -> RawNode {
 }
 
 /// Derive the structured content from the live document. Not validated; call
-/// [`RevisionContent::validate_and_normalise`] before locking.
+/// [`RevisionContent::validate_and_normalize`] before locking.
 pub fn content(doc: &Doc) -> RevisionContent {
     let root = doc.get_or_insert_map(ROOT);
     let make_map = doc.get_or_insert_map(MAKE);

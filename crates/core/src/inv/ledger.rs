@@ -124,7 +124,7 @@ impl LedgerEntry {
             body: &self.body,
             prev_hash: &self.prev_hash,
         };
-        sha256_tagged(&serde_json::to_vec(&h).expect("ledger entry is serialisable"))
+        sha256_tagged(&serde_json::to_vec(&h).expect("ledger entry is serializable"))
     }
 
     /// Seal a new entry after `prev` (`None` for the first).
@@ -263,7 +263,7 @@ mod tests {
     }
 
     #[test]
-    fn ledger_serialises_with_type_tags() {
+    fn ledger_serializes_with_type_tags() {
         let c = chain(2);
         let v = serde_json::to_value(&c[1]).unwrap();
         assert_eq!(v["type"], "stock.batch");

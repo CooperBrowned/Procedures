@@ -45,7 +45,7 @@ and OK) + Complete · skip 2 + reason + 1
 
 - **New user:** **Next ›** sits beside **Complete** and moves on without completing. Someone can
   page through the whole run thinking it's done; they only find out at **Complete run**.
-- **Viewer:** the buttons just vanish and the fields go grey, with no line saying why.
+- **Viewer:** the buttons just vanish and the fields go gray, with no line saying why.
 - **Phone:** there's no back arrow. With the tabs hidden, leaving means the small breadcrumb or
   the logo.
 - **Veteran:** the screen works well: auto-advance, Undo in the toast, nothing asked twice.

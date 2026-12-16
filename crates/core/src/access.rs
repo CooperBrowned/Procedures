@@ -128,8 +128,8 @@ pub fn email_domain(email: &str) -> Option<String> {
     Some(domain.to_ascii_lowercase())
 }
 
-/// Normalise a domain an admin types for an org (ORG-01): lowercase, trimmed, no leading `@`.
-pub fn normalise_domain(input: &str) -> Option<String> {
+/// Normalize a domain an admin types for an org (ORG-01): lowercase, trimmed, no leading `@`.
+pub fn normalize_domain(input: &str) -> Option<String> {
     let d = input.trim().trim_start_matches('@').to_ascii_lowercase();
     let ok = d.len() <= 253
         && d.contains('.')
@@ -219,11 +219,11 @@ mod tests {
     }
 
     #[test]
-    fn domain_normalisation() {
-        assert_eq!(normalise_domain(" @UMD.edu ").as_deref(), Some("umd.edu"));
-        assert_eq!(normalise_domain("localhost"), None);
-        assert_eq!(normalise_domain("a..b"), None);
-        assert_eq!(normalise_domain("-a.com"), None);
+    fn domain_normalization() {
+        assert_eq!(normalize_domain(" @UMD.edu ").as_deref(), Some("umd.edu"));
+        assert_eq!(normalize_domain("localhost"), None);
+        assert_eq!(normalize_domain("a..b"), None);
+        assert_eq!(normalize_domain("-a.com"), None);
     }
 
     fn me() -> Principal<'static> {

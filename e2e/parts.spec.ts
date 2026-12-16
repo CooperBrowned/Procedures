@@ -71,9 +71,9 @@ test('part_22 categories, a designed part, live editing and locking', async ({ b
   await dlg.getByRole('combobox', { name: 'Category, level 2' }).selectOption({ label: 'AV · Avionics' });
   // Kind has no default: creating without choosing one is refused.
   await expect(dlg.getByRole('button', { name: 'Designed' })).toHaveAttribute('aria-pressed', 'false');
-  await expect(dlg.getByRole('button', { name: 'Catalogue' })).toHaveAttribute('aria-pressed', 'false');
+  await expect(dlg.getByRole('button', { name: 'Catalog' })).toHaveAttribute('aria-pressed', 'false');
   await dlg.getByRole('button', { name: 'Create' }).click();
-  await expect(dlg.getByText('Choose Designed, Catalogue, Raw material or Recipe.')).toBeVisible();
+  await expect(dlg.getByText('Choose Designed, Catalog, Raw material or Recipe.')).toBeVisible();
   await dlg.getByRole('button', { name: 'Designed' }).click();
   await expect(admin.getByText(/Will be S00001A · \d\dLAV/)).toBeVisible();
   await admin.getByRole('button', { name: 'Create' }).click();
@@ -154,7 +154,7 @@ test('part_22 categories, a designed part, live editing and locking', async ({ b
   await axe(admin);
 });
 
-test('part_09 a catalogue part with a supplier; the part-number diagram (IPN-10, IPN-12, PART-11)', async ({ browser }) => {
+test('part_09 a catalog part with a supplier; the part-number diagram (IPN-10, IPN-12, PART-11)', async ({ browser }) => {
   const { page } = await user(browser, 'pc');
   await page.goto('/w');
   await page.getByRole('button', { name: 'New workspace' }).click();
@@ -193,13 +193,13 @@ test('part_09 a catalogue part with a supplier; the part-number diagram (IPN-10,
   await page.goto(`/w/${wsId}/parts`);
   await page.getByRole('button', { name: 'New part' }).first().click();
   const dlg = page.getByRole('dialog');
-  await dlg.getByRole('button', { name: 'Catalogue' }).click();
+  await dlg.getByRole('button', { name: 'Catalog' }).click();
   await dlg.getByLabel('Name').fill('Rivet nut M4');
   await expect(dlg.getByRole('combobox', { name: 'Category, level 2' })).toHaveCount(0);
   await dlg.getByRole('combobox', { name: 'Category', exact: true }).selectOption({ label: 'G · Ground' });
   await dlg.getByRole('combobox', { name: 'Category, level 2' }).selectOption({ label: 'CH · Chemicals' });
   await expect(dlg.getByText(/Will be C00001 · \d\dGCH$/)).toBeVisible();
-  // PART-02: a catalogue part is counted: no unit form to choose.
+  // PART-02: a catalog part is counted: no unit form to choose.
   await expect(dlg.getByRole('group', { name: 'Unit form' })).toHaveCount(0);
   await dlg.getByRole('button', { name: 'Create' }).click();
   await expect(page.getByRole('heading', { name: 'Rivet nut M4' })).toBeVisible();
@@ -229,12 +229,12 @@ test('part_09 a catalogue part with a supplier; the part-number diagram (IPN-10,
   await copy.getByRole('button', { name: 'Create' }).click();
   await expect(page.getByRole('heading', { name: 'Rivet nut M5' })).toBeVisible();
 
-  // New part remembers the category (never the kind), and takes a supplier for a catalogue part.
+  // New part remembers the category (never the kind), and takes a supplier for a catalog part.
   await page.goto(`/w/${wsId}/parts`);
   await page.getByRole('button', { name: 'New part' }).first().click();
   const again = page.getByRole('dialog');
-  await expect(again.getByRole('button', { name: 'Catalogue' })).toHaveAttribute('aria-pressed', 'false');
-  await again.getByRole('button', { name: 'Catalogue' }).click();
+  await expect(again.getByRole('button', { name: 'Catalog' })).toHaveAttribute('aria-pressed', 'false');
+  await again.getByRole('button', { name: 'Catalog' }).click();
   await expect(again.getByText(/Will be C00003 · \d\dGCH$/)).toBeVisible();
   await again.getByLabel('Name').fill('Rivet nut M6');
   await again.getByLabel('Supplier').fill('Glue Barn');

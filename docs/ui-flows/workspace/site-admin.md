@@ -22,7 +22,7 @@ The page, top to bottom:
 - **Organizations:** each with its domains (chips with **×**), **Add domain**, **Rename**; then **New
   organization** (Name, Domains, **Create organization**). Removing a domain asks first.
 - **Workspaces:** names, members, procedures and photo storage of team workspaces, and one line
-  totalling the personal ones. No links in: admins can't open a workspace they're not in (WS-12).
+  totaling the personal ones. No links in: admins can't open a workspace they're not in (WS-12).
 - **Users and admins:** search by name or email, **Make admin** / **Revoke admin** (confirmed);
   deploy-config admins show "Admin (deploy config)".
 

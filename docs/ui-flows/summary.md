@@ -10,7 +10,7 @@ counted.
 
 ## Decisions for Cooper
 
-These came up while mapping and change behaviour, not just layout, so they're yours.
+These came up while mapping and change behavior, not just layout, so they're yours.
 
 1. **Invite links and the sign-up allowlist.** Production only lets umd.edu and terpmail.umd.edu
    addresses create accounts (`ALLOWED_SIGNUPS`, D20), and invite links don't get past that (WS-06).
@@ -54,7 +54,7 @@ category edits (in-app links and closing the tab do).
 | **Start a new revision** of a part has no confirmation (PART-14). **Lock Rev** has no "can't be undone" warning (PART-15). | `Part.svelte` | [lock a part revision](parts/lock-a-part-revision.md) |
 | The void dialog lists only BOM users, not stock or procedures (PART-20). | `Part.svelte` | [retire a part](parts/retire-a-part.md) |
 | **Copy to a new part** creates it instantly and uses up a part number. | `Part.svelte` | [copy a part](parts/copy-a-part.md) |
-| The mix checkbox is offered for catalogue parts (PART-03 says designed only). | New part dialog | [create a catalogue part](parts/create-a-catalogue-part.md) |
+| The mix checkbox is offered for catalog parts (PART-03 says designed only). | New part dialog | [create a catalog part](parts/create-a-catalog-part.md) |
 | The digits box allows 3–9, but the server accepts 4–6. | `Categories.svelte` | [part numbering settings](workspace/part-numbering-settings.md) |
 | The new-year box looks pre-filled (it's a placeholder), so **Start new year** stays disabled until you type. | `Categories.svelte` | [start a new year](parts/start-a-new-year.md) |
 | ~~Unsaved category edits are lost without warning.~~ Each change now saves from its own dialog; codes can always be edited, so nothing fails on save for a locked code. | `Categories.svelte` | [set up categories](parts/set-up-categories.md) |
@@ -168,7 +168,7 @@ category edits (in-app links and closing the tab do).
 | Flow | Today | Proposed | Main changes |
 |---|---|---|---|
 | [Set up categories](parts/set-up-categories.md) | 12 | 8 | No dead ends; warn before losing edits |
-| [Create a catalogue part](parts/create-a-catalogue-part.md) | 13 | 11 · 5 | Remember kind and category; supplier in the dialog |
+| [Create a catalog part](parts/create-a-catalog-part.md) | 13 | 11 · 5 | Remember kind and category; supplier in the dialog |
 | [Create a designed part](parts/create-a-designed-part.md) | 10 | 9 · 5 | Opens ready to edit; "Next" checklist |
 | [Edit part details](parts/edit-part-details.md) | 5–8 | 6 · 4 | Suggested parameter names; **Start Rev B** in the locked note |
 | [Add a supplier and price](parts/add-a-supplier-and-price.md) | 10 | 7 · 5 | **Add supplier** on the section |
@@ -266,7 +266,7 @@ category edits (in-app links and closing the tab do).
   breadcrumbs), lists what I used last first (the default sort), and keeps kind / obsolete / void / category behind
   **Filters**. **Copy to a new part** opens a prefilled dialog; nothing is created until Create (the
   server copy takes `name` and `category_id`). **New part** remembers kind, category and form per
-  workspace and takes a supplier, link and pack price for catalogue parts. Parameters, Notes and the
+  workspace and takes a supplier, link and pack price for catalog parts. Parameters, Notes and the
   BOM have their own **Edit** buttons; on a locked revision the BOM's offers to start the next one.
 - **Instructions:** Ctrl/⌘+B, I, K, E and Shift+7/8 (again to undo), a small formatting toolbar, and
   list continuation on Enter.

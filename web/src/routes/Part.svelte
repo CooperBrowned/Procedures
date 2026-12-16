@@ -329,7 +329,7 @@
     length: { key: 'linear_density', label: 'Linear density (g/m)', help: 'Lets lengths be entered by mass.' },
     area: { key: 'areal_density', label: 'Areal density (g/m²)', help: 'Lets areas be entered by mass.' },
     liquid: { key: 'density', label: 'Density (g/mL)', help: 'Lets it be entered by volume.' },
-    filament: { key: 'linear_density', label: 'Grams per metre (g/m)', help: 'Lets it be entered by length (1.75 mm PLA is about 2.98 g/m).' },
+    filament: { key: 'linear_density', label: 'Grams per meter (g/m)', help: 'Lets it be entered by length (1.75 mm PLA is about 2.98 g/m).' },
   } as const;
   // §30: raw material is priced per kg, by each piece's mass from the density.
   const raw = $derived(part?.kind === 'raw' && !!part.shape);
@@ -448,7 +448,7 @@
       {#snippet status()}
         {#if part!.void}<span class="tag tag-warn">Void</span>{:else if part!.obsolete}<span class="tag tag-muted">Obsolete</span>{/if}
         {#if missingParams.length}<a class="tag tag-warn" href="#sec-params" title="This category requires them">Missing {missingParams.join(', ')}</a>{/if}
-        <span class="tag">{part!.is_mix ? 'Recipe' : part!.kind === 'designed' ? 'Designed' : part!.kind === 'raw' ? 'Raw material' : 'Catalogue'}</span>
+        <span class="tag">{part!.is_mix ? 'Recipe' : part!.kind === 'designed' ? 'Designed' : part!.kind === 'raw' ? 'Raw material' : 'Catalog'}</span>
       {/snippet}
       {#snippet meta()}
         <span class="mono" data-testid="ipn">{rev ? rev.ipn : detail!.summary.ipn}</span>{#if detail!.summary.category_code}<span class="mono" data-testid="part-category" title={categoryPath || undefined}>{' · '}{detail!.summary.category_code}</span>{/if}

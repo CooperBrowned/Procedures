@@ -331,7 +331,7 @@ impl WorkspaceRoom {
                 match p.kind {
                     Kind::Designed if p.is_mix => "recipe".into(),
                     Kind::Designed => "designed".into(),
-                    Kind::Catalogue => "catalogue".into(),
+                    Kind::Catalogue => "catalog".into(),
                     Kind::Raw => "raw".into(),
                 },
                 rev.map(|r| r.letter.clone()).unwrap_or_default(),
@@ -850,7 +850,7 @@ impl WorkspaceRoom {
         }
         let tree = self.current_tree(settings)?;
         let existing = self.live_parts()?;
-        // PART-24: catalogue parts already here (same MPN) are reused, not copied.
+        // PART-24: catalog parts already here (same MPN) are reused, not copied.
         let reuse = |p: &BundlePart| -> Option<&Part> {
             (p.kind == Kind::Catalogue && !p.mpn.trim().is_empty())
                 .then(|| existing.iter().find(|e| e.kind == Kind::Catalogue && e.mpn.eq_ignore_ascii_case(p.mpn.trim())))

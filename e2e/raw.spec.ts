@@ -20,7 +20,7 @@ const shot = async (page: Page, name: string, fullPage = false) => {
   if (process.env.AUDIT) await page.screenshot({ path: `ui-audit-shots/raw/${test.info().project.name}/${name}.jpg`, type: 'jpeg', quality: 70, fullPage });
 };
 
-test('raw_01 raw material: shape, sizes in inches, a cut with its drawing, the offcut labelled, fits', async ({ page }) => {
+test('raw_01 raw material: shape, sizes in inches, a cut with its drawing, the offcut labeled, fits', async ({ page }) => {
   await page.goto('/');
   const email = `raw-${test.info().project.name}-${Date.now()}@example.test`;
   expect(await page.evaluate(async (email) => (await fetch('/auth/test-login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, name: 'Sam' }) })).status, email)).toBe(200);
@@ -30,7 +30,7 @@ test('raw_01 raw material: shape, sizes in inches, a cut with its drawing, the o
     level_widths: [1, 2],
     categories: [
       { id: 'm', parent_id: null, code: 'M', name: 'Material' },
-      { id: 'm-al', parent_id: 'm', code: 'AL', name: 'Aluminium' },
+      { id: 'm-al', parent_id: 'm', code: 'AL', name: 'Aluminum' },
     ],
   });
 
@@ -54,7 +54,7 @@ test('raw_01 raw material: shape, sizes in inches, a cut with its drawing, the o
   await expect(page.getByTestId('shape')).toContainText('Round');
   await expect(page.locator('.tag', { hasText: 'Raw material' })).toBeVisible();
   await expect(page.getByTestId('kerf')).toHaveText('0.125 in (3.18 mm) (default)');
-  await expect(page.getByTestId('piece-category')).toContainText(/\d\dMAL Material › Aluminium/);
+  await expect(page.getByTestId('piece-category')).toContainText(/\d\dMAL Material › Aluminum/);
   // It can be cleared and set again from the part page; the history says so.
   const pc = page.getByTestId('piece-category');
   await pc.getByRole('button', { name: 'Change…' }).click();
@@ -67,7 +67,7 @@ test('raw_01 raw material: shape, sizes in inches, a cut with its drawing, the o
   await pcDlg.getByLabel('Filed under', { exact: true }).selectOption('m');
   await pcDlg.getByLabel('Filed under, level 2').selectOption('m-al');
   await pcDlg.getByRole('button', { name: 'Save' }).click();
-  await expect(pc).toContainText(/\d\dMAL Material › Aluminium/);
+  await expect(pc).toContainText(/\d\dMAL Material › Aluminum/);
   await shot(page, '02-raw-part-page', true);
 
   // RAW-12: with no category of its own, a material is found under the Materials row.
@@ -239,11 +239,11 @@ test('raw_15 a liquid is a raw material: measured in grams, its lots filed', asy
     ],
   });
 
-  // PART-02: a catalogue part is counted; a bought liquid is a raw material instead.
+  // PART-02: a catalog part is counted; a bought liquid is a raw material instead.
   await page.goto(`/w/${ws}/parts`);
   await page.getByRole('button', { name: 'New part' }).first().click();
   const dlg = page.getByRole('dialog');
-  await dlg.getByRole('button', { name: 'Catalogue' }).click();
+  await dlg.getByRole('button', { name: 'Catalog' }).click();
   await expect(dlg.getByRole('group', { name: 'Unit form' })).toHaveCount(0);
   await expect(dlg).toContainText('A liquid you buy is a raw material.');
   await dlg.getByRole('button', { name: 'Raw material' }).click();
@@ -281,7 +281,7 @@ test('raw_15 a liquid is a raw material: measured in grams, its lots filed', asy
   await dlg.getByLabel('Name').fill('PLA 1.75 mm black');
   await dlg.getByRole('group', { name: 'Shape' }).getByRole('button', { name: /Filament/ }).click();
   await expect(dlg).toContainText('Each spool is a lot');
-  await dlg.getByLabel('Grams per metre (g/m)').fill('2.98');
+  await dlg.getByLabel('Grams per meter (g/m)').fill('2.98');
   await shot(page, '15e-new-filament');
   await dlg.getByRole('button', { name: 'Create' }).click();
   await expect(page.locator('.tag', { hasText: 'Raw material' })).toBeVisible();

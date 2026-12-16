@@ -1,6 +1,6 @@
 //! Unit forms and conversions (§23, UNIT-01..07).
 //!
-//! Every part has a [`Form`] that fixes its canonical unit: each, metre, square metre, or gram
+//! Every part has a [`Form`] that fixes its canonical unit: each, meter, square meter, or gram
 //! (liquids and 3D printer filament are kept by mass, UNIT-02, RAW-17). Users may type any unit of a compatible dimension; a
 //! part's [`Factors`] bridge mass to count, length, area or volume.
 
@@ -180,8 +180,8 @@ const ALIASES: &[(&str, &str)] = &[
     ("pounds", "lb"),
 ];
 
-/// Normalise a typed unit: trim, collapse spaces, `^2`/`2` → `²`, `^3`/`3` → `³`.
-fn normalise(unit: &str) -> String {
+/// Normalize a typed unit: trim, collapse spaces, `^2`/`2` → `²`, `^3`/`3` → `³`.
+fn normalize(unit: &str) -> String {
     let mut s: String = unit.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
     if let Some(rest) = s.strip_prefix("sq ") {
         s = format!("sq{rest}");
@@ -198,7 +198,7 @@ fn normalise(unit: &str) -> String {
 }
 
 pub fn lookup(unit: &str) -> Option<&'static UnitDef> {
-    let n = normalise(unit);
+    let n = normalize(unit);
     let target = ALIASES.iter().find(|(a, _)| *a == n).map(|(_, t)| t.to_lowercase()).unwrap_or(n);
     UNITS.iter().find(|d| d.symbol.to_lowercase() == target)
 }
@@ -344,7 +344,7 @@ mod tests {
         assert_eq!(to_canonical(Form::Count, &none, "12", "").unwrap(), q("12"));
     }
 
-    /// RAW-17: filament is kept in grams; with its g/m set it can be entered and shown in metres.
+    /// RAW-17: filament is kept in grams; with its g/m set it can be entered and shown in meters.
     #[test]
     fn raw_17_filament_by_mass_or_length() {
         let none = Factors::default();

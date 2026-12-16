@@ -20,7 +20,7 @@ and why, and maybe export it. Taps are counted from `/` (`Home.svelte`, titled *
    - **Completed** tag and the banner "Completed by Sam. The run is read-only; comments can still
      be added."
    - Step list with ✓ / ⤼ marks and **!** on steps with issues. Each step says "Completed by Sam ·
-     10:42" and shows a skip reason. Values show greyed.
+     10:42" and shows a skip reason. Values show grayed.
    - **N issues** → list → tap to jump.
    - The history icon on a step, or **⋯** → **History**: every event, filterable by step, person
      and kind (`lib/run/HistoryDialog.svelte`).

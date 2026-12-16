@@ -88,7 +88,7 @@ pub async fn callback(req: &Request, env: &Env) -> Result<Response, ApiError> {
     let url = req.url()?;
     let q = |k: &str| url.query_pairs().find(|(name, _)| name == k).map(|(_, v)| v.into_owned());
     if let Some(err) = q("error") {
-        return Err(ApiError::bad_request(format!("Google sign-in was cancelled ({err})")));
+        return Err(ApiError::bad_request(format!("Google sign-in was canceled ({err})")));
     }
     let (code, state) = (q("code").ok_or_else(|| ApiError::bad_request("missing code"))?, q("state").unwrap_or_default());
 

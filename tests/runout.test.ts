@@ -18,21 +18,21 @@ async function setup() {
   ];
   expect((await c.put(inv(ws, 'tree'), { level_widths: [1, 2], categories })).status).toBe(200);
   const part = async (body: Record<string, unknown>) => (await c.post(inv(ws, 'parts'), body)).body.part;
-  const catalogue = (name: string, tracking = 'none') => part({ kind: 'catalogue', name, category_id: 'g-hw', form: 'count', tracking });
+  const catalog = (name: string, tracking = 'none') => part({ kind: 'catalogue', name, category_id: 'g-hw', form: 'count', tracking });
   const designed = (name: string) => part({ kind: 'designed', name, category_id: 'l-av', form: 'count', tracking: 'serial' });
   const lock = (p: any) => c.post(inv(ws, `parts/${p.id}/revisions/${p.revisions.at(-1).id}/lock`));
   const loc = async (name: string) => (await c.post(inv(ws, 'locations'), { name })).body.location;
   const add = async (body: Record<string, unknown>) => (await c.post(inv(ws, 'stock'), body)).body.items;
   const op = (item: string, name: string, body: Record<string, unknown>) => c.post(inv(ws, `stock/${item}/${name}`), body);
-  return { c, ws, catalogue, designed, lock, loc, add, op };
+  return { c, ws, catalog, designed, lock, loc, add, op };
 }
 
 describe('STK-16 stock by part revision, and runout', () => {
   it('lists one row per part revision with totals, and opens it filtered', async () => {
-    const { c, ws, catalogue, designed, lock, loc, add } = await setup();
+    const { c, ws, catalog, designed, lock, loc, add } = await setup();
     const shelf = await loc('Shelf');
     const bin = await loc('Bin');
-    const resin = await catalogue('Runout resin', 'lot');
+    const resin = await catalog('Runout resin', 'lot');
     await add({ part_id: resin.id, qty: '500', location_id: shelf.id });
     await add({ part_id: resin.id, qty: '300', location_id: bin.id });
     const fc = await designed('Runout FC');
@@ -41,7 +41,7 @@ describe('STK-16 stock by part revision, and runout', () => {
     const b = (await c.post(inv(ws, `parts/${fc.id}/revisions`), {})).body.part;
     await lock(b);
     const [sn3] = await add({ part_id: fc.id, qty: '1', location_id: shelf.id });
-    const washer = await catalogue('Runout washer');
+    const washer = await catalog('Runout washer');
     const [w] = await add({ part_id: washer.id, qty: '40', location_id: shelf.id });
 
     const rows = (await c.get(inv(ws, 'stock?group=1&sort=part'))).body;
@@ -68,8 +68,8 @@ describe('STK-16 stock by part revision, and runout', () => {
   });
 
   it('projects a runout date from uses and stocktakes, per revision', async () => {
-    const { c, ws, catalogue, add, op } = await setup();
-    const resin = await catalogue('Runout epoxy', 'lot');
+    const { c, ws, catalog, add, op } = await setup();
+    const resin = await catalog('Runout epoxy', 'lot');
     const [l1] = await add({ part_id: resin.id, qty: '500', location_id: 'root' });
     const [l2] = await add({ part_id: resin.id, qty: '300', location_id: 'root' });
     let it = (await c.get(inv(ws, `stock/${l1.id}`))).body;

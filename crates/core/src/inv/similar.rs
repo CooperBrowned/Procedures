@@ -230,7 +230,7 @@ pub fn material_name(name: &str) -> MaterialName {
     out
 }
 
-/// Optimal string alignment distance: Levenshtein plus swapping two neighbours ("alumnium").
+/// Optimal string alignment distance: Levenshtein plus swapping two neighbors ("alumnium").
 fn distance(a: &str, b: &str) -> usize {
     let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
     let mut d = vec![vec![0usize; b.len() + 1]; a.len() + 1];

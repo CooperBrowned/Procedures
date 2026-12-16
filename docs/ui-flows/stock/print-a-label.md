@@ -51,7 +51,7 @@ Start: a team member's `/` (Home, titled **Personal**, error where the procedure
 ## Proposed
 
 1. **Label** stays visible on every stock item, part and location (in **⋯** on the part page, as
-   today, since parts are labelled less often).
+   today, since parts are labeled less often).
 2. The dialog remembers the last size and format on this device. Main button **Print**: opens the
    browser's print dialog with the page sized to the label. **Download PDF** next to it; the other
    formats and 3D text under **Other formats**.

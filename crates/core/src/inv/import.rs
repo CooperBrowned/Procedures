@@ -18,7 +18,7 @@ pub const MAX_ROWS: usize = 5_000;
 #[serde(default, deny_unknown_fields)]
 pub struct RowIn {
     pub name: String,
-    /// `catalogue` (default) or `designed`.
+    /// `catalog` (default; `catalogue` also accepted) or `designed`.
     pub kind: String,
     /// A category of this year's tree: its name, its code path (`E-PW`, `EPW`), or a value the
     /// person mapped to one.
@@ -80,7 +80,7 @@ pub fn check(r: &RowIn) -> Result<Row, String> {
         "designed" | "d" | "make" | "assembly" => (Kind::Designed, false),
         "recipe" | "mixture" | "mix" => (Kind::Designed, true),
         "raw" | "raw material" | "material" | "m" => (Kind::Raw, false),
-        other => return Err(format!("kind \"{other}\" isn't catalogue, designed, raw or recipe")),
+        other => return Err(format!("kind \"{other}\" isn't catalog, designed, raw or recipe")),
     };
     let mut tracking = match t(&r.tracking).to_lowercase().as_str() {
         "" | "none" | "no" | "false" | "0" => Tracking::None,
@@ -114,7 +114,7 @@ pub fn check(r: &RowIn) -> Result<Row, String> {
             _ => return Err(format!("quantity \"{q}\" isn't a positive number")),
         },
     };
-    // PART-02: designed and catalogue parts are counted, a recipe is a liquid; a bought liquid
+    // PART-02: designed and catalog parts are counted, a recipe is a liquid; a bought liquid
     // is a raw material (RAW-15), always lot-tracked. Cut stock has a shape, so it's added in the app.
     let kind = if kind == Kind::Catalogue && form == Form::Liquid { Kind::Raw } else { kind };
     match (kind, is_mix, form) {
@@ -123,7 +123,7 @@ pub fn check(r: &RowIn) -> Result<Row, String> {
         }
         (Kind::Catalogue, _, f) if f != Form::Count => {
             return Err(format!(
-                "a catalogue part is counted in whole items, not \"{unit}\"; stock cut to size is a raw material, added in the app"
+                "a catalog part is counted in whole items, not \"{unit}\"; stock cut to size is a raw material, added in the app"
             ))
         }
         (Kind::Designed, true, f) if f != Form::Liquid => return Err(format!("a recipe is a liquid, given in g or kg, not \"{unit}\"")),
@@ -219,8 +219,8 @@ mod tests {
 
         for (bad, why) in [
             (row(&[]), "needs a name"),
-            (row(&[("name", "x"), ("kind", "virtual")]), "isn't catalogue, designed, raw or recipe"),
-            (row(&[("name", "x"), ("unit", "m")]), "catalogue part is counted"),
+            (row(&[("name", "x"), ("kind", "virtual")]), "isn't catalog, designed, raw or recipe"),
+            (row(&[("name", "x"), ("unit", "m")]), "catalog part is counted"),
             (row(&[("name", "x"), ("kind", "raw"), ("unit", "m")]), "only a liquid raw material"),
             (row(&[("name", "x"), ("kind", "recipe"), ("unit", "ea")]), "a recipe is a liquid"),
             (row(&[("name", "x"), ("kind", "designed"), ("unit", "m")]), "counted in whole items"),

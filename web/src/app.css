@@ -297,7 +297,7 @@ code {
   margin: 10vh auto 0;
 }
 
-/* Settings pages sit where every other page does (not centred low like sign-in), just narrower. */
+/* Settings pages sit where every other page does (not centered low like sign-in), just narrower. */
 .settings-page {
   max-width: 640px;
 }
@@ -1549,7 +1549,7 @@ textarea.invalid {
   font-size: var(--fs-sm);
   min-height: 32px;
   /* A link chip is a block, which puts its text at the top of the tall touch
-     size; buttons centre on their own. Block centring keeps the ellipsis working. */
+     size; buttons center on their own. Block centering keeps the ellipsis working. */
   align-content: center;
   padding: 4px 12px;
   border: 1px solid var(--separator);
@@ -1600,7 +1600,7 @@ textarea.invalid {
   color: var(--muted);
 }
 
-/* RAW-12: a piece kept for one category's parts. --warn on the grey tag is 6:1 (light), 9:1 (dark). */
+/* RAW-12: a piece kept for one category's parts. --warn on the gray tag is 6:1 (light), 9:1 (dark). */
 .tag.reserved {
   margin-left: 8px;
   color: var(--warn);
@@ -1612,7 +1612,7 @@ textarea.invalid {
 
 .tag-draft {
   background: var(--accent-bg);
-  /* --accent on the tint over the grey page background is 4.4:1; this is 5.6:1. */
+  /* --accent on the tint over the gray page background is 4.4:1; this is 5.6:1. */
   color: var(--accent-strong);
 }
 
@@ -2720,7 +2720,7 @@ label.check-inline {
   }
 }
 
-/* Small grey section labels inside a step ("Instructions", "Verifications"). */
+/* Small gray section labels inside a step ("Instructions", "Verifications"). */
 .node-body > .small.muted,
 .node-body > .stack-tight > .small.muted {
   font-size: var(--fs-xs);
@@ -3560,7 +3560,7 @@ input.short {
   width: 100%;
 }
 
-/* The grey "(units)" hint goes as soon as you're in the box. */
+/* The gray "(units)" hint goes as soon as you're in the box. */
 .unit-input:focus::placeholder {
   color: transparent;
 }
@@ -4639,7 +4639,7 @@ main:has(> .run-page) {
 
 /* ---- Printable checklist (lib/print.ts, PrintChecklist.svelte) -------------------------------- */
 /* Hidden on screen; when printing it's the only thing on the page. Black on white whatever the
-   app's theme, sized in points and millimetres for A4 and US Letter. */
+   app's theme, sized in points and millimeters for A4 and US Letter. */
 
 @media screen {
   .print-root {
@@ -5035,7 +5035,7 @@ main:has(> .run-page) {
   margin: 0;
 }
 
-/* A link inside a sentence: underlined, so it doesn't rest on colour alone (axe link-in-text-block). */
+/* A link inside a sentence: underlined, so it doesn't rest on color alone (axe link-in-text-block). */
 .inline-link {
   text-decoration: underline;
 }

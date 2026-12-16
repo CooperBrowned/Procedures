@@ -29,7 +29,7 @@ shows an error where the procedures would be, so the way in is the tabs.
    at any time. Editing the code of a category with parts says its parts show the code beside their
    numbers and to reprint labels. A category with parts can't be removed or gain sub-categories.
    Part numbers don't hold codes, so no 🔒 and no "next numbers" in the tree.
-8. Scroll past the tree and the diagram to **Part number format**: **Designed letter**, **Catalogue
+8. Scroll past the tree and the diagram to **Part number format**: **Designed letter**, **Catalog
    letter**, **Number digits**, **Save format**. These freeze once the first part exists.
 
 **Taps:** 5 to reach the page; 12 for a one-branch tree (two levels); +4 to change the format ·

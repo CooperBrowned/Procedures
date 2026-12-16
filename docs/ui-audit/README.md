@@ -22,7 +22,7 @@ the screenshots.
 | "Avery Lee(you)", "pack· uses", "pack ·Started" | 09, 18, 35 | Spaces |
 | The run's title was cut to "Build a battery pack Re…" on phones, losing "Run 1" | 16 | Wraps to two lines |
 | The part-number diagram ran off the phone's edge with no hint | 27 | "Swipe it sideways, or download it" |
-| New part: nothing said what Designed vs Catalogue means (titles don't show on a phone) | 23 | A line under the choice |
+| New part: nothing said what Designed vs Catalog means (titles don't show on a phone) | 23 | A line under the choice |
 | BOM total of $0.00 / 0 g when nothing is priced | 24 | "—" |
 | Part edits save silently | 26 | "Changes save as you go · saved" beside Done editing |
 | Use stock: the Unit box looked empty and required | 31 | Filled in; a select (ea / g by weight) for counted parts; "Reason (what it was for)" |
@@ -49,7 +49,7 @@ the screenshots.
 - **Part used → Choose a part** is a dead end until the part is in the Parts panel; the picker could search
   the library and add it there.
 - Smaller: the phone editor's sticky bar over the preview's Complete button, the role defaults differing
-  between email adds (Editor) and invite links (Viewer), "year 26" wording on Parts, an unlabelled ± button,
+  between email adds (Editor) and invite links (Viewer), "year 26" wording on Parts, an unlabeled ± button,
   and the translucent header showing text behind it.
 
 ## The notes
@@ -114,7 +114,7 @@ the screenshots.
 **Who and why:** The author filling in step 2, "Spot-weld the pack". Jobs: write instructions, add photos, add a check that records which part was used.
 **Instincts:**
 - "I want to put a photo of the weld pattern in. First I'd drag it onto the step or Ctrl+V it. The hint 'or paste or drop pictures anywhere in this step' says that works. Next I'd use **+ Image**." This is the owner's original complaint, and it now looks covered. I can't tell from here whether + Image accepts several files at once.
-- "I want the runner to record which cell they used. I picked **Part used** and tap **Choose a part…** expecting to search our parts (fails: the small grey text says to add parts in Parts 'top of the page' first, so I have to scroll up, expand a collapsed panel, add the part, then scroll back and find this check again)."
+- "I want the runner to record which cell they used. I picked **Part used** and tap **Choose a part…** expecting to search our parts (fails: the small gray text says to add parts in Parts 'top of the page' first, so I have to scroll up, expand a collapsed panel, add the part, then scroll back and find this check again)."
 - "The second box says 'What to record, e.g. Resistan…'. That's cut off on desktop, and 'Resistance' makes no sense for a part-used check. What am I supposed to type here?"
 - "I want a substep. On the phone there's **+ Substep in 1**. On desktop I see no substep control (I'd try the step's ⋯)."
 - Phone: the sticky **Add step / Paste / undo** bar sits over the bottom of step 2 where **+ Add verification…** should be. (In this full-page capture the sticky header also shows up mid-page. That part is a capture artifact, so I'm not counting it, but check the sticky footer with a real scroll.)
@@ -196,7 +196,7 @@ the screenshots.
 ### 16 run-start
 ![](../../ui-audit-shots/16-run-start-desktop.jpg) ![](../../ui-audit-shots/16-run-start-phone.jpg)
 **Who and why:** A member on the shop floor (most likely on a phone, gloves on) doing step 1 of the run. They want to record the measurement and move on.
-**Instincts:** "I want to record the cell check. First I'd read 'Measure each cell. Reject any below 3.6 V.' Next I'd look at the field: it's labelled **'Untitled'**, has no unit, and there's one box although I'm told to measure *each* cell. Do I type the lowest voltage? The first cell? (fails: I have to guess what to type). Then there's a '±' button: does it make the number negative? Add a tolerance? I'd tap it to find out. Last I'd look at the bottom bar: 'To complete: a required verification'. Which verification? The greyed Complete button doesn't say what's missing, so I might hit the bright yellow Skip instead." Phone: the title is cut to 'Build a battery pack Re…', which hides 'Run 1', the part that tells runs apart. The 'Open' badge is clipped on the right. The history icon has no label.
+**Instincts:** "I want to record the cell check. First I'd read 'Measure each cell. Reject any below 3.6 V.' Next I'd look at the field: it's labeled **'Untitled'**, has no unit, and there's one box although I'm told to measure *each* cell. Do I type the lowest voltage? The first cell? (fails: I have to guess what to type). Then there's a '±' button: does it make the number negative? Add a tolerance? I'd tap it to find out. Last I'd look at the bottom bar: 'To complete: a required verification'. Which verification? The grayed Complete button doesn't say what's missing, so I might hit the bright yellow Skip instead." Phone: the title is cut to 'Build a battery pack Re…', which hides 'Run 1', the part that tells runs apart. The 'Open' badge is clipped on the right. The history icon has no label.
 **Verdict:** ❌ fails for a new member. They can't tell what value to enter, and that is the whole point of the step.
 
 ### 17 run-start-full
@@ -220,11 +220,11 @@ the screenshots.
 ### 20 parts-tab
 ![](../../ui-audit-shots/20-parts-tab-desktop.jpg) ![](../../ui-audit-shots/20-parts-tab-phone.jpg)
 **Who and why:** A member checking a part. They want to (1) find a part and see whether we have it, (2) browse by category, or (3) add a new part.
-**Instincts:** "I want to know if we have 18650 cells. First I'd type in the search box (focused on desktop, works). Next I'd look at the result for a quantity. There isn't one: the list shows the name, part number and category but no stock or low-stock flag (fails here: I have to open the part or go to Stock). I want to browse: Electrical / Structures (works). I want to add one: New part (works)." The subtitle says '5 categories · year 26', but only 2 categories are shown, and 'year 26' means nothing to a new member. Every part has the same '#' icon, so nothing tells catalogue parts from designed ones except the cryptic S26…/C26… prefixes. 'Filters' has a '>' chevron that reads like navigation rather than an expander.
+**Instincts:** "I want to know if we have 18650 cells. First I'd type in the search box (focused on desktop, works). Next I'd look at the result for a quantity. There isn't one: the list shows the name, part number and category but no stock or low-stock flag (fails here: I have to open the part or go to Stock). I want to browse: Electrical / Structures (works). I want to add one: New part (works)." The subtitle says '5 categories · year 26', but only 2 categories are shown, and 'year 26' means nothing to a new member. Every part has the same '#' icon, so nothing tells catalog parts from designed ones except the cryptic S26…/C26… prefixes. 'Filters' has a '>' chevron that reads like navigation rather than an expander.
 **Verdict:** ⚠️ friction. Searching works, but the question people actually ask ('do we have it?') isn't answered in the list.
 
 #### Findings
-- [severity: high] 16/17 run-start (both): the number check is labelled 'Untitled', has no unit, and has one box for 'measure each cell'. A '±' button with no explanation and 'To complete: a required verification' leave a new member guessing what to type, or reaching for Skip → refuse to lock a revision with untitled checks (and show the problem in the lock dialog, 11). Show the unit (V) and any limit next to the input. Change the bottom hint to name the field ('Enter Cell voltage to complete'). Give '±' a text label or tooltip ('Make negative').
+- [severity: high] 16/17 run-start (both): the number check is labeled 'Untitled', has no unit, and has one box for 'measure each cell'. A '±' button with no explanation and 'To complete: a required verification' leave a new member guessing what to type, or reaching for Skip → refuse to lock a revision with untitled checks (and show the problem in the lock dialog, 11). Show the unit (V) and any limit next to the input. Change the bottom hint to name the field ('Enter Cell voltage to complete'). Give '±' a text label or tooltip ('Make negative').
 - [severity: high] 13 revision-locked (both): Rev A locked with both checks still 'Untitled', so the problem is now permanent → add 'every check has a name' to lock validation, next to the existing part-pick check.
 - [severity: medium] 12 lock-refused (both): the notice names step 2, but the step is far below the long Parts section with no link → make the step name in the notice a link that scrolls to step 2, opens it, and outlines the Part used check in red. Keep the outline until it's fixed.
 - [severity: medium] 14 procedure-page (both): you can't read the steps without tapping into 'Rev A', and the empty Runs text ('Start one from a locked revision') contradicts the Start run button above it → show the latest locked revision's steps (or a 'View steps' button) on this page. Change the empty text to 'No runs yet. Tap Start run to begin.' and hide the run filters while there are no runs.
@@ -232,7 +232,7 @@ the screenshots.
 - [severity: medium] 16 run-start (phone): the title is truncated to 'Build a battery pack Re…', which loses 'Run 1'. The 'Open' badge is clipped → let the title wrap to two lines, or show 'Run 1 · Rev A' as its own line under a shorter procedure name.
 - [severity: low] 17 run-start-full (phone): the full-page capture is ~10 px wider than the header, which suggests horizontal overflow → find the overflowing element (likely the bottom action bar or the run card) and clamp it to 100% width.
 - [severity: low] 18 runs-view (phone): four rows of toggles and filters push the single result halfway down. The assignee filter defaults to 'anyone' → collapse Overdue/With issues into a Filters button like Parts has, and default to 'Assigned to me' when the user has assigned runs. Fix 'pack ·Started' spacing and drop the repeated procedure name from the subtitle.
-- [severity: low] 20 parts-tab (both): '5 categories · year 26' doesn't match the 2 categories shown, and 'year 26' is jargon. The identical '#' icons and the S26/C26 prefixes don't say designed vs catalogue → say '2 categories, 5 sub-categories' (or drop the line), explain the year ('Part numbers for 2026'), and use different icons or a 'Designed'/'Bought' tag.
+- [severity: low] 20 parts-tab (both): '5 categories · year 26' doesn't match the 2 categories shown, and 'year 26' is jargon. The identical '#' icons and the S26/C26 prefixes don't say designed vs catalog → say '2 categories, 5 sub-categories' (or drop the line), explain the year ('Part numbers for 2026'), and use different icons or a 'Designed'/'Bought' tag.
 - [severity: low] 13 revision-locked (phone): scrolled content shows through/under the sticky header (ghost 'Rev A', half-cut 'Locked Dec 11…'). The success toast covers the step 1 check → give the header a solid background and enough top offset, and place the toast above the bottom safe area clear of the content (or auto-dismiss it quickly).
 - [severity: low] 13 revision-locked (both): the hollow circle bullets in step text look like unticked checkboxes. 'Fingerprint 7f389eb02ba8' is jargon → use filled dots for list bullets, and move the fingerprint into the '…' menu or a details row.
 - [severity: low] 12 lock-refused (both): the 'Rev A · Draft' dropdown plus a separate 'Draft' badge is redundant. 'Paste' in the phone bottom bar doesn't say what it pastes → drop the badge while in draft, and relabel 'Paste step' (or whatever it actually pastes).
@@ -248,16 +248,16 @@ A note on the phone shots: 24, 25, 26, 27 and 30 are stitched full-page captures
 ![](../../ui-audit-shots/21-parts-category-desktop.jpg) ![](../../ui-audit-shots/21-parts-category-phone.jpg)
 **Who and why:** A new member told to "find the battery pack" or "check what we have in Electrical", or a veteran drilling down to a sub-category to add a part there.
 **Instincts:**
-- "I want to know where I am." First I'd read the big heading. It still says **Parts / 5 categories · year 26**, not "Electrical" (fails: the only sign that I'm inside Electrical is a small grey breadcrumb). Next I'd notice "All parts › Electrical" and the "IN ELECTRICAL" label (works once I spot them).
+- "I want to know where I am." First I'd read the big heading. It still says **Parts / 5 categories · year 26**, not "Electrical" (fails: the only sign that I'm inside Electrical is a small gray breadcrumb). Next I'd notice "All parts › Electrical" and the "IN ELECTRICAL" label (works once I spot them).
 - "I want to open the battery pack." First I'd tap the "Battery pack" row. The category rows have a chevron and the part rows don't, so I'm not sure part rows are tappable, but I'd tap anyway (probably works). The "#" tile on every part tells me nothing and looks like a button.
 - "I want to see how many 18650 cells we have." First I'd scan the rows (fails: no stock count on the list). Next I'd open the part.
 **Verdict:** ⚠️ friction. The page header never changes to the category, and the part rows show no stock or chevron.
 
 ### 22 parts-filters
 ![](../../ui-audit-shots/22-parts-filters-desktop.jpg) ![](../../ui-audit-shots/22-parts-filters-phone.jpg)
-**Who and why:** A veteran narrowing the list, for example to catalogue parts only or to find an obsoleted part.
+**Who and why:** A veteran narrowing the list, for example to catalog parts only or to find an obsoleted part.
 **Instincts:**
-- "I want only bought parts." First I'd open Filters → Kind → Catalogue (works).
+- "I want only bought parts." First I'd open Filters → Kind → Catalog (works).
 - "I want to find that old part someone retired." First I'd tick "Show obsolete" or "Show void". I wouldn't know which (fails for a new member: "void" vs "obsolete" is jargon with no hint).
 - "I want to go back to all categories." First I'd change the Category dropdown, or tap "All parts" in the breadcrumb. These are two controls doing the same job, and it's unclear if they stay in sync (friction).
 - "I'm done filtering." I'd look for Apply or Clear. There's neither, so I'd tap outside and hope (works, presumably).
@@ -267,7 +267,7 @@ A note on the phone shots: 24, 25, 26, 27 and 30 are stitched full-page captures
 ![](../../ui-audit-shots/23-new-part-dialog-desktop.jpg) ![](../../ui-audit-shots/23-new-part-dialog-phone.jpg)
 **Who and why:** A new member told to "add the new altimeter to the system", or a veteran adding a part they designed.
 **Instincts:**
-- "I want to add a part I bought." First I'd type the name straight into the focused Name field (works). The dialog defaults to **Designed**, so I'd likely create a bought part as designed (fails for a new member: nothing explains Designed vs Catalogue, even though Unit form right below gets a helpful hint). Next I'd hit Category "Choose…" and have to guess between Electrical > Avionics/Power, etc. (works but slow). I'd also look for MPN and supplier fields and not find them here.
+- "I want to add a part I bought." First I'd type the name straight into the focused Name field (works). The dialog defaults to **Designed**, so I'd likely create a bought part as designed (fails for a new member: nothing explains Designed vs Catalog, even though Unit form right below gets a helpful hint). Next I'd hit Category "Choose…" and have to guess between Electrical > Avionics/Power, etc. (works but slow). I'd also look for MPN and supplier fields and not find them here.
 - "I want to finish." I'd tap Create (works). On the phone the **Cancel button is cut off** by the bottom of the sheet.
 - The "Mix (a phantom assembly…)" checkbox and "Tracking: Serial (suggested)" make a new member stop and worry about what they're breaking.
 **Verdict:** ⚠️ friction. Kind defaults to Designed with no explanation, and the dialog uses jargon (phantom assembly, serial/lot tracking).
@@ -278,12 +278,12 @@ A note on the phone shots: 24, 25, 26, 27 and 30 are stitched full-page captures
 **Instincts:**
 - "I want to build one." First I'd look for a "Build" button at the top (fails: the only primary button is **Edit**). Next I'd open "Can we build it?" (collapsed, so the answer is hidden). Last I'd find "Made by → Build a battery pack Rev A" near the bottom.
 - "I want to change the design." The page says **Locked** in green, yet the big blue **Edit** button and "Change BOM…" are right there. I'd tap Edit and not know whether I'm editing Rev A, which is supposedly locked, or starting Rev B (friction: the label doesn't say what happens).
-- "I want to know what it costs." First I'd read the Total row: **$0.00 / 0 g**. That looks like a real answer until I read the small grey footnote saying both lines are left out (fails: a misleading number). The "?" chips in the Cost/Mass cells aren't explained in place.
+- "I want to know what it costs." First I'd read the Total row: **$0.00 / 0 g**. That looks like a real answer until I read the small gray footnote saying both lines are left out (fails: a misleading number). The "?" chips in the Cost/Mass cells aren't explained in place.
 - Visual: the "Made by" link sits in a full-width rounded box with the text pressed against the left edge and no padding. It looks broken.
 **Verdict:** ⚠️ friction. Edit is primary on a locked part, "can we build it" is hidden, and the $0.00 total misleads.
 
-### 25 part-catalogue
-![](../../ui-audit-shots/25-part-catalogue-desktop.jpg) ![](../../ui-audit-shots/25-part-catalogue-phone.jpg)
+### 25 part-catalog
+![](../../ui-audit-shots/25-part-catalog-desktop.jpg) ![](../../ui-audit-shots/25-part-catalog-phone.jpg)
 **Who and why:** A member checking "do we have 18650 cells, where are they, where do I buy more".
 **Instincts:**
 - "I want to know how many and where." I'd read "10 available" and the row "LT1 10 Storage › Battery cabinet" (works). A new member won't know that LT1 is a lot number, and the bare "10" next to it has no label.
@@ -291,15 +291,15 @@ A note on the phone shots: 24, 25, 26, 27 and 30 are stitched full-page captures
 - "I want to order more." I'd look for the supplier. Suppliers is the **last** section on the page and says "None yet.", with no Add button in view mode (fails: I'd have to guess that the top Edit button is where suppliers go).
 **Verdict:** ⚠️ friction. No Use action, an unlabeled lot row, and Suppliers buried at the bottom with no way to add from here.
 
-### 26 part-catalogue-editing
-![](../../ui-audit-shots/26-part-catalogue-editing-desktop.jpg) ![](../../ui-audit-shots/26-part-catalogue-editing-phone.jpg)
+### 26 part-catalog-editing
+![](../../ui-audit-shots/26-part-catalog-editing-desktop.jpg) ![](../../ui-audit-shots/26-part-catalog-editing-phone.jpg)
 **Who and why:** A member filling in details for a bought part: price, mass, minimum stock, supplier, photo.
 **Instincts:**
-- "I want to set the price and save." I'd type in Estimated price, then look for a Save button at the bottom (fails: there's none). The only exit is a grey **"Done editing"** at the very top. I can't tell whether my typing saves itself or whether "Done editing" saves or discards. On the phone, after typing in Unit mass, I have to scroll about two screens back up to find it.
+- "I want to set the price and save." I'd type in Estimated price, then look for a Save button at the bottom (fails: there's none). The only exit is a gray **"Done editing"** at the very top. I can't tell whether my typing saves itself or whether "Done editing" saves or discards. On the phone, after typing in Unit mass, I have to scroll about two screens back up to find it.
 - "I want to add a supplier." First I'd look near Estimated price, whose hint mentions "the preferred supplier's price" (fails: suppliers are at the very bottom, under a separate "Edit suppliers" button, so edit mode has another edit mode inside it).
 - "I want to change Unit form or Tracking." They're shown as plain text with no reason given for why they can't be edited.
 - Minor: "Photos" appears only in edit mode, not when viewing (25). "Notes" heading is followed by a "Notes" label. "Markdown." under Description is jargon for a new member.
-**Verdict:** ⚠️ friction. Save behaviour is unclear and the only exit sits at the top of a long form.
+**Verdict:** ⚠️ friction. Save behavior is unclear and the only exit sits at the top of a long form.
 
 ### 27 categories
 ![](../../ui-audit-shots/27-categories-desktop.jpg) ![](../../ui-audit-shots/27-categories-phone.jpg)
@@ -307,7 +307,7 @@ A note on the phone shots: 24, 25, 26, 27 and 30 are stitched full-page captures
 **Instincts:**
 - "I want to understand a part number." I'd read the "How to read our part numbers" diagram (works well on desktop). On the phone **the diagram is clipped on the right**: the Revision/Part number descriptions and the Level 2 table are cut off.
 - "I want to add a sub-category under Structures." I'd tap "Add sub-category", type a code and name, then tap "Save categories" (works). The edit page is filed under **More** while its breadcrumb says "Parts", so a lead who goes looking for it under the Parts tab won't find it there.
-- "What's 'Code length per level: 1, 2'?" It's a free-text box that's actually fixed ("Fixed: parts are filed this year"), so it looks editable and isn't. The grey "S26EAV_00005_A · C26EAV_00005" next to each category is unlabeled. It's presumably the next number, but nothing says so.
+- "What's 'Code length per level: 1, 2'?" It's a free-text box that's actually fixed ("Fixed: parts are filed this year"), so it looks editable and isn't. The gray "S26EAV_00005_A · C26EAV_00005" next to each category is unlabeled. It's presumably the next number, but nothing says so.
 - Minor: "How to read our part numbers" appears twice (section header and card title). On desktop the Power name field is narrower than Avionics because of the badge width, so the rows don't line up.
 **Verdict:** ⚠️ friction. Good explainer, but it's clipped on the phone, and there's a locked field that looks editable plus unlabeled next-number previews.
 
@@ -328,14 +328,14 @@ A note on the phone shots: 24, 25, 26, 27 and 30 are stitched full-page captures
 - "I want to add the 18650s that came in." I'd type "18650" (works, presumably results appear). But the dialog shows **no list before I type**. A new member who doesn't know what the part is called in the system ("battery cell"? "Molicel"? "P42A"?) gets a blank box with no recent or suggested parts.
 - "This part isn't in the system yet." I'd look for "Create new part" (fails: not visible here). I'd have to cancel, go to Parts → New part, then come back.
 - "I have a whole order." The hint "Use Import from CSV on the Parts tab" is plain text, not a link, and on the Parts tab Import is hidden behind "…".
-- "Scan a part label": a fresh supplier bag has no team label yet, so this mostly helps veterans re-stocking labelled parts.
+- "Scan a part label": a fresh supplier bag has no team label yet, so this mostly helps veterans re-stocking labeled parts.
 **Verdict:** ⚠️ friction. An empty picker before typing, no "create part" escape, and a CSV hint that isn't a link.
 
 ### 30 stock-item
 ![](../../ui-audit-shots/30-stock-item-desktop.jpg) ![](../../ui-audit-shots/30-stock-item-phone.jpg)
 **Who and why:** A member holding a lot of 18650 cells who wants to take some, move the box, print a label, or record where they came from.
 **Instincts:**
-- "I want to take 4 cells." The blue primary button is **Move**, so my eye goes there first. Then I'd find the grey "Use" next to it (works, but the most common lab action isn't the primary one).
+- "I want to take 4 cells." The blue primary button is **Move**, so my eye goes there first. Then I'd find the gray "Use" next to it (works, but the most common lab action isn't the primary one).
 - "I counted the box and there are actually 9." I'd tap the "10" next to Quantity (fails: it's plain text, and there's no Adjust/Count button in view). It may be in "…" but that's not visible here.
 - "I want to record the supplier and expiry." I'd type into Supplier and Expires. Expires is a free-text "YYYY-MM-DD" box rather than a date picker, and there's **no Save button**, so I don't know if it stuck. Supplier is free text here, while the part has a structured Suppliers list (25/26), so the two will drift apart.
 - "LT1", "Traceability → What went into it" (for a bought cell) and "History verified: every recorded change is intact" all read as auditor language to a new member.
@@ -344,24 +344,24 @@ A note on the phone shots: 24, 25, 26, 27 and 30 are stitched full-page captures
 #### Findings
 
 - [severity: high] 24 part-designed-locked (both): The BOM Total shows **$0.00 / 0 g** when every line is missing price and mass, so it reads as a real total → show "—" or "Incomplete: 2 of 2 parts have no price" in the Total cell itself, not in a footnote.
-- [severity: high] 23 new-part-dialog (both): Kind defaults to **Designed** with no explanation, so new members will create bought parts as designed and get the wrong part number (S vs C) → add a one-line hint under each option ("Designed: we make it, has revisions" / "Catalogue: we buy it as-is"), and consider having no default so the user has to choose.
-- [severity: high] 26 part-catalogue-editing (both): No visible Save. The only exit is a grey "Done editing" at the top of a long form, and it's unclear whether edits auto-save → show a "Saved" / "Saving…" status, and on the phone add a sticky bottom bar with a primary "Done" button.
+- [severity: high] 23 new-part-dialog (both): Kind defaults to **Designed** with no explanation, so new members will create bought parts as designed and get the wrong part number (S vs C) → add a one-line hint under each option ("Designed: we make it, has revisions" / "Catalog: we buy it as-is"), and consider having no default so the user has to choose.
+- [severity: high] 26 part-catalog-editing (both): No visible Save. The only exit is a gray "Done editing" at the top of a long form, and it's unclear whether edits auto-save → show a "Saved" / "Saving…" status, and on the phone add a sticky bottom bar with a primary "Done" button.
 - [severity: medium] 24 part-designed-locked (both): A locked revision has a big blue **Edit** primary button and "Change BOM…", and nothing says whether that edits Rev A or starts Rev B → on a locked rev, label it "New revision (Rev B)" and make "Build one" the primary action, with "Can we build it?" expanded by default.
-- [severity: medium] 30 stock-item (both): **Move** is the primary button while **Use** (the everyday lab action) is grey. There's also no visible way to correct the quantity → make Use primary, and make Quantity tappable to open "Count / adjust".
+- [severity: medium] 30 stock-item (both): **Move** is the primary button while **Use** (the everyday lab action) is gray. There's also no visible way to correct the quantity → make Use primary, and make Quantity tappable to open "Count / adjust".
 - [severity: medium] 30 stock-item (both): Supplier, lot, expiry, price and notes are inline fields with no Save or saved indicator. Expiry is free text, and Supplier is free text that will drift from the part's Suppliers list → add save feedback, use a date picker, and make Supplier a picker from the part's suppliers.
 - [severity: medium] 29 add-stock-which-part (both): The picker is empty until you type, has no "Create new part" escape, and the CSV hint is plain text → show recent and low-stock parts before typing, add a "Not listed? Create part" row, and make "Import from CSV" a link.
-- [severity: medium] 25 part-catalogue (both): No Use/take action on the part page. The lot row "LT1 10" is unlabeled and has no chevron. Suppliers is last and has no Add in view mode → label the row ("Lot LT1 · 10 ea"), add a chevron, and move Suppliers up next to Manufacturer with an "Add supplier" button.
+- [severity: medium] 25 part-catalog (both): No Use/take action on the part page. The lot row "LT1 10" is unlabeled and has no chevron. Suppliers is last and has no Add in view mode → label the row ("Lot LT1 · 10 ea"), add a chevron, and move Suppliers up next to Manufacturer with an "Add supplier" button.
 - [severity: medium] 27 categories (phone): The "How to read our part numbers" diagram is clipped on the right (Revision text, part-number text and the Level 2 table are cut off) → let the SVG scale to the container width, or stack the two tables and wrap the callouts.
 - [severity: medium] 28 stock-tab (both): The quantity in each row ("· 40 ·") has no unit or label → render it as "40 ea", and put it at the right edge of the row as a number to scan by.
-- [severity: medium] 21 parts-category (both): Inside a category the page title still says "Parts / 5 categories", so the only location cue is a small grey breadcrumb → make the title the category name ("Electrical") with the breadcrumb above it.
+- [severity: medium] 21 parts-category (both): Inside a category the page title still says "Parts / 5 categories", so the only location cue is a small gray breadcrumb → make the title the category name ("Electrical") with the breadcrumb above it.
 - [severity: low] 21 parts-category (both): Part rows have a meaningless "#" tile, no chevron and no stock count, while category rows do have chevrons → add a chevron and an "x in stock" figure, and use a kind icon or drop the tile.
 - [severity: low] 22 parts-filters (both): "Show void" vs "Show obsolete" is unexplained jargon, the Category filter duplicates the breadcrumb, and there's no Clear or active-filter count → add a short hint to each checkbox, show a count badge on "Filters" plus a "Clear", and drop the Category select or keep it synced with the breadcrumb.
 - [severity: low] 23 new-part-dialog (phone): The Cancel button's bottom edge is cut off by the sheet. "Liquid" wraps onto its own row in the Unit form segmented control → add bottom padding or safe-area inset to the sheet, and use a 2×2 grid for the unit forms.
 - [severity: low] 23 new-part-dialog (both): "Mix (a phantom assembly…)" and "Tracking: Serial (suggested)" are jargon a first-day member will be afraid of → move both under an "Advanced" disclosure, and describe tracking as "Track each one individually (serial) / by batch (lot)".
 - [severity: low] 24 part-designed-locked (desktop): The "Made by" link sits in a full-width bordered pill with no left padding, so the text touches the border → give it the same padding as the "Used in" row in 25.
 - [severity: low] 27 categories (both): "Code length per level" looks like an editable text box but is fixed. The next-number previews ("S26EAV_00005_A · C26EAV_00005") are unlabeled. The page is under More while its breadcrumb says Parts. The heading "How to read our part numbers" appears twice → render the fixed value as text, label the previews "Next:", link to this page from Parts' "…" menu, and drop the duplicate heading.
-- [severity: low] 28 stock-tab (phone): "Export CSV" takes the top action row on the phone, and "Scan to move" is the only labelled scan, which suggests scanning will move something → on the phone, move Export into "…" and offer a plain "Scan" that opens whatever was scanned.
-- [severity: low] 26 part-catalogue-editing (both): Photos only appears in edit mode. Unit form and Tracking are read-only with no reason given. "Notes" is both heading and label. "Markdown." is jargon → show Photos in view mode too, add "(fixed once stock exists)" or similar, and drop the duplicate label and the Markdown hint.
+- [severity: low] 28 stock-tab (phone): "Export CSV" takes the top action row on the phone, and "Scan to move" is the only labeled scan, which suggests scanning will move something → on the phone, move Export into "…" and offer a plain "Scan" that opens whatever was scanned.
+- [severity: low] 26 part-catalog-editing (both): Photos only appears in edit mode. Unit form and Tracking are read-only with no reason given. "Notes" is both heading and label. "Markdown." is jargon → show Photos in view mode too, add "(fixed once stock exists)" or similar, and drop the duplicate label and the Markdown hint.
 
 
 
@@ -369,7 +369,7 @@ A note on the phone shots: 24, 25, 26, 27 and 30 are stitched full-page captures
 ![](../../ui-audit-shots/31-stock-use-dialog-desktop.jpg) ![](../../ui-audit-shots/31-stock-use-dialog-phone.jpg)
 **Who and why:** A member at the bench who just took cells out of the battery cabinet and wants the app to count them as gone. Main jobs: (1) record that I used 4 of the 10 cells; (2) record that I used the whole lot.
 **Instincts:**
-- I want to record 4 used. First I'd type "4" in the focused box (works). Then I'd see "Unit" with a grey "ea" in what looks like an empty text box and wonder whether I have to type "ea" myself or whether I can change units (fails: the box reads as a required empty field, not a fixed label). Next I'd look at "Reason" and not know whether I can skip it, because nothing says optional. Last I'd tap Use.
+- I want to record 4 used. First I'd type "4" in the focused box (works). Then I'd see "Unit" with a gray "ea" in what looks like an empty text box and wonder whether I have to type "ea" myself or whether I can change units (fails: the box reads as a required empty field, not a fixed label). Next I'd look at "Reason" and not know whether I can skip it, because nothing says optional. Last I'd tap Use.
 - I want to record that I used all of it. First I'd tap "All of it" (works, and it's a good shortcut).
 - The help text says to "use Install" for parts going into an assembly. My first instinct is to look for an Install button. The page behind the dialog only shows Label / Use / Move / ···, so Install isn't visible here (it may be in the ··· menu).
 **Verdict:** ⚠️ friction. The core flow works, but the Unit box looks like something I have to fill in, and the Reason field doesn't say whether it's optional.
@@ -406,7 +406,7 @@ A note on the phone shots: 24, 25, 26, 27 and 30 are stitched full-page captures
 **Who and why:** An admin (a team lead) who just made the workspace. Jobs: (1) get the whole team in; (2) make a co-lead an admin; (3) check who's in.
 **Instincts:**
 - I want to get my team in. First I'd paste a column of emails from the club roster into the box and hit Add (works, and pasting several at once is supported). Second, I'd want one link to drop in the team Discord. Invite links are on the same page (good), but on the phone the link form is below the fold and the text above it is partly hidden behind the bottom nav. The two flows also have different default roles: Editor for email adds, Viewer for links. Nothing explains why.
-- I want to make my co-lead an admin. The help text says "add them first, then change their role", so it's two steps (friction). On my own row "Admin" is plain grey text with no dropdown look, so I can't tell whether roles are changed by tapping that text.
+- I want to make my co-lead an admin. The help text says "add them first, then change their role", so it's two steps (friction). On my own row "Admin" is plain gray text with no dropdown look, so I can't tell whether roles are changed by tapping that text.
 - The member row has no inner padding: "Avery Lee(you)" and the email sit flush against the card's left border, "Admin" touches the right border, and there's no space before "(you)".
 **Verdict:** ⚠️ friction. Bulk add works, but the member row looks broken, the role doesn't look editable, the admin path takes two steps, and the default roles differ between email and link invites.
 
@@ -414,10 +414,10 @@ A note on the phone shots: 24, 25, 26, 27 and 30 are stitched full-page captures
 ![](../../ui-audit-shots/36-workspace-settings-desktop.jpg) ![](../../ui-audit-shots/36-workspace-settings-phone.jpg)
 **Who and why:** An admin who wants to (1) rename the workspace, (2) archive it at the end of the season, or (3) leave it.
 **Instincts:**
-- I want to rename it. I'd edit the name and tap Save, which is greyed out until something changes (works).
+- I want to rename it. I'd edit the name and tap Save, which is grayed out until something changes (works).
 - I want to archive it. "Archive workspace" with "nothing is deleted, can be undone" is clear (works).
 - I want to leave. It tells me why I can't and links to Members (works).
-**Verdict:** ⚠️ friction (visual only). The jobs work, but the layout is unlike every other page. It's a narrow centred column with a large empty band above the title (about 120 px on desktop, about 250 px on the phone), so the page looks half-loaded. Other pages are left-aligned at the content edge with the title right under the nav.
+**Verdict:** ⚠️ friction (visual only). The jobs work, but the layout is unlike every other page. It's a narrow centered column with a large empty band above the title (about 120 px on desktop, about 250 px on the phone), so the page looks half-loaded. Other pages are left-aligned at the content edge with the title right under the nav.
 
 ### 37 account-settings
 ![](../../ui-audit-shots/37-account-settings-desktop.jpg) ![](../../ui-audit-shots/37-account-settings-phone.jpg)
@@ -462,13 +462,13 @@ A note on the phone shots: 24, 25, 26, 27 and 30 are stitched full-page captures
 - [severity: medium] 32 locations (both): The only "add" button is "Add location inside", and no visible control adds a top-level location → add an "Add location" button above or below the tree for the root, and keep "Add location inside" as a secondary action on the selected location.
 - [severity: medium] 34 search (both): The Parts result is a bare monospace link flush against the left edge of an empty pill, with no padding, icon or chevron → render it with the same card component as Procedures and Runs (icon, part name as the title, part number as the subtitle, chevron).
 - [severity: medium] 35 members (both): The member row has no inner padding (name, email and "Admin" touch the card borders), "Lee(you)" has no space, and the "Admin" role is plain text that doesn't look editable → give the row the standard card padding, render the role as a dropdown or chip with a chevron, and add the space.
-- [severity: medium] 31 stock-use-dialog (both): "Unit" looks like an empty input with grey placeholder "ea", so users think they must type it, and "Reason" doesn't say whether it's required → show the unit as a fixed suffix inside the quantity field (e.g. "[   4   ] ea"), or as a real select with "ea" filled in. Label the other field "Reason (optional)" if it is optional.
+- [severity: medium] 31 stock-use-dialog (both): "Unit" looks like an empty input with gray placeholder "ea", so users think they must type it, and "Reason" doesn't say whether it's required → show the unit as a fixed suffix inside the quantity field (e.g. "[   4   ] ea"), or as a real select with "ea" filled in. Label the other field "Reason (optional)" if it is optional.
 - [severity: medium] 33 low-stock (both): The rows show the minimum but not how many to buy, and give no supplier or reorder action → show "need 10 more" (or "order to reach N") plus the supplier on each row. Drop the duplicate "At or below the minimum" text. Remove the "Projections" sentence or show the projection.
 - [severity: medium] 39 account-menu (phone): The menu doesn't show who is signed in. The header is only an icon on the phone, so there's no way to see the account → add a non-clickable header in the menu with the display name and email.
 - [severity: medium] 35 members (both): Email adds default to Editor while invite links default to Viewer, and making someone admin takes two steps → use one default role everywhere (or say why they differ), and offer "Admin" in the role dropdown on the member row so promoting is one tap after adding.
 - [severity: low] 37 account-settings / 39 account-menu (both): "Settings" is ambiguous next to "Workspace settings" → rename the menu item and the page title to "Account settings".
 - [severity: low] 37 account-settings (both): Save is enabled before any change, while Save in Workspace settings stays disabled until there's a change → make both disabled until the form is dirty.
-- [severity: low] 36 workspace-settings (both): It uses a narrow centred column with a large empty band above the title, unlike every other page → use the standard left-aligned page width with the title directly under the nav.
+- [severity: low] 36 workspace-settings (both): It uses a narrow centered column with a large empty band above the title, unlike every other page → use the standard left-aligned page width with the title directly under the nav.
 - [severity: low] 34 search (both): "Show inactive" is a full-width rounded box that reads as a second text input → make it a compact checkbox or switch chip next to the Search button.
 - [severity: low] 32 locations (both): The "Include locations inside" pill has no visible on/off state. On the phone, Label / Count / Add / Rename wrap into a ragged three-row stack → give the pill a checked state (a checkmark or a filled style), and on the phone put the primary action full-width with the others in a "···" menu or one even row.
 - [severity: low] 38 switcher-open (both): The switcher has no "New workspace" entry, so creating one means going through All workspaces → add "+ New workspace" at the bottom of the switcher menu.

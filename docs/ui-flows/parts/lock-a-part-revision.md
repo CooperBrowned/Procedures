@@ -68,7 +68,7 @@ confirm). Same count, but every step is visible and failures are explained up fr
 ## Edge cases
 
 - **Viewer:** sees revision tags and letters, no lock or start buttons.
-- **Catalogue part:** no revisions; nothing here applies.
+- **Catalog part:** no revisions; nothing here applies.
 - **Mix:** locks like any designed part.
 - **Offline:** needs a connection; buttons disabled.
 - **Phone:** works; the readiness list is a short vertical list.

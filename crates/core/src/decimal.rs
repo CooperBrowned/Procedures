@@ -44,7 +44,7 @@ impl Decimal {
         Some(Self { negative: negative && !is_zero, int, frac: frac.to_string() })
     }
 
-    /// Canonical string: no leading `+`, no redundant leading zeros, `-0` normalised to `0`,
+    /// Canonical string: no leading `+`, no redundant leading zeros, `-0` normalized to `0`,
     /// fractional digits preserved as typed (`12.50` stays `12.50`, `.5` becomes `0.5`).
     pub fn canonical(&self) -> String {
         let sign = if self.negative { "-" } else { "" };

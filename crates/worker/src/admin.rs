@@ -5,7 +5,7 @@ use crate::auth::require_user;
 use crate::db::{audit, d1, n, s, stmt, User};
 use crate::http::{self, ApiError};
 use crate::util::{new_id, now_ms};
-use procedures_core::access::{is_initial_admin, normalise_domain};
+use procedures_core::access::{is_initial_admin, normalize_domain};
 use procedures_core::text::{clean, Field};
 use serde::{Deserialize, Serialize};
 use worker::{D1Database, Env, Request, Response};
@@ -74,7 +74,7 @@ async fn load_org(db: &D1Database, id: &str) -> Result<Org, ApiError> {
 }
 
 fn parse_domain(raw: &str) -> Result<String, ApiError> {
-    normalise_domain(raw).ok_or_else(|| ApiError::bad_request(format!("\"{raw}\" is not a valid domain")))
+    normalize_domain(raw).ok_or_else(|| ApiError::bad_request(format!("\"{raw}\" is not a valid domain")))
 }
 
 /// ORG-01: a domain belongs to at most one org.

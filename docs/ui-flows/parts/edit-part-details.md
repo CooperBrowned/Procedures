@@ -18,10 +18,10 @@ Start: a team member's `/`.
    "… is editing" live, field by field (PART-22).
 3. Fields save when you leave them (`LiveField.svelte`): **Name**, **Description** (Markdown),
    **Unit form** and **Tracking** (only while there's no stock), **Source**, **Manufacturer** and
-   **Manufacturer part number** (catalogue), **Estimated price**, **Minimum stock**, **Lead time
+   **Manufacturer part number** (catalog), **Estimated price**, **Minimum stock**, **Lead time
    (days)**, **Build time (hours)**, the conversion factor (e.g. **Unit mass (g each)**), **Design
    mass (g)** (designed draft).
-4. Catalogue only: **Alternates** → **Add alternate** (manufacturer, part number, ×).
+4. Catalog only: **Alternates** → **Add alternate** (manufacturer, part number, ×).
 5. **Parameters** section → **Add parameter** (name, value, unit, ×).
 6. **Notes**, far down the page, below stock, photos, procedures and Used in.
 7. **Done editing**.

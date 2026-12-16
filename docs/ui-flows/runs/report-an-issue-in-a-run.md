@@ -35,7 +35,7 @@ to its step. Steps with issues get a **!** in the step list, and run lists show 
 ## Problems
 
 - **New user:** nothing is named "problem" or "issue" except a counter. Comments are closed and
-  labelled optional, which reads as "not important".
+  labeled optional, which reads as "not important".
 - **Everyone:** a real problem raised in a comment is invisible to the lead. It doesn't count, isn't
   in the issues list, and doesn't show on run lists.
 - **Veteran:** skipping to get an issue on record is a workaround, and wrong when the step was in

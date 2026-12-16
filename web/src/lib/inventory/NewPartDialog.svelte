@@ -9,7 +9,7 @@
   import { SHAPES, shapeInfo, type Shape } from './raw';
 
   const LIQUID_HELP = 'Resin, solvent, oil: measured by mass (grams), and by volume once the density is set. Each delivery is a lot.';
-  const FILAMENT_HELP = 'PLA, PETG, ABS, TPU: measured by mass (grams), and by length once its grams per metre is set. Each spool is a lot.';
+  const FILAMENT_HELP = 'PLA, PETG, ABS, TPU: measured by mass (grams), and by length once its grams per meter is set. Each spool is a lot.';
 
   // PART-02..05, UNIT-01: a part needs a kind, a name, a leaf category, a unit form and tracking.
   // The IPN it will get is shown before it's created (IPN-11).
@@ -29,7 +29,7 @@
   let mpn = $state('');
   let expectedQty = $state('');
   let expires = $state(false);
-  // Where to buy it, for catalogue parts (optional; more on the part page).
+  // Where to buy it, for catalog parts (optional; more on the part page).
   let supplier = $state('');
   let supplierUrl = $state('');
   let packAmount = $state('1');
@@ -53,21 +53,21 @@
   // PART-06: values for the chosen category's parameter templates, by name.
   let paramValues = $state<Record<string, string>>({});
   // IPN-01: a material has no category; its pieces are filed when they're added (RAW-12).
-  const categorised = $derived(kind !== 'raw');
-  const templates = $derived(categoryId && categorised ? paramTemplates(tree.tree, categoryId) : []);
+  const categorized = $derived(kind !== 'raw');
+  const templates = $derived(categoryId && categorized ? paramTemplates(tree.tree, categoryId) : []);
 
   const leaves = $derived(tree.tree.categories.filter((c) => tree.info[c.id]?.leaf));
   // IPN-01: the number is the same whatever the category, which is written beside it.
   const preview = $derived(
     !kind
       ? null
-      : [kind === 'raw' ? tree.next_raw : kind === 'designed' ? (isMix ? tree.next_mix : tree.next_designed) : tree.next_catalogue, categorised && categoryId ? tree.info[categoryId]?.code : null]
+      : [kind === 'raw' ? tree.next_raw : kind === 'designed' ? (isMix ? tree.next_mix : tree.next_designed) : tree.next_catalogue, categorized && categoryId ? tree.info[categoryId]?.code : null]
           .filter(Boolean)
           .join(' · ') || null,
   );
   const suggested = $derived(suggestTracking(kind ?? 'catalogue', isMix, expectedQty.trim() ? Number(expectedQty) : null, expires));
 
-  // Remembered on this device per workspace (create-a-catalogue-part.md): a run of similar parts
+  // Remembered on this device per workspace (create-a-catalog-part.md): a run of similar parts
   // shouldn't mean re-picking category and form every time. Kind is never pre-picked.
   const KEY = $derived(`procedures.newPart:${workspaceId}:${session.me?.id ?? ''}`);
   function lastChoice(): { categoryId?: string } {
@@ -120,10 +120,10 @@
 
   async function submit(e: SubmitEvent) {
     e.preventDefault();
-    if (!kind) return void (error = 'Choose Designed, Catalogue, Raw material or Recipe.');
+    if (!kind) return void (error = 'Choose Designed, Catalog, Raw material or Recipe.');
     if (kind === 'raw' && !shape) return void (error = 'Choose the material’s shape, Liquid or Filament.');
     if (!name.trim()) return void (error = 'Give the part a name.');
-    if (categorised && !categoryId) return void (error = 'Pick a category. Parts go in the most specific ones (the leaves).');
+    if (categorized && !categoryId) return void (error = 'Pick a category. Parts go in the most specific ones (the leaves).');
     busy = true;
     error = '';
     try {
@@ -203,7 +203,7 @@
         <span class="small muted" id="kind-label">Kind</span>
         <div class="seg" role="group" aria-labelledby="kind-label">
           <button type="button" class="seg-btn" aria-pressed={pick === 'designed'} title="Something you design and make, counted in whole items: has revisions (A, B…) that are locked when released." onclick={() => (pick = 'designed')}>Designed</button>
-          <button type="button" class="seg-btn" aria-pressed={pick === 'catalogue'} title="Something you buy as-is, counted in whole items: no revisions; a manufacturer and part number." onclick={() => (pick = 'catalogue')}>Catalogue</button>
+          <button type="button" class="seg-btn" aria-pressed={pick === 'catalogue'} title="Something you buy as-is, counted in whole items: no revisions; a manufacturer and part number." onclick={() => (pick = 'catalogue')}>Catalog</button>
           <button type="button" class="seg-btn" aria-pressed={pick === 'raw'} title="Stock you cut parts from, each piece with its own size; or a liquid like resin, or 3D printer filament." onclick={() => (pick = 'raw')}>Raw material</button>
           <button type="button" class="seg-btn" aria-pressed={pick === 'recipe'} title="A liquid mix made inside whatever uses it: its ingredients and amounts, with revisions. Never stocked." onclick={() => (pick = 'recipe')}>Recipe</button>
         </div>
@@ -213,11 +213,11 @@
           {:else if pick === 'catalogue'}Something bought as-is and counted in whole items, with a manufacturer and part number. No revisions. A liquid you buy is a raw material.
           {:else if pick === 'raw'}Stock you cut parts from, like 6061 plate or 4130 tube, or bought by weight: a liquid like resin, or 3D printer filament. One part covers every size: each piece records its own, and cuts leave offcuts.
           {:else if pick === 'recipe'}A liquid mixed inside whatever uses it, like epoxy or propellant: its ingredients and amounts, with revisions (A, B…). Never stocked.
-          {:else}Choose one; it can’t be changed later. <strong>Designed</strong>: the team designs and makes it, counted, with revisions (A, B…). <strong>Catalogue</strong>: bought as-is and counted, no revisions. <strong>Raw material</strong>: stock you cut parts from, a liquid, or filament. <strong>Recipe</strong>: a liquid mixed inside what uses it, never stocked.{/if}
+          {:else}Choose one; it can’t be changed later. <strong>Designed</strong>: the team designs and makes it, counted, with revisions (A, B…). <strong>Catalog</strong>: bought as-is and counted, no revisions. <strong>Raw material</strong>: stock you cut parts from, a liquid, or filament. <strong>Recipe</strong>: a liquid mixed inside what uses it, never stocked.{/if}
         </span>
       </div>
       <label>Name <input bind:value={name} maxlength="200" required /></label>
-      {#if categorised}<CategoryPicker tree={tree.tree} bind:value={categoryId} />
+      {#if categorized}<CategoryPicker tree={tree.tree} bind:value={categoryId} />
       {:else if kind === 'raw'}
         <!-- RAW-12/13: a material has no category; its pieces are filed, here by default if one's given. -->
         <CategoryPicker tree={tree.tree} bind:value={pieceCat} label={bulk ? 'Stock filed under (optional)' : 'Pieces filed under (optional)'} anyLevel />
@@ -253,7 +253,7 @@
           <label>Density (g/mL) <input class="short" bind:value={density} inputmode="decimal" placeholder="e.g. 1.10" /></label>
           <span class="small muted">Optional: lets it be entered by volume. Its price per gram comes from a supplier or is set on its page.</span>
         {:else if filament}
-          <label>Grams per metre (g/m) <input class="short" bind:value={density} inputmode="decimal" placeholder="e.g. 2.98" /></label>
+          <label>Grams per meter (g/m) <input class="short" bind:value={density} inputmode="decimal" placeholder="e.g. 2.98" /></label>
           <span class="small muted">Optional: lets it be entered by length (1.75 mm PLA is about 2.98 g/m). Its price per gram comes from a supplier or is set on its page.</span>
         {:else if shape}
           <div class="row wrap">

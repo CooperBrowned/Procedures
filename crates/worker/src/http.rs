@@ -77,7 +77,7 @@ pub fn app_origin(env: &Env) -> Result<String, ApiError> {
     Ok(env.var("APP_ORIGIN").map_err(|_| ApiError::new(500, "APP_ORIGIN not configured"))?.to_string())
 }
 
-/// SEC-05: CSRF defence on top of SameSite cookies.
+/// SEC-05: CSRF defense on top of SameSite cookies.
 pub fn require_same_origin(req: &Request, env: &Env) -> Result<(), ApiError> {
     let origin = req.headers().get("Origin")?;
     if origin.as_deref() == Some(app_origin(env)?.as_str()) {

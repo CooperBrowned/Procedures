@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 // MAKE-07/12/13: a run's stock is got before starting (picked and cut), completion follows what
-// was made with a confirm for more than planned, and cancelling gives the stock back.
+// was made with a confirm for more than planned, and canceling gives the stock back.
 
 async function api(page: Page, method: string, path: string, body?: unknown) {
   return page.evaluate(
@@ -108,13 +108,13 @@ test('make_12 get stock at the start, confirm more than planned, cancel and un-c
   await shot(page, '45-cancel-run');
   await cancel.getByRole('button', { name: 'Cancel run' }).click();
   await expect(cancel).toBeHidden();
-  await expect(page.locator('.page-status .tag', { hasText: 'Cancelled' })).toBeVisible();
+  await expect(page.locator('.page-status .tag', { hasText: 'Canceled' })).toBeVisible();
   await expect(page.locator('.page-status .tag', { hasText: 'Open' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Complete run' })).toHaveCount(0);
   await expect(banner).toHaveCount(0);
   const pieces = (await api(page, 'GET', inv(`parts/${rod.id}/stock`))).body.items.filter((v: { item: { status: string } }) => v.item.status === 'ok');
   expect(pieces.length).toBe(2);
-  await shot(page, '46-run-cancelled');
+  await shot(page, '46-run-canceled');
 
   // Un-cancel: open again, with its stock to get again.
   await page.getByRole('button', { name: 'More actions' }).first().click();

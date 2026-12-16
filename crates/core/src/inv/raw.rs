@@ -2,8 +2,8 @@
 //! it gives, and what a cut leaves. Pure geometry: the Workspace DO calls it for every cut, and the
 //! browser calls the same code (through `crates/client`) to draw the cut before it's made.
 //!
-//! Sizes are millimetres as [`Qty`] (6 decimals, so nanometres); the geometry works in whole
-//! nanometres. Plate and sheet outlines are sets of non-overlapping axis-aligned rectangles, so a
+//! Sizes are millimeters as [`Qty`] (6 decimals, so nanometers); the geometry works in whole
+//! nanometers. Plate and sheet outlines are sets of non-overlapping axis-aligned rectangles, so a
 //! corner cut leaves one L-shaped piece rather than two.
 
 use super::qty::{Qty, Ratio};
@@ -51,7 +51,7 @@ impl Shape {
     }
 }
 
-/// One rectangle of an outline, in millimetres from the piece's corner.
+/// One rectangle of an outline, in millimeters from the piece's corner.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Rect {
@@ -125,7 +125,7 @@ pub enum RawError {
     BadKerf,
 }
 
-/// Nanometres.
+/// Nanometers.
 fn nm(q: Qty) -> i128 {
     q.micro()
 }
@@ -152,7 +152,7 @@ pub fn check_kerf(k: Qty) -> Result<(), RawError> {
 
 // ---- Outlines ----------------------------------------------------------------------------------
 
-/// A rectangle in nanometres, `x0 < x1`, `y0 < y1`.
+/// A rectangle in nanometers, `x0 < x1`, `y0 < y1`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct R {
     x0: i128,
@@ -227,7 +227,7 @@ impl Grid {
         let mut inside = vec![vec![false; ys.len().saturating_sub(1)]; xs.len().saturating_sub(1)];
         for (i, col) in inside.iter_mut().enumerate() {
             for (j, cell) in col.iter_mut().enumerate() {
-                // Doubled coordinates put the centre on whole numbers.
+                // Doubled coordinates put the center on whole numbers.
                 let (cx, cy) = (xs[i] + xs[i + 1], ys[j] + ys[j + 1]);
                 *cell = v.iter().any(|r| 2 * r.x0 < cx && cx < 2 * r.x1 && 2 * r.y0 < cy && cy < 2 * r.y1);
             }

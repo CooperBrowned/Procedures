@@ -8,9 +8,9 @@ Answers from the requirements grilling, in order. This becomes `requirements.md`
 |---|---|---|
 | D1 | Users | Personal + team use now. Business use (selling) is a later goal: don't design it out, don't build it in v1. |
 | D2 | One app | **Integrated into Procedures** as one unified app. Long-term modules: procedures, inventory, tasking. |
-| D3 | v1 modules | Parts catalogue, suppliers/manufacturers, locations & stock, barcodes/labels, BOMs, purchasing (POs + receiving). Build orders and equipment/tools: see round 2 open questions. Sales/invoicing/accounting/CRM out. |
+| D3 | v1 modules | Parts catalog, suppliers/manufacturers, locations & stock, barcodes/labels, BOMs, purchasing (POs + receiving). Build orders and equipment/tools: see round 2 open questions. Sales/invoicing/accounting/CRM out. |
 | D4 | Stretch | CAD upload + in-browser viewer. Releasing a designed part's revision would then require a STEP file, archived with that revision. Not v1. |
-| D5 | Sharing unit | **Workspaces** (e.g. "Rocket Team"), membership added manually **or via an invite link**, replacing reliance on broad org-domain sharing. Each workspace has its **own parts catalogue and its own stock**. Parts copy between workspaces via export/import. |
+| D5 | Sharing unit | **Workspaces** (e.g. "Rocket Team"), membership added manually **or via an invite link**, replacing reliance on broad org-domain sharing. Each workspace has its **own parts catalog and its own stock**. Parts copy between workspaces via export/import. |
 | D6 | Parts vs stock | Strict split: a **part** is the theoretical definition; **stock** is physical instances/quantities of it. |
 | D7 | Offline | Inventory is **online-only, real-time** (like draft editing). No offline inventory in v1. Reuse the online half of the Procedures sync engine. |
 | D8 | Files | No CAD or datasheet files yet. Images + thumbnails in R2 as today. |
@@ -31,7 +31,7 @@ Answers from the requirements grilling, in order. This becomes `requirements.md`
 | D18 | Workspaces hold everything | **Procedures move into workspaces** too. Procedures is **deployed with production data**: migration required. |
 | D19 | Roles | Workspace **Admin / Editor / Viewer**. No stock-clerk role. |
 | D20 | Invite links | Joining by link is instant. **Links can't grant Admin**; admin is granted only by another admin, by hand. Sign-up stays gated to `umd.edu` + `terpmail.umd.edu` by the deploy variable (AUTH-09 `ALLOWED_SIGNUPS`). |
-| D21 | Part kinds | **Designed** (revisions) or **Catalogue** (no revisions). Designed parts have a preferred make/buy, not enforced. **Catalogue parts are always bought.** |
+| D21 | Part kinds | **Designed** (revisions) or **Catalog** (no revisions). Designed parts have a preferred make/buy, not enforced. **Catalog parts are always bought.** |
 | D22 | IPN format | `{identifier}_{number}` plus `_{rev}` for designed parts, e.g. `27AV_0001_A`, `COTSG_0002`. **Number = one workspace-wide counter**, so the number alone is unique. When it runs out, part creation is refused. |
 | D23 | IPN categories | The identifier is built from a **workspace IPN category tree** (separate from any folder structure). Arbitrary nesting; each level contributes 1–3 characters chosen by the admin (27 → L → AV = `27LAV`). Only admins edit it; a category can't be changed once a part depends on it. Part creation = cascading dropdowns. Parts can't be re-categorized. The editor shows the IPNs it will generate and the existing parts, and the app **auto-generates a "how to read an IPN" diagram** (Misumi / resistor-code style). |
 | D24 | Deleting parts | Unresolved — Cooper wants to think more. Direction: admin-only, big warning, nothing actually lost (stamped, kept). |
@@ -59,7 +59,7 @@ Answers from the requirements grilling, in order. This becomes `requirements.md`
 | D41 | Reservations | None in v1. Keep the **"how many can we build?" BOM check**. |
 | D42 | Labels | Normal printer today; open to buying a label printer. Exports per item: **label SVG** (QR + IPN + rev + name), **.txt** (IPN, rev, name), **QR-only SVG**, and a **thin 3D extrusion of the QR (0.1–0.2 mm) as STL/STEP** for embedding in 3D prints via the slicer. |
 | D43 | BOM child revisions | **Pinned** to a specific revision, never auto-changed. A superseded child raises a flag (especially when drafting a new parent revision). **"Bump to latest"** action. |
-| D44 | KiCad passives | Become **catalogue parts** (tracked). |
+| D44 | KiCad passives | Become **catalog parts** (tracked). |
 | D45 | Migration | Tiny (one procedure, ~2 runs, Cooper's only). Done at the end; **not a design driver**. |
 | D46 | New-revision interlock | Starting a new part revision needs an explicit "are you sure" confirmation, so a new member can't create a half-finished revision mess by accident. |
 
@@ -68,15 +68,15 @@ Answers from the requirements grilling, in order. This becomes `requirements.md`
 | # | Topic | Decision |
 |---|---|---|
 | D47 | Leaves only | Parts sit only on leaf categories. "General" buckets (e.g. Liquids › General) are created by whoever sets up the tree; the app seeds none (test fixtures only). |
-| D48 | One tree for both kinds | Designed and catalogue parts use **the same category tree**. Their kind is shown by a **leading kind letter** before the year (e.g. `S27LAV_00012_A` designed, `C27FA_00013` catalogue), letters set by the admin. One counter across both (D28), so `S…_00001` and `C…_00001` can never both exist. |
+| D48 | One tree for both kinds | Designed and catalog parts use **the same category tree**. Their kind is shown by a **leading kind letter** before the year (e.g. `S27LAV_00012_A` designed, `C27FA_00013` catalog), letters set by the admin. One counter across both (D28), so `S…_00001` and `C…_00001` can never both exist. |
 | D49 | Number = identity, prefix = description | The **5-digit number is the part's identity**; look-up and search work by number alone. The prefix is a fast human hint at kind, year and where it's filed. |
-| D50 | Year moves with revisions | A **new revision of a designed part made in a later year gets the new year** and is re-filed in that year's tree, keeping its number (`S27LAV_00012_A` → `S28…_00012_B`). Catalogue parts need an equivalent "move to current year" (open, round 5). |
+| D50 | Year moves with revisions | A **new revision of a designed part made in a later year gets the new year** and is re-filed in that year's tree, keeping its number (`S27LAV_00012_A` → `S28…_00012_B`). Catalog parts need an equivalent "move to current year" (open, round 5). |
 | D51 | Forks are copies | A different team wanting to use and change another team's part **copies** it (new number); revising is for the owning team's own lineage. |
 | D52 | Lock is final | Admins Void, never unlock. A bad lock is fixed with a new revision. |
 | D53 | Intermediate mixes | Mixtures made and used inside one procedure (propellant mix → grains) need a BOM and traceability but never sit in stock. One procedure, not mix + pour. Recommendation pending (round 5). |
 | D54 | Actuals flow into completion | Measured actuals in a run (512 g epoxy used vs 500 g planned) become the default consumed amounts at completion. |
 | D55 | Strict stock | Completion is refused when stock is short; fix the stock first. **No override in v1** (revisit if people stop using the app). |
-| D56 | Manufacturer data | Our IPN is always the primary identifier in the UI and exports. Catalogue parts keep MPN + alternate MPNs; suppliers with SKUs and **pack sizes that work with the part's units** (a pack of 200 g resin, a 50 m roll). |
+| D56 | Manufacturer data | Our IPN is always the primary identifier in the UI and exports. Catalog parts keep MPN + alternate MPNs; suppliers with SKUs and **pack sizes that work with the part's units** (a pack of 200 g resin, a 50 m roll). |
 | D57 | No purchase orders | **No POs in v1** (purchasing is spread across ~3 accounting systems). Stock is simply added: quantity in any compatible unit, pack info, and **total paid → actual unit price**. The same part may be bought in different forms (by the roll, by weight…). |
 | D58 | Money | USD only. No shipping/tax allocation, no labor cost. Estimated price per round-4 Q13 (supplier price, BOM roll-up, or shop quote). |
 | D59 | Low stock | No reordering. Per-part **minimum quantity**, a **low-stock list**, and a **projected date** each part will hit its minimum, from a linear projection of its usage. POs + reordering are a later to-do. |
@@ -88,18 +88,18 @@ Answers from the requirements grilling, in order. This becomes `requirements.md`
 
 | # | Topic | Decision |
 |---|---|---|
-| D63 | IPN system (final) | `{kind}{YY}{codes}_{number}[_{rev}]`, e.g. `S27LAV_00012_B`. Each revision/filing has a fixed full IPN; a part shows every IPN it has had; search finds any of them and the bare number. Setting a new year copies the tree as a start; the old tree is archived read-only; codes in the new tree are free until used. Designed parts re-file through a new revision; catalogue parts through **"Re-file to current year"** (same number, old IPN kept as alias). QR codes point at records, so labels never break. Decoder diagram drawn per year. Resolves D24/D48–D50. |
+| D63 | IPN system (final) | `{kind}{YY}{codes}_{number}[_{rev}]`, e.g. `S27LAV_00012_B`. Each revision/filing has a fixed full IPN; a part shows every IPN it has had; search finds any of them and the bare number. Setting a new year copies the tree as a start; the old tree is archived read-only; codes in the new tree are free until used. Designed parts re-file through a new revision; catalog parts through **"Re-file to current year"** (same number, old IPN kept as alias). QR codes point at records, so labels never break. Decoder diagram drawn per year. Resolves D24/D48–D50. |
 | D64 | Mix parts | A designed part flagged **Mix** never holds stock. Its BOM is a **recipe per unit amount** (per kg). A product's BOM uses the mix; the procedure's inputs expand it into its ingredients. Completion creates a **batch record** (batch no., amount mixed/used, waste, input lots, measurements), and outputs link to it for traceability. Resolves D53. |
 | D65 | Two-part resins | Not a Mix: resin and hardener are just two consumables. |
 | D66 | Actual-to-input links | A number verification can be linked to an input line; its measured value becomes the consumed amount at completion (D54). |
 | D67 | Parameters | Name/value/unit parameters on any part; **per-category templates** set by admins; searchable and filterable. In v1. |
-| D68 | What locks | Locking a designed revision freezes **BOM, design mass, parameters, description, photos, unit/form**. Editable with history: suppliers, estimated price, min qty, make/buy, lead/build time, notes. Catalogue parts: all editable with history. |
+| D68 | What locks | Locking a designed revision freezes **BOM, design mass, parameters, description, photos, unit/form**. Editable with history: suppliers, estimated price, min qty, make/buy, lead/build time, notes. Catalog parts: all editable with history. |
 | D69 | Editing parts | **Live, real-time field editing** for everyone on the page, like the sync engine, behind an explicit **Edit mode toggle** (top right) so nothing changes by accident. |
 | D70 | Manual stock ops | Editors: Add, Move, Adjust (reason), Split, Mark damaged/scrapped, Use up (reason), Install/Uninstall. Every op is an event; nothing goes negative. Procedures are preferred, not required. |
 | D71 | Stocktake | Later, not v1. |
 | D72 | SN / lot format | **Fixed** formats: serials per part number, **not restarting on a new revision**, shown as `… · SN 004`; lots `L0007` per part; supplier lot/SN kept alongside. The UI explains that serials continue across revisions. |
 | D73 | Workspace boundaries | Procedures reference parts only in their own workspace. Item-level shares of a procedure to outsiders still work; outsiders see part names/IPNs but can't open parts. |
-| D74 | Copying parts | Part bundle export (zip: JSON + photos, optionally with its BOM's parts). Import gives new numbers and asks for a category per part; catalogue parts matched by MPN are reused; copies record their origin. Same path for same-workspace copies (D51). |
+| D74 | Copying parts | Part bundle export (zip: JSON + photos, optionally with its BOM's parts). Import gives new numbers and asks for a category per part; catalog parts matched by MPN are reused; copies record their origin. Same path for same-workspace copies (D51). |
 
 ## Round 6 — history, exports, admin, the spec (2026-12-10)
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { submit } from './fixtures';
 import { editMake, inv, line, procedure, spec, start, workspace } from './make-fixtures';
 
-// IPN-01: recipes and mixtures have their own letter (R), as designed, catalogue and raw do.
+// IPN-01: recipes and mixtures have their own letter (R), as designed, catalog and raw do.
 // MAKE-04: a part check on raw material records pieces in blanks, picked or scanned, and the
 // completion screen starts from them rather than its own plan.
 
@@ -34,14 +34,14 @@ describe('Mixtures numbered apart (IPN-01)', () => {
     const ids = async (k: string) => (await c.get(inv(ws, `parts?kind=${k}`))).body.map((p: any) => p.id);
     expect(await ids('recipe')).toEqual([mix.id]);
     expect(await ids('designed')).toEqual([plain.id]);
-    // PART-02: designed and catalogue parts are counted; a recipe is a liquid.
+    // PART-02: designed and catalog parts are counted; a recipe is a liquid.
     expect((await part({ kind: 'designed', name: 'Bracket', tracking: 'serial', form: 'count' })).revisions[0].form).toBe('count');
     const long = await c.post(inv(ws, 'parts'), { kind: 'designed', name: 'Harness', category_id: 'e-pw', form: 'length', tracking: 'none' });
     expect(long.status).toBe(400);
     expect(long.body.error).toMatch(/counted in whole items/);
     const wire = await c.post(inv(ws, 'parts'), { kind: 'catalogue', name: 'Wire', category_id: 'e-pw', form: 'length', tracking: 'none' });
     expect(wire.status).toBe(400);
-    expect(wire.body.error).toMatch(/catalogue part is counted.*a liquid is a raw material/);
+    expect(wire.body.error).toMatch(/catalog part is counted.*a liquid is a raw material/);
     const counted = await c.post(inv(ws, 'parts'), { kind: 'designed', is_mix: true, name: 'Pucks', category_id: 'e-pw', form: 'count', tracking: 'none' });
     expect(counted.body.error).toMatch(/a recipe is a liquid/);
     const rev = plain.revisions[0].id;

@@ -20,7 +20,7 @@ export const DENSITY_DEFAULT = 10;
 /** A label as people read it: `LABEL_DOTS` wide, `HEAD_DOTS` tall, true = black. */
 export type Dots = boolean[][];
 
-/** Where the QR goes: 3 dots a module so every module is the same size, centred on the head. */
+/** Where the QR goes: 3 dots a module so every module is the same size, centered on the head. */
 export function qrPlacement(modules: number): { cell: number; x: number; y: number; side: number } {
   const cell = Math.max(1, Math.floor(HEAD_DOTS / modules));
   const side = cell * modules;

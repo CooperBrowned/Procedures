@@ -62,7 +62,7 @@ label to land inside it.
 - **Viewer:** browses and prints labels; no add/rename/move/retire.
 - **Depth limit:** at 16 levels, **Add location** is disabled with the reason (INV-05).
 - **Duplicate names in one parent:** allowed today; warn but allow.
-- **Retired location:** greyed with **Restore**; hidden from pickers.
+- **Retired location:** grayed with **Restore**; hidden from pickers.
 - **Offline:** read-only from what's cached; changes need a connection.
 
 ## Changes needed

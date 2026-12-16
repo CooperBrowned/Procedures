@@ -29,7 +29,7 @@ The page, top to bottom:
 - **Add top-level category**, **Discard** (when changed), **Save categories**: one save for the
   whole tree.
 - **How to read our part numbers** (a decoder, `IpnDecoder.svelte`), for everyone.
-- Admins only: **Part number format** (**Designed letter**, **Catalogue letter**, **Number digits**,
+- Admins only: **Part number format** (**Designed letter**, **Catalog letter**, **Number digits**,
   **Save format**; fixed once the first part exists) and **Year stamp** (see
   [start a new year](../parts/start-a-new-year.md)).
 

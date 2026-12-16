@@ -894,7 +894,7 @@ impl WorkspaceRoom {
         self.fit(part_id, None, min, on_hand)
     }
 
-    /// STK-16: when one part revision runs out (`None`: every revision). Catalogue parts have
+    /// STK-16: when one part revision runs out (`None`: every revision). Catalog parts have
     /// no revisions: `Some(None)`.
     pub(super) fn runout(&self, part_id: &str, rev: Option<Option<&str>>) -> Result<Value> {
         let on_hand = self.available(part_id, rev.flatten())?;

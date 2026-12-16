@@ -447,7 +447,7 @@ pub fn skip_targets(content: &RevisionContent, st: &RunState, node_id: &str) -> 
 pub enum Decision {
     /// Already stored (SYNC-02): acknowledge without appending.
     Duplicate,
-    /// Append with this (normalised) body and these stored labels.
+    /// Append with this (normalized) body and these stored labels.
     Accept { draft: EventDraft, labels: Vec<Label> },
     /// Append as rejected with this reason, and audit it (SYNC-03).
     Reject { draft: EventDraft, reason: String },
@@ -670,7 +670,7 @@ fn ingest_view(content: &RevisionContent, log: &dyn LogView, draft: EventDraft, 
     }
 
     let mut draft = draft;
-    if let Err(reason) = normalise_body(content, &mut draft.body, ctx) {
+    if let Err(reason) = normalize_body(content, &mut draft.body, ctx) {
         return Decision::Reject { draft, reason };
     }
 
@@ -726,8 +726,8 @@ fn ingest_view(content: &RevisionContent, log: &dyn LogView, draft: EventDraft, 
     Decision::Accept { draft, labels }
 }
 
-/// Validate references and normalise all user text and numbers in the body (SEC-01, RUN-16).
-fn normalise_body(content: &RevisionContent, body: &mut EventBody, ctx: &IngestContext<'_>) -> Result<(), String> {
+/// Validate references and normalize all user text and numbers in the body (SEC-01, RUN-16).
+fn normalize_body(content: &RevisionContent, body: &mut EventBody, ctx: &IngestContext<'_>) -> Result<(), String> {
     let node_of = |id: &str| content.find_node(id).ok_or_else(|| format!("unknown node {id}"));
     let verification_kind = |node_id: &str, vid: &str| -> Result<VerificationKind, String> {
         let node = node_of(node_id)?;

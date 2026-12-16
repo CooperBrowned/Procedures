@@ -66,7 +66,7 @@
   const stockRun = $derived(!!run && !preview && touchesStock(run.content));
   let plan = $state<MakePlan | null>(null);
   let planFor = '';
-  // MAKE-12: taking stock (or cancelling) changes what's still to get: load the plan again.
+  // MAKE-12: taking stock (or canceling) changes what's still to get: load the plan again.
   let planBump = $state(0);
   $effect(() => {
     if (!stockRun || conn.status !== 'online') return;
@@ -301,7 +301,7 @@
 
   async function completeRun() {
     if (!run) return;
-    if (run.state.inactive) return toast('This run is cancelled. Un-cancel it from the menu to complete it.', 'info');
+    if (run.state.inactive) return toast('This run is canceled. Un-cancel it from the menu to complete it.', 'info');
     if (run.remaining.length) {
       remainingOpen = true;
       return;
@@ -391,9 +391,9 @@
   async function toggleInactive() {
     if (!run) return;
     const next = !run.state.inactive;
-    // MAKE-13: an unfinished run that uses stock is cancelled online, giving its stock back.
+    // MAKE-13: an unfinished run that uses stock is canceled online, giving its stock back.
     if (next && stockRun && !completed) {
-      if (conn.status !== 'online') return toast('Cancelling a run that uses stock needs a connection: its stock goes back.', 'info');
+      if (conn.status !== 'online') return toast('Canceling a run that uses stock needs a connection: its stock goes back.', 'info');
       cancelOpen = true;
       return;
     }
@@ -408,9 +408,9 @@
         : {
             title: next ? 'Cancel this run?' : 'Un-cancel this run?',
             message: next
-              ? 'It’s hidden from run lists and can’t be completed. Nothing is deleted; its history stays, and it can be un-cancelled.'
+              ? 'It’s hidden from run lists and can’t be completed. Nothing is deleted; its history stays, and it can be un-canceled.'
               : stockRun
-                ? 'It shows in run lists and can be completed again. Its stock went back when it was cancelled, so get it again before starting.'
+                ? 'It shows in run lists and can be completed again. Its stock went back when it was canceled, so get it again before starting.'
                 : 'It shows in run lists and can be completed again.',
             confirmLabel: next ? 'Cancel run' : 'Un-cancel',
             danger: next,
@@ -534,7 +534,7 @@
       {/snippet}
       {#snippet status()}
         {#if completed}<span class="tag tag-ok">Completed</span>{:else if !run!.state.inactive}<span class="tag tag-draft">Open</span>{/if}
-        {#if run!.state.inactive}<span class="tag">{completed ? 'Inactive' : 'Cancelled'}</span>{/if}
+        {#if run!.state.inactive}<span class="tag">{completed ? 'Inactive' : 'Canceled'}</span>{/if}
       {/snippet}
       {#snippet meta()}
         {#if runNumber(summary!)}<span class="mono" data-testid="run-number">{runNumber(summary!)}</span>&nbsp;·&nbsp;{/if}{#if runExtraName(summary!, run!.state.name)}<strong>{runExtraName(summary!, run!.state.name)}</strong>&nbsp;·&nbsp;{/if}Started {formatTime(summary!.created_ms)} by {summary!.creator_name}

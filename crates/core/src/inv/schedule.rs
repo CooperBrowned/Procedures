@@ -20,7 +20,7 @@ use thiserror::Error;
 
 /// SCHED-04: the calendar for build hours: 8 working hours a day, every day.
 pub const HOURS_PER_DAY: i128 = 8;
-/// BOM-09: a bought part (catalogue or raw) with no lead time anywhere is assumed to take two
+/// BOM-09: a bought part (catalog or raw) with no lead time anywhere is assumed to take two
 /// weeks to arrive, and flagged [`Flag::NoLeadTime`].
 pub const DEFAULT_BUY_LEAD_DAYS: u32 = 14;
 /// A plan has at most this many rows; past it the rest is cut off and flagged.
@@ -450,8 +450,8 @@ mod tests {
     }
 
     /// Flight computer (FC, designed) = 1 board (BD, designed) + 1 enclosure (EN, designed,
-    /// bought) + 4 screws (SC, catalogue) + 2 g of potting (PT, a recipe of 1 g resin RS each).
-    /// Board = 1 PCB (PCB, catalogue) + 1 MCU (MCU, catalogue).
+    /// bought) + 4 screws (SC, catalog) + 2 g of potting (PT, a recipe of 1 g resin RS each).
+    /// Board = 1 PCB (PCB, catalog) + 1 MCU (MCU, catalog).
     fn world() -> (MemCatalog, BTreeMap<String, PlanPart>, BTreeMap<Key, Maker>) {
         let mut cat = MemCatalog::default();
         for (id, kind, mix) in [

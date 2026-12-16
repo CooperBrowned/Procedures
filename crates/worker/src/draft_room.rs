@@ -289,7 +289,7 @@ impl DraftRoom {
         if content.steps.is_empty() {
             return json_response(&serde_json::json!({ "error": "Add at least one step first." }), 400);
         }
-        if let Err(e) = content.validate_and_normalise() {
+        if let Err(e) = content.validate_and_normalize() {
             return json_response(&serde_json::json!({ "error": e.to_string() }), 400);
         }
         let hash = content.content_hash();

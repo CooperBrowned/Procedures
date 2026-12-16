@@ -111,9 +111,9 @@ describe('Exchange (TRC-05..08)', () => {
     const rows = csvRows(parts.body);
     expect(rows[0]).toBe('IPN,Name,Kind,Revision,Category,Unit,Tracking,Manufacturer,MPN,Description,Suppliers,Unit price (USD),On hand,Obsolete,Resistance');
     expect(rows.slice(1)).toEqual([
-      `C00001,"Resistor, 10k",catalogue,,Electrical › Power,ea,none,Yageo,RC0603FR-0710KL,,,,150,,10000 Ω`,
-      // A leading = is neutralised (CSV injection).
-      `C00002,'=cmd|calc,catalogue,,Electrical › Power,ea,none,,AMS1117,,,,3,,`,
+      `C00001,"Resistor, 10k",catalog,,Electrical › Power,ea,none,Yageo,RC0603FR-0710KL,,,,150,,10000 Ω`,
+      // A leading = is neutralized (CSV injection).
+      `C00002,'=cmd|calc,catalog,,Electrical › Power,ea,none,,AMS1117,,,,3,,`,
     ]);
     // The list's filters apply.
     expect(csvRows((await c.get(inv(ws, 'parts?format=csv&q=ams1117'))).body)).toHaveLength(2);

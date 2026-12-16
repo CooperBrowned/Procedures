@@ -7,7 +7,7 @@
 
 A supplier box is open on the bench: bags of parts, a packing slip, maybe a price. The parts
 already exist in the workspace (making a new part is in [parts/](../parts/)). The person wants each
-bag counted in, put in a bin, and labelled.
+bag counted in, put in a bin, and labeled.
 
 ## Today
 

@@ -39,11 +39,11 @@ Save, Done) · +2 for SKU and link · **Screens:** part page + dialog
 ## Proposed
 
 1. Find the part (search, Recent or scan: 2 taps).
-2. **Suppliers** sits right under the part details for catalogue parts. Editors see
+2. **Suppliers** sits right under the part details for catalog parts. Editors see
    **Add supplier** on the section itself; tapping it turns on edit mode and opens the dialog for one
    new listing (an explicit edit, so PART-22's read-only default still holds).
 3. Tapping an existing listing opens just that one to edit.
-4. The listing form shows the result live: "= $0.092 per g at 1 pack". Price breaks are labelled
+4. The listing form shows the result live: "= $0.092 per g at 1 pack". Price breaks are labeled
    "Price at quantity", min. order sits beside them with "Can't buy fewer than".
 5. Pasting a **Link** fills **Supplier** from known domains (digikey.com → Digi-Key) when empty.
 6. **Save**. The first listing is preferred (as today).
@@ -67,7 +67,7 @@ supplier, SKU and price columns for many parts at once.
 
 ## Changes needed
 
-- [ ] Move **Suppliers** up for catalogue parts; **Add supplier** on the section
+- [ ] Move **Suppliers** up for catalog parts; **Add supplier** on the section
   (`web/src/routes/Part.svelte`).
 - [ ] Single-listing edit mode for `web/src/lib/inventory/SuppliersDialog.svelte`.
 - [ ] Live unit-price line and clearer price-break / MOQ labels (`SuppliersDialog.svelte`).

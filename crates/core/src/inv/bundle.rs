@@ -35,7 +35,7 @@ pub struct Source {
     pub exported_ms: u64,
 }
 
-/// One part as exported: a catalogue part, or a designed part's newest locked revision (its
+/// One part as exported: a catalog part, or a designed part's newest locked revision (its
 /// draft when none is locked).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -239,7 +239,7 @@ mod tests {
         let twice = bundle(vec![part("a", Kind::Catalogue, &[]), part("a", Kind::Catalogue, &[])]);
         assert!(order(&twice).unwrap_err().contains("twice"));
         let cat_bom = bundle(vec![part("a", Kind::Catalogue, &["a"])]);
-        assert!(order(&cat_bom).unwrap_err().contains("catalogue part but has a BOM"));
+        assert!(order(&cat_bom).unwrap_err().contains("catalog part but has a BOM"));
         let mut wrong = bundle(vec![part("a", Kind::Catalogue, &[])]);
         wrong.format = "zip".into();
         assert!(order(&wrong).is_err());

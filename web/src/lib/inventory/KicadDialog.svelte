@@ -3,8 +3,8 @@
   import { inventory, type KicadPreview, type Part, type PartSummary, type Revision, type TreeResponse } from './api';
   import CategoryPicker from './CategoryPicker.svelte';
 
-  // BOM-08: import a KiCad BOM export into a draft's BOM. Lines are matched to catalogue parts
-  // by MPN (or by name for passives without one); the rest become new catalogue parts in one
+  // BOM-08: import a KiCad BOM export into a draft's BOM. Lines are matched to catalog parts
+  // by MPN (or by name for passives without one); the rest become new catalog parts in one
   // category. Nothing changes until Import is pressed.
   let {
     open = $bindable(false),
@@ -93,7 +93,7 @@
         </table>
       </div>
       {#if preview.to_create}
-        <p class="small">{preview.to_create} new catalogue part{preview.to_create === 1 ? '' : 's'} will be created. Choose their category:</p>
+        <p class="small">{preview.to_create} new catalog part{preview.to_create === 1 ? '' : 's'} will be created. Choose their category:</p>
         <CategoryPicker tree={tree.tree} bind:value={category} label="Category for new parts" />
       {/if}
       <p class="small muted">Lines for parts already in this BOM have their quantity and reference designators replaced; the others are added.</p>

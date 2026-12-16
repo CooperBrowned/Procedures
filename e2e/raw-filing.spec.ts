@@ -28,7 +28,7 @@ test('raw_12 pieces filed in a category and reserved for its parts', async ({ pa
     level_widths: [1, 2],
     categories: [
       { id: 'r', parent_id: null, code: 'R', name: 'Raw stock' },
-      { id: 'r-al', parent_id: 'r', code: 'AL', name: 'Aluminium' },
+      { id: 'r-al', parent_id: 'r', code: 'AL', name: 'Aluminum' },
       { id: 'm', parent_id: null, code: 'M', name: 'Mechanical' },
       { id: 'm-fn', parent_id: 'm', code: 'FN', name: 'Fins' },
       { id: 'm-nc', parent_id: 'm', code: 'NC', name: 'Nose cone' },

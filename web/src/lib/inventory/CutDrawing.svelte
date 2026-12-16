@@ -2,7 +2,7 @@
   import { outlineBox, type Cut, type Size } from './raw';
 
   // RAW-05: the dimensioned drawing of a cut. The part used is red, what's left green, the kerf
-  // grey, and the cut planes dashed. Bars are drawn from the side (not to scale across, so a
+  // gray, and the cut planes dashed. Bars are drawn from the side (not to scale across, so a
   // thin rod stays visible), plate and sheet from above. Every size is in inches with mm below.
   let { piece, cut, kerf }: { piece: Size; cut: Cut; kerf: string } = $props();
 

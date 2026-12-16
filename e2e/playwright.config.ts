@@ -17,7 +17,7 @@ export default defineConfig({
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
   // A click or fill on something that never shows fails in 30 s, not at the 90 s test timeout (15 s was too tight for a run's server under 3 workers).
   // Reduced motion (the app then has no animations or transitions), so axe never measures a button
-  // mid-fade or a dialog mid-rise: on CI's slower machines it caught white text on the grey a button
+  // mid-fade or a dialog mid-rise: on CI's slower machines it caught white text on the gray a button
   // fades in from.
   use: { baseURL: `http://localhost:${port}`, trace: 'retain-on-failure', serviceWorkers: 'block', actionTimeout: 30_000, reducedMotion: 'reduce' },
   webServer: {

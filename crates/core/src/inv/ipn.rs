@@ -23,7 +23,7 @@ pub const MAX_PARAM_TEMPLATES: usize = 50;
 pub enum Kind {
     Designed,
     Catalogue,
-    /// §30: material bought in sizes and cut to fit. No revisions, like a catalogue part.
+    /// §30: material bought in sizes and cut to fit. No revisions, like a catalog part.
     Raw,
 }
 
@@ -31,7 +31,7 @@ impl Kind {
     pub fn name(self) -> &'static str {
         match self {
             Kind::Designed => "designed",
-            Kind::Catalogue => "catalogue",
+            Kind::Catalogue => "catalog",
             Kind::Raw => "raw material",
         }
     }
@@ -165,7 +165,7 @@ pub enum IpnError {
     CounterExhausted(u8),
     #[error("\"{0}\" isn't a revision letter")]
     BadRevision(String),
-    #[error("designed parts need a revision letter and catalogue parts can't have one")]
+    #[error("designed parts need a revision letter and catalog parts can't have one")]
     RevisionMismatch,
     #[error("\"{0}\" isn't a part number in this workspace")]
     Undecodable(String),
@@ -628,7 +628,7 @@ mod tests {
         assert_eq!(decode(&s, "S00012").unwrap().revision, None, "a base IPN");
         assert!(decode(&s, "R00014A").unwrap().mix);
         assert_eq!(decode(&s, "M00005").unwrap().kind, Kind::Raw);
-        assert!(decode(&s, "C00013A").is_err(), "catalogue has no revision");
+        assert!(decode(&s, "C00013A").is_err(), "catalog has no revision");
         assert!(decode(&s, "S012B").is_err(), "wrong width");
         assert!(decode(&s, "S27LAV_00012_B").is_err(), "the old form is a former IPN, found by lookup");
         assert!(decode(&s, "X00012").is_err());

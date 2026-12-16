@@ -43,7 +43,7 @@
       zoomed = false;
       return;
     }
-    // Keep the point clicked under the pointer (the centre, from the keyboard).
+    // Keep the point clicked under the pointer (the center, from the keyboard).
     const r = img.getBoundingClientRect();
     const px = e.detail ? e.clientX : r.left + r.width / 2;
     const py = e.detail ? e.clientY : r.top + r.height / 2;

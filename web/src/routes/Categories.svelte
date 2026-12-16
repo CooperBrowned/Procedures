@@ -71,7 +71,7 @@
   const allParents = $derived(cats.filter((c) => kids(c.id).length).map((c) => c.id));
   const allOpen = $derived(allParents.length > 0 && allParents.every((x) => openIds.has(x)));
 
-  function normalise(c: Category): Category {
+  function normalize(c: Category): Category {
     const params = (c.params ?? []).map((t) => ({ name: t.name.trim(), unit: t.unit?.trim() || null, ...(t.required ? { required: true } : {}) })).filter((t) => t.name);
     const { params: _, ...rest } = c;
     return { ...rest, code: c.code.trim().toUpperCase(), name: c.name.trim(), ...(params.length ? { params } : {}) };
@@ -81,7 +81,7 @@
   async function saveCats(next: Category[], level_widths = levelWidths): Promise<string> {
     busy = true;
     try {
-      await api.saveTree({ level_widths, categories: next.map(normalise) });
+      await api.saveTree({ level_widths, categories: next.map(normalize) });
       await load();
       return '';
     } catch (e) {
@@ -332,7 +332,7 @@
       <form class="card stack" onsubmit={saveScheme}>
         <div class="row wrap">
           <label>Designed letter <input class="mono short" bind:value={scheme.designed_letter} maxlength="1" disabled={settings.next_number > 1} /></label>
-          <label>Catalogue letter <input class="mono short" bind:value={scheme.catalogue_letter} maxlength="1" disabled={settings.next_number > 1} /></label>
+          <label>Catalog letter <input class="mono short" bind:value={scheme.catalogue_letter} maxlength="1" disabled={settings.next_number > 1} /></label>
           <label>Material letter <input class="mono short" bind:value={scheme.raw_letter} maxlength="1" disabled={!!settings.raw_parts} /></label>
           <label>Recipe letter <input class="mono short" bind:value={scheme.mix_letter} maxlength="1" disabled={!!settings.mix_parts} /></label>
           <label>Procedure letter <input class="mono short" bind:value={scheme.procedure_letter} maxlength="1" disabled={!!settings.procedures} /></label>

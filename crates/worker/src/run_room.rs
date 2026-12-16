@@ -449,8 +449,8 @@ impl RunRoom {
         if !self.is_stored(&event.id)?
             && self.loaded.borrow().as_ref().is_some_and(|l| l.index.state.inactive && !l.index.state.is_completed())
         {
-            // MAKE-13: its stock went back when it was cancelled.
-            return json_response(&serde_json::json!({ "error": "this run is cancelled: un-cancel it to complete it" }), 409);
+            // MAKE-13: its stock went back when it was canceled.
+            return json_response(&serde_json::json!({ "error": "this run is canceled: un-cancel it to complete it" }), 409);
         }
         if stock && !self.is_stored(&event.id)? {
             if self.loaded.borrow().as_ref().is_some_and(|l| l.index.state.is_completed()) {
@@ -776,7 +776,7 @@ impl DurableObject for RunRoom {
             }
             (Method::Post, "/events") => {
                 let body: SubmitBody = req.json().await?;
-                // MAKE-13: a run that touches stock is cancelled through /cancel, which gives its
+                // MAKE-13: a run that touches stock is canceled through /cancel, which gives its
                 // stock back first; never by a bare event (nor one queued offline).
                 let open_stock = self
                     .loaded
@@ -811,7 +811,7 @@ impl DurableObject for RunRoom {
                     let refusal = if l.index.state.is_completed() {
                         Some("this run is complete")
                     } else if l.index.state.inactive {
-                        Some("this run is cancelled: un-cancel it first")
+                        Some("this run is canceled: un-cancel it first")
                     } else if !l.content.make.as_ref().is_some_and(|m| m.touches_stock()) {
                         Some("this run doesn't use stock")
                     } else {

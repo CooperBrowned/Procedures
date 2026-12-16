@@ -1,11 +1,11 @@
 # Move stock to another shelf or bin
 
-**Who:** team member (editor) · **How often:** daily (one bag), monthly (reorganising) ·
+**Who:** team member (editor) · **How often:** daily (one bag), monthly (reorganizing) ·
 **Device:** phone in the shop · **Requirements:** STK-01, STK-05, LBL-04, UI-02
 
 ## Starting point
 
-A bag is in the wrong bin, a delivery is being put away, or a shelf is being reorganised. Items and
+A bag is in the wrong bin, a delivery is being put away, or a shelf is being reorganized. Items and
 bins have QR labels, or the person knows the part name.
 
 ## Today

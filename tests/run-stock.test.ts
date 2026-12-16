@@ -3,7 +3,7 @@ import { submit } from './fixtures';
 import { inv, line, procedure, spec, start, workspace } from './make-fixtures';
 
 // MAKE-07/11/12: a run's stock is taken at the start (picked and cut), what was used follows what
-// was made, making more than planned is confirmed, and a cancelled run gives its stock back.
+// was made, making more than planned is confirmed, and a canceled run gives its stock back.
 
 const round = (l: string, d: string) => ({ shape: 'round', l, d });
 
@@ -107,7 +107,7 @@ describe('A run’s stock (MAKE-07, MAKE-12, MAKE-13)', () => {
     expect((await take(picks)).status).toBe(409);
   });
 
-  it('MAKE-13 cancelling gives the stock back, or scraps it line by line; un-cancelling needs it taken again', async () => {
+  it('MAKE-13 canceling gives the stock back, or scraps it line by line; un-canceling needs it taken again', async () => {
     const { c, ws, rod, cell, bars, cells, run, stockOf } = await setup();
     const { dev, runId } = await run();
     const plan = (await c.get(`/api/runs/${runId}/make`)).body;
@@ -136,15 +136,15 @@ describe('A run’s stock (MAKE-07, MAKE-12, MAKE-13)', () => {
     expect((await stockOf(cell)).available).toBe('6');
     const back = (await stockOf(rod)).items.find((v: any) => v.item.id === blank.item_id);
     expect(back.item).toMatchObject({ status: 'ok', qty: '1', size: { l: '100' } });
-    // A cancelled run takes nothing; a retried cancel gives nothing back twice.
+    // A canceled run takes nothing; a retried cancel gives nothing back twice.
     expect((await c.post(`/api/runs/${runId}/take`, { take_id: crypto.randomUUID(), inputs: [{ key: cellIn.key, picks: [{ item_id: cells.id, qty: '1' }] }] })).status).toBe(409);
     res = await c.post(`/api/runs/${runId}/cancel`, { event: cancel, lines: [] });
     expect(res.body.results[0].status).toBe('duplicate');
-    // Nor can it be completed while cancelled.
+    // Nor can it be completed while canceled.
     const early = dev.make(runId, { type: 'run.completed', payload: {} });
     res = await c.post(`/api/runs/${runId}/complete`, { event: early, completion: { inputs: [], outputs: [] } });
     expect(res.status).toBe(409);
-    expect(res.body.error).toMatch(/cancelled/);
+    expect(res.body.error).toMatch(/canceled/);
     expect((await stockOf(cell)).available).toBe('6');
 
     // Un-cancel: open again, with nothing taken.

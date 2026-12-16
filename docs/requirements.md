@@ -26,7 +26,7 @@ A collaborative, offline-capable web app for writing step-by-step **procedures**
 
 **In scope (v1):** Google sign-in, admin-defined domain-based orgs, Google-Docs-style sharing and folders, real-time collaborative procedure authoring, revision locking, runs with multi-type verification, offline run execution with sync, immutable history and audit log, Markdown export/import, full mobile UI as an installable PWA.
 
-**Added in v0.3 (Part II, §20–§30):** workspaces as the container and sharing unit for everything; a parts catalogue with auto-generated part numbers, revisions, parameters, units and suppliers; BOMs; locations and hash-chained stock; procedures that make, consume, install and remove parts; labels, scanning and traceability; CSV and part-bundle import/export. Inventory is online-only.
+**Added in v0.3 (Part II, §20–§30):** workspaces as the container and sharing unit for everything; a parts catalog with auto-generated part numbers, revisions, parameters, units and suppliers; BOMs; locations and hash-chained stock; procedures that make, consume, install and remove parts; labels, scanning and traceability; CSV and part-bundle import/export. Inventory is online-only.
 
 **Out of scope (v1):** Email/password accounts, saving photos to the device photo library, native iOS/Android apps, notifications/reminders (including deadline alerts), branching/conditional steps, importing runs, PDF export, billing or usage-metering consoles (the org admin page in ORG-05 is in scope), rich text verification (formats/regex/dropdowns/signatures).
 
@@ -49,7 +49,7 @@ A collaborative, offline-capable web app for writing step-by-step **procedures**
 | **Admin** | A system-level user who can create and edit orgs. Not a per-procedure role. |
 | **Inactive** | Soft-deleted. Hidden from default lists and searches, but still retrievable. Nothing is ever hard-deleted. |
 | **Workspace** | The container for procedures, folders, parts and stock, with its own members and roles (§20). |
-| **Part** | A definition of a thing: designed (revisioned) or catalogue (off-the-shelf) (§21). |
+| **Part** | A definition of a thing: designed (revisioned) or catalog (off-the-shelf) (§21). |
 | **IPN** | Internal part number, e.g. `S00012B`, written with its category beside it: `S00012B · 27LAV` (§22). The 5-digit number is the identity; the category can change. |
 | **Stock item** | Physical quantity of a part at a location: a serial unit, a lot, or an untracked quantity (§24). |
 | **Mix** | A designed part that is made and used up inside one run and never held in stock (PART-03). |
@@ -174,7 +174,7 @@ A collaborative, offline-capable web app for writing step-by-step **procedures**
 - **RUN-03a** Runs SHALL be numbered 1, 2, 3… within their procedure, in the order the server creates them, across all revisions, and SHALL be shown as `"{Procedure} Rev {X} Run {n}"` followed by the run's name if it has one. The server assigns the number (a run started offline gets its number when it syncs), numbers are never reused or changed, and two runs created at the same moment never share one.
 - **RUN-03b** *(Added v0.3.)* A run SHALL be identified like a stock item of a part (STK-09): its procedure revision's number, a space, and `RN` with its run number (RUN-03a), without leading zeros: `P00001A RN3`. Run numbers belong to the procedure, as serial and lot numbers belong to a part, so they continue across revisions (Rev B's first run may be `P00001B RN4`). A run started offline is `P00001A RN?` until it syncs. Run lists and the run page SHALL show it, and search SHALL find a run by it, by its procedure's number and `RN3`, or by `RN3` alone within a procedure.
 - **RUN-04** Assignees SHALL be selectable by name or email from verified users in the run creator's org *(amended v0.3: from members of the procedure's workspace)*. **[ASSUMED]** Assignment is informational (assignees get a "Assigned to me" list) and doesn't restrict who may execute.
-- **RUN-05** A run's states are **Open** and **Completed**. A run SHALL be markable **inactive** independently of state. Runs SHALL NOT be deletable. An open run marked inactive is shown as **Cancelled** (menu: **Cancel run** / **Un-cancel run**) and can't be completed until un-cancelled; one that uses stock is cancelled as MAKE-13.
+- **RUN-05** A run's states are **Open** and **Completed**. A run SHALL be markable **inactive** independently of state. Runs SHALL NOT be deletable. An open run marked inactive is shown as **Canceled** (menu: **Cancel run** / **Un-cancel run**) and can't be completed until un-canceled; one that uses stock is canceled as MAKE-13.
 - **RUN-06** The **Complete run** action SHALL be enabled only when every node is resolved and every required verification on every completed node is satisfied. When disabled, the UI SHALL list what remains, with links to each item.
 - **RUN-07** Completing a run SHALL require a confirmation dialog and SHALL then make the run permanently read-only **except comments**. A completed run SHALL NOT be re-openable.
 - **RUN-08** All runs of a procedure (all revisions) SHALL be listable by anyone with view access, filterable by revision, state, assignee, issues > 0, and active/inactive.
@@ -209,7 +209,7 @@ A collaborative, offline-capable web app for writing step-by-step **procedures**
 
 ---
 
-## 9. Real-time behaviour & concurrency in runs (`RT`)
+## 9. Real-time behavior & concurrency in runs (`RT`)
 
 - **RT-01** Run state SHALL be **event-sourced**: the server and every client derive state from an append-only event log. No event is ever modified or removed.
 - **RT-02** For every input type (checkbox, number, text, image, completion, skip, undo), current value = the value from the event with the greatest HLC. All other values remain in history. **No submitted value is ever discarded.**
@@ -557,7 +557,7 @@ Method: **A** = automated test (unit/integration/E2E in CI), **M** = manual test
 | WS-11 | Outsider with an item grant opens the procedure, sees part names/IPNs, gets 403/404 on the part; no "share with org" control | A |
 | WS-12 | System admin sees workspace list and counts; 403/404 on contents | A |
 | WS-13 | Each membership/role/link/archive change audited | A |
-| PART-01..04 | Create designed and catalogue parts with every field; mix flag; mix has no Add stock and never appears in stock lists | A |
+| PART-01..04 | Create designed and catalog parts with every field; mix flag; mix has no Add stock and never appears in stock lists | A |
 | PART-05 | Suggestions per rule; override works; tracking change refused once stock exists | A |
 | PART-06 | Parameters CRUD; category template prompts; required templates refuse a missing or cleared value, older parts show it missing; search/filter by parameter | A |
 | PART-07..12 | IPN shown first everywhere; MPN + alternates; supplier listing with pack size in another unit; revision-specific listing; USD stored with currency; estimated price derivation and override | A |
@@ -606,8 +606,8 @@ Method: **A** = automated test (unit/integration/E2E in CI), **M** = manual test
 | MAKE-09..10 | Batch record created and linked; outputs link to run and procedure revision | A |
 | MAKE-11 | Build time stored per procedure revision | A |
 | MAKE-07a | Made good + scrapped re-plans what's used; over plan refused unless confirmed | A+I |
-| MAKE-12 | Take at start: labelled pieces and offcut; replay is the same take; completion asks only for the rest; refused after completion | A+I |
-| MAKE-13 | Cancel gives stock back (or scraps it) once; bare inactive refused; cancelled can't take or complete; un-cancel needs stock again | A+I |
+| MAKE-12 | Take at start: labeled pieces and offcut; replay is the same take; completion asks only for the rest; refused after completion | A+I |
+| MAKE-13 | Cancel gives stock back (or scraps it) once; bare inactive refused; canceled can't take or complete; un-cancel needs stock again | A+I |
 | LBL-01 | QR opens the record; still opens after re-filing | A |
 | LBL-02 | Label SVG/PNG/PDF/QR-only/.txt for each target size; multi-label sheet | A |
 | LBL-03 | STL/3MF text label is valid (slicer import) at the stated size and thickness | A+M |
@@ -685,7 +685,7 @@ Decisions made while grilling are logged with reasons in [inventory-decisions.md
 
 # Part II — Inventory (v0.3)
 
-Part II adds workspaces, a parts catalogue, part numbers, BOMs, stock, and procedures that make parts. The decisions behind it, with Cooper's reasoning, are in [inventory-decisions.md](inventory-decisions.md) (D1–D84). Requirement IDs follow the Part I rules (§0). Acceptance tests are in §18.2.
+Part II adds workspaces, a parts catalog, part numbers, BOMs, stock, and procedures that make parts. The decisions behind it, with Cooper's reasoning, are in [inventory-decisions.md](inventory-decisions.md) (D1–D84). Requirement IDs follow the Part I rules (§0). Acceptance tests are in §18.2.
 
 ## 20. Workspaces (`WS`)
 
@@ -718,23 +718,23 @@ Part II adds workspaces, a parts catalogue, part numbers, BOMs, stock, and proce
 - **PART-01** A **part** SHALL be a definition (what a thing is). **Stock** (§24) is the physical things. Parts and stock are separate records and separate screens.
 - **PART-02** A part SHALL be one of four kinds, fixed at creation (four choices in New part, in this order):
   - **Designed:** something we design, **counted in whole items** (no unit form to choose; one made before this rule keeps its form until changed to count, and can't be changed to another). It has revisions (§21.3) and a preferred source of **Make** or **Buy** (a hint, not enforced: a designed part may be both made and bought from a shop).
-  - **Catalogue:** off-the-shelf, **counted in whole items** (no unit form to choose). No revisions; always bought. A liquid that's bought is a raw material (RAW-15).
+  - **Catalog:** off-the-shelf, **counted in whole items** (no unit form to choose). No revisions; always bought. A liquid that's bought is a raw material (RAW-15).
   - **Raw material:** stock bought in sizes and cut to fit, such as 6061-T6 plate or 4130 tube: one part per material and shape, each piece carrying its own size (§30); or a **liquid** (RAW-15). No revisions; always bought.
   - **Recipe** (PART-03): a mix made inside whatever uses it; **a liquid** (no unit form to choose), never tracked or stocked.
 
   A part made before a kind's form was fixed keeps its form until it's changed to the kind's, and can't be changed to another.
 - **PART-03** A **Recipe** is its own kind wherever users see it: in New part, the parts list's kind filter, the part's tag and CSV import/export (`recipe`). In the data it's a designed part flagged **Mix** (an intermediate such as a propellant mix; a "phantom assembly"), so it keeps revisions and a BOM, and is numbered with the recipe letter (IPN-01). It can't become a designed part or back. The app SHALL call it a **Recipe**, since "mix" reads as a mix of parts and these are usually made by mass; "mix" stays the name in the data, the API and these requirements. A mix SHALL NOT hold stock: it has no Add stock action and never appears in stock lists or counts. Its BOM is a recipe per one canonical unit of the mix (§25, BOM-04). It is made and used up inside a single run (MAKE-09).
 - **PART-04** A part SHALL have: name (plain text, ≤ 200 chars), description (Markdown as EDIT-05/06, ≤ 50,000 chars), category (a leaf, §22), unit form and conversions (§23), tracking mode (PART-05), photos (D81, rules of §11), parameters (PART-06), notes (plain text, ≤ 10,000 chars), estimated price (PART-14), minimum quantity (STK-14), and, for designed parts, **design mass**, estimated **build time** (hours) and default **lead time** (days).
-- **PART-05** Every part SHALL have a **tracking mode**: **Serial** (each unit has its own serial number), **Lot** (stock comes in lots) or **None** (bulk; quantities only). When a part is created the app SHALL suggest one: Serial for designed parts with an expected quantity under 10; Lot for designed parts with 10 or more, and for catalogue parts marked *expires* or *flight-critical*; None otherwise. The user can always change the suggestion. Tracking mode can't change once the part has stock. **[ASSUMED]**
+- **PART-05** Every part SHALL have a **tracking mode**: **Serial** (each unit has its own serial number), **Lot** (stock comes in lots) or **None** (bulk; quantities only). When a part is created the app SHALL suggest one: Serial for designed parts with an expected quantity under 10; Lot for designed parts with 10 or more, and for catalog parts marked *expires* or *flight-critical*; None otherwise. The user can always change the suggestion. Tracking mode can't change once the part has stock. **[ASSUMED]**
 - **PART-06** Parts SHALL support **parameters**: name, value (text or decimal) and optional unit, ≤ 50 per part. Admins MAY define **parameter templates** on a category; parts created in it are prompted for those parameters. A template MAY be marked **required**: a part can't be created in that category without a value for it, and its value can't be cleared or the parameter removed while the part is filed there. A part filed there before the template became required (or moved into it) SHALL show the parameter as **missing** in its Parameters section and on its page header, not be blocked. Parameters SHALL be searchable and filterable. A part with none SHALL show no Parameters section except while it's being edited. Parameter rows typed while an earlier row is saving SHALL NOT be lost: saves go one at a time, in the order the rows were left.
 
 ### 21.2 Identity, suppliers, price
 
 - **PART-07** Our IPN (§22) SHALL be the primary identifier everywhere: lists, labels, exports, BOMs. Manufacturer part numbers are secondary.
-- **PART-08** Catalogue parts SHALL have a manufacturer and **MPN**, plus any number of alternate manufacturer/MPN pairs.
+- **PART-08** Catalog parts SHALL have a manufacturer and **MPN**, plus any number of alternate manufacturer/MPN pairs.
 - **PART-09** A part SHALL have 0..N **supplier listings**: supplier name, SKU, URL, **pack size in any unit compatible with the part** (a 200 g pack of resin, a 50 m² roll, a bag of 100), price breaks (quantity → USD), minimum order quantity, and lead time (days). For designed parts bought from a shop, a listing SHALL name the **revision** it applies to.
 - **PART-10** Money SHALL be USD only in v1, stored with an explicit currency code so other currencies can be added without migrating data.
-- **PART-11** **Estimated price** SHALL default to: catalogue parts, the preferred supplier listing's unit price at its minimum order quantity; designed parts made in-house, the BOM cost roll-up (BOM-05); designed parts bought, the preferred listing for that revision. It can be overridden by hand. No labor cost in v1.
+- **PART-11** **Estimated price** SHALL default to: catalog parts, the preferred supplier listing's unit price at its minimum order quantity; designed parts made in-house, the BOM cost roll-up (BOM-05); designed parts bought, the preferred listing for that revision. It can be overridden by hand. No labor cost in v1.
 - **PART-12** **Actual price** lives on stock (STK-08), not on the part.
 
 ### 21.3 Revisions
@@ -742,7 +742,7 @@ Part II adds workspaces, a parts catalogue, part numbers, BOMs, stock, and proce
 - **PART-13** Designed parts SHALL have revisions lettered as REV-03, with **at most one draft** (REV-01). A new part starts with draft Rev A. A new revision SHALL be creatable only when the latest is locked and starts as a copy of it (REV-02).
 - **PART-14** Starting a new revision SHALL require a confirmation dialog explaining that it creates a draft and changes nothing current until it is locked. A draft doesn't supersede anything. Any editor MAY mark an abandoned draft inactive.
 - **PART-15** **Locking** a revision SHALL use the REV-04 dialog (**THIS CANNOT BE UNDONE**, revision letter, explicit confirm, every time). Locking freezes, for that revision: BOM, design mass, parameters, description, photos, unit form and conversions. The server SHALL enforce this (as REV-05). Locked revisions are never unlocked, by anyone; a mistake is fixed with a new revision.
-- **PART-16** These SHALL stay editable on any part, with history: supplier listings, estimated price, minimum quantity, preferred make/buy, build and lead time, notes, obsolete state. Catalogue parts have no revisions, so all their fields stay editable, with history.
+- **PART-16** These SHALL stay editable on any part, with history: supplier listings, estimated price, minimum quantity, preferred make/buy, build and lead time, notes, obsolete state. Catalog parts have no revisions, so all their fields stay editable, with history.
 - **PART-17** Locking a revision **supersedes** the previous locked revision. Superseded revisions stay usable; everywhere they appear (BOMs, procedures, stock) they SHALL show "Superseded by Rev X".
 - **PART-18** A designed revision SHALL be lockable only when: it has a name, a leaf category and a unit form; every BOM line pins a **locked** revision; and the BOM has no cycle and is ≤ 16 levels deep.
 
@@ -767,7 +767,7 @@ Part II adds workspaces, a parts catalogue, part numbers, BOMs, stock, and proce
   S 00012 B · 27 L AV
   ```
 
-  - **kind:** one character per kind, set by admins (default `S` designed, `C` catalogue, `M` material (raw material), `R` recipe or mixture (PART-03: designed, never stocked); all different, and different from the procedure letter, PROC-04). The material and recipe letters stay open until the first part of that kind.
+  - **kind:** one character per kind, set by admins (default `S` designed, `C` catalog, `M` material (raw material), `R` recipe or mixture (PART-03: designed, never stocked); all different, and different from the procedure letter, PROC-04). The material and recipe letters stay open until the first part of that kind.
   - **number:** the workspace counter (IPN-02), zero-padded to the workspace's width.
   - **revision:** designed parts only.
   - **category** (`27LAV`): where the part is filed now: a leaf of a year's tree, written as that year (two digits) and its path's codes (IPN-05). It is a field of the part, not part of its number: an editor can move the part to another category at any time (**Change category**), the number stays, and the move is recorded in its history. The part's page, the parts list, search, pickers and labels show it beside the number; after a move the app SHALL offer new labels for the part and its stock (old labels still scan: the QR code points at the record).
@@ -793,13 +793,13 @@ Part II adds workspaces, a parts catalogue, part numbers, BOMs, stock, and proce
 
 ## 23. Units and materials (`UNIT`)
 
-- **UNIT-01** Every part SHALL have a **unit form**: Count for a designed part, by shape for raw material (§30), and for catalogue parts and recipes picked in part creation with a segmented toggle (icon per form, a longer explanation on hover/long-press):
+- **UNIT-01** Every part SHALL have a **unit form**: Count for a designed part, by shape for raw material (§30), and for catalog parts and recipes picked in part creation with a segmented toggle (icon per form, a longer explanation on hover/long-press):
 
   | Form | Stored as | Typical | Enter also as |
   |---|---|---|---|
   | **Count** | each | bolts, boards, motors | mass, if unit mass is known |
-  | **Length** | metres | bar, rod, tube, wire, filament, tape | mass via linear density (g/m) |
-  | **Area** | square metres | sheet, plate, fabric, film | mass via areal density (g/m²) |
+  | **Length** | meters | bar, rod, tube, wire, filament, tape | mass via linear density (g/m) |
+  | **Area** | square meters | sheet, plate, fabric, film | mass via areal density (g/m²) |
   | **Liquid** | grams | resin, solvent, oil | volume via density (g/mL) |
 
 - **UNIT-02** Liquids SHALL be **stored and displayed by mass** and may be entered by mass or volume.
@@ -838,8 +838,8 @@ Part II adds workspaces, a parts catalogue, part numbers, BOMs, stock, and proce
 - **BOM-05** BOMs SHALL show roll-ups for **estimated cost** and **design mass** through all levels, with every line that lacks a price or mass flagged rather than silently counted as zero.
 - **BOM-06** A **Build check** SHALL show how many of a revision can be made from available stock (STK-07) one level down, and the shortfall per line for a chosen quantity. Mix lines expand to their ingredients.
 - **BOM-07** BOMs SHALL be exportable as CSV, flattened and indented, with cost and mass (TRC-05).
-- **BOM-08** **KiCad BOM import** SHALL match lines to catalogue parts by MPN, create the missing ones in bulk (category chosen once for the batch), and group reference designators per line. Passives become catalogue parts.
-- **BOM-09** *(v0.3)* A designed part's page SHALL show a **build timeline**: how long N of a revision (1 by default) would take to build if started today. Its BOM is expanded (recipes into their ingredients); each line is **in stock** (counted from available stock, STK-07, unless switched off), **made** (by the procedure whose locked revision most recently declared it as an output, MAKE-01, in ⌈quantity ÷ output per run⌉ runs) or **bought** (catalogue, raw and *buy* parts). A made part takes its lead time (PART-16) or its hands-on build time (runs × the procedure's build time, MAKE-11, else the part's) at 8 h a day, 7 days a week, whichever is longer; a bought part its preferred supplier's lead time, else its own, else **two weeks** (flagged as assumed). Everything starts as soon as it can: bought parts are ordered today and a part is made once everything under it is in. The chain that sets the finish date is highlighted, total hands-on hours are shown, and parts with no lead or build time, or no procedure, are named. A Gantt chart on a computer; stacked bars on a phone. Read-only: viewers see it too. (Goals with due dates, which this grew out of, are paused: `docs/drafts/work-schedule.md`.)
+- **BOM-08** **KiCad BOM import** SHALL match lines to catalog parts by MPN, create the missing ones in bulk (category chosen once for the batch), and group reference designators per line. Passives become catalog parts.
+- **BOM-09** *(v0.3)* A designed part's page SHALL show a **build timeline**: how long N of a revision (1 by default) would take to build if started today. Its BOM is expanded (recipes into their ingredients); each line is **in stock** (counted from available stock, STK-07, unless switched off), **made** (by the procedure whose locked revision most recently declared it as an output, MAKE-01, in ⌈quantity ÷ output per run⌉ runs) or **bought** (catalog, raw and *buy* parts). A made part takes its lead time (PART-16) or its hands-on build time (runs × the procedure's build time, MAKE-11, else the part's) at 8 h a day, 7 days a week, whichever is longer; a bought part its preferred supplier's lead time, else its own, else **two weeks** (flagged as assumed). Everything starts as soon as it can: bought parts are ordered today and a part is made once everything under it is in. The chain that sets the finish date is highlighted, total hands-on hours are shown, and parts with no lead or build time, or no procedure, are named. A Gantt chart on a computer; stacked bars on a phone. Read-only: viewers see it too. (Goals with due dates, which this grew out of, are paused: `docs/drafts/work-schedule.md`.)
 
 ## 26. Procedures that make parts (`MAKE`)
 
@@ -854,8 +854,8 @@ Part II adds workspaces, a parts catalogue, part numbers, BOMs, stock, and proce
 - **MAKE-09** When a run uses a mix, completion SHALL create a **batch record** (batch number, amount mixed, amount used, waste, the input lots, and the run's measurements). Outputs SHALL link to the batch.
 - **MAKE-10** Output stock SHALL link to the run that made it and its procedure revision (TRC-02).
 - **MAKE-11** A procedure revision SHALL have an estimated **build time** (hours). Part lead times (PART-09) and build times are kept now for the future schedule view.
-- **MAKE-12** An open run's stock SHALL be **takeable at the start**, before the steps, so it's ready at the bench: the run page shows what's still to get with **Get stock**, which picks and cuts it (blanks are cut as RAW-05, each its own piece) and takes it from stock as used by the run. It's also takeable from a stock item's **Use** and **Cut** dialogs, which SHALL ask each time what it's for, with nothing chosen to start with: **Use it**, **Use it in a run** (then which of the open runs that use the part) or, when cutting, **Keep both pieces** (RAW-14). Only what's used as it is can be taken early (not parts fitted, nor what goes into a mix). Taking is online, editor-only, idempotent on its `take_id`, and refused once the run is complete or cancelled. Completion counts what was taken and asks only for the rest.
-- **MAKE-13** An open run that uses stock SHALL be **cancelled**, not just marked inactive (amends RUN-05): online, from its menu, with each line taken for it going **back to stock** by default (a cut blank goes back as its own piece) or marked **scrapped**. The release and the inactive event happen together; a retry gives nothing back twice. A bare inactive event on such a run is refused. A cancelled run can't take stock or be completed; un-cancelling it opens it again with nothing taken, so its stock is taken again.
+- **MAKE-12** An open run's stock SHALL be **takeable at the start**, before the steps, so it's ready at the bench: the run page shows what's still to get with **Get stock**, which picks and cuts it (blanks are cut as RAW-05, each its own piece) and takes it from stock as used by the run. It's also takeable from a stock item's **Use** and **Cut** dialogs, which SHALL ask each time what it's for, with nothing chosen to start with: **Use it**, **Use it in a run** (then which of the open runs that use the part) or, when cutting, **Keep both pieces** (RAW-14). Only what's used as it is can be taken early (not parts fitted, nor what goes into a mix). Taking is online, editor-only, idempotent on its `take_id`, and refused once the run is complete or canceled. Completion counts what was taken and asks only for the rest.
+- **MAKE-13** An open run that uses stock SHALL be **canceled**, not just marked inactive (amends RUN-05): online, from its menu, with each line taken for it going **back to stock** by default (a cut blank goes back as its own piece) or marked **scrapped**. The release and the inactive event happen together; a retry gives nothing back twice. A bare inactive event on such a run is refused. A canceled run can't take stock or be completed; un-canceling it opens it again with nothing taken, so its stock is taken again.
 
 ## 27. Labels and scanning (`LBL`)
 
@@ -874,7 +874,7 @@ Part II adds workspaces, a parts catalogue, part numbers, BOMs, stock, and proce
 - **TRC-04** History views (PART-23, STK-12) SHALL be exportable.
 - **TRC-05** CSV exports SHALL exist for: the parts list (with filters and parameters), stock on hand with value, each BOM (flat and indented, with cost and mass), and any history view.
 - **TRC-06** **CSV import** SHALL create parts and opening stock from a spreadsheet with column mapping, validate every row first, report row-numbered errors, and create nothing if any row fails. It SHALL include presets for **KiCad BOMs** (BOM-08) and a **one-time InvenTree migration** (parts, categories mapped to the tree, suppliers, stock) **[ASSUMED: from InvenTree's CSV exports]**.
-- **TRC-07** **Part bundles:** a part (optionally with its whole BOM tree) SHALL export as a zip (JSON + photos). Importing into a workspace SHALL give each part a new number, ask for a category for each, reuse catalogue parts already present (matched by MPN), and record the source part.
+- **TRC-07** **Part bundles:** a part (optionally with its whole BOM tree) SHALL export as a zip (JSON + photos). Importing into a workspace SHALL give each part a new number, ask for a category for each, reuse catalog parts already present (matched by MPN), and record the source part.
 - **TRC-08** AUD-01 SHALL also cover: workspace creation, membership, role, invite-link and archive changes; category, year-stamp and kind-letter changes; part create, revise, lock, obsolete and void; stock imports; and refused completions.
 
 ## 29. Inventory platform (`INV`)
@@ -901,7 +901,7 @@ Part II adds workspaces, a parts catalogue, part numbers, BOMs, stock, and proce
 
   Area parts (UNIT-01) stay for material where only the amount matters.
 - **RAW-02** Raw-material stock SHALL be counted in **pieces** and always lot-tracked. A stock item is a set of identical pieces of one lot at one location: adding stock takes the piece size, the number of pieces, the total paid (→ a price per piece), supplier and location, and gives the delivery its lot (STK-09), which keeps where and when it came from.
-- **RAW-03** Sizes SHALL be stored in millimetres (up to 6 decimals) and shown in **decimal inches with millimetres in brackets**, `1.500 in (38.10 mm)`. Every size input SHALL take either unit through an in/mm switch, inches by default, the last choice remembered on the device.
+- **RAW-03** Sizes SHALL be stored in millimeters (up to 6 decimals) and shown in **decimal inches with millimeters in brackets**, `1.500 in (38.10 mm)`. Every size input SHALL take either unit through an in/mm switch, inches by default, the last choice remembered on the device.
 - **RAW-04** A raw-material part SHALL have a **kerf**, the width a cut removes, default 1/8 in (3.175 mm), editable, and MAY have a **density** (g/cm³). A piece's mass is its volume × the density; a blank's estimated cost is its mass × the part's estimated price, which for raw material is per kilogram.
 - **RAW-05** **Cut** on a raw piece's stock item (and a run's pick panel) SHALL cut a blank from it; **Use whole** still uses whole pieces. Outside a run a cut takes a reason, like any use. The cut dialog SHALL show a **dimensioned drawing** of the piece with the cut plane, the blank in red and what's left in green, each with its sizes in in (mm):
   - Round and tube are cut across their length, leaving the rest of the length (less the kerf). The dialog asks only for the length to cut off.
@@ -918,8 +918,8 @@ Part II adds workspaces, a parts catalogue, part numbers, BOMs, stock, and proce
 - **RAW-12** Every raw-material piece SHALL be filed in a category, chosen when it's added (any level of the tree, so a whole branch; the one last used for that material on the device to start with), since the material itself has none (IPN-01). A piece MAY be **reserved**: then only parts filed in that category, or under it, can use it. Build check, Enough for, a procedure's uses table and a run's pick panel SHALL leave it out for any other part, and completion SHALL refuse it (the server decides). Build check SHALL still say it's there: per line, how many more the pieces reserved for other categories would give and for which (one entry per category, with its count; past two, a count that opens the list), and how many could be built using them. Re-filing or reserving is recorded in the piece's history with who did it; offcuts keep their piece's filing; a category pieces are filed in can't be removed from the tree.
 - **RAW-13** A material MAY have a **default category for its pieces** (any level, as RAW-12), chosen optionally in New part and changed or cleared from its page ("Pieces filed under"). Add stock starts with it, ahead of the one last used on the device; it can still be changed for that lot. It's not the material's own category: the material still has none and its number has nothing beside it. A category that's a default stays, like one with pieces in it. Changes are kept in the part's history; a copy keeps it.
 - **RAW-15** A raw material MAY be a **liquid** (resin, solvent, oil) instead of having a shape: chosen as **Liquid** beside the shapes, fixed at creation. It's measured by mass in grams (by volume once its density is set, UNIT-01), priced per gram like any measured part (from a supplier listing or set by hand), never cut and needs no blank in a BOM or a procedure. Like any raw material it has no category of its own and is always lot-tracked: each lot is filed in a category when it's added (RAW-12, with its default, RAW-13), and can be re-filed.
-- **RAW-17** A raw material MAY instead be **3D printer filament** (PLA, PETG, ABS, TPU): chosen as **Filament** beside Liquid, fixed at creation. Like a liquid it has no shape, is never cut, is lot-tracked (a spool is a lot) and is kept by mass in grams; it can be entered by length once its grams per metre is set (1.75 mm PLA is about 2.98 g/m), not by volume. The shape choice SHALL be one control: the five shapes cut to size on its top row, flat to solid (sheet, plate, block, round, tube), and under a rule, Liquid and Filament, each row's buttons the same width.
-- **RAW-16** Creating a raw material SHALL first look for ones that are **probably the same**: the same shape (or both liquids, or both filament) and a name that says the same material, with other names folded (aluminium, Al and aluminum; Delrin and acetal), an alloy grade implying its family (6061 is aluminum), shape and size words ignored and a typo allowed; two names with different grades (6061, 7075) never match. If any match, the dialog SHALL list them, each opening that part, with **Go back** and **Create anyway**. It's a hint, not a rule: the person decides.
+- **RAW-17** A raw material MAY instead be **3D printer filament** (PLA, PETG, ABS, TPU): chosen as **Filament** beside Liquid, fixed at creation. Like a liquid it has no shape, is never cut, is lot-tracked (a spool is a lot) and is kept by mass in grams; it can be entered by length once its grams per meter is set (1.75 mm PLA is about 2.98 g/m), not by volume. The shape choice SHALL be one control: the five shapes cut to size on its top row, flat to solid (sheet, plate, block, round, tube), and under a rule, Liquid and Filament, each row's buttons the same width.
+- **RAW-16** Creating a raw material SHALL first look for ones that are **probably the same**: the same shape (or both liquids, or both filament) and a name that says the same material, with other names folded (aluminum, Al and aluminum; Delrin and acetal), an alloy grade implying its family (6061 is aluminum), shape and size words ignored and a typo allowed; two names with different grades (6061, 7075) never match. If any match, the dialog SHALL list them, each opening that part, with **Go back** and **Create anyway**. It's a hint, not a rule: the person decides.
 - **RAW-14** Outside a run, a cut MAY instead **keep both pieces** ("Cut in two"): the piece cut off becomes a new piece of the lot with the next piece number, its own label and its share of the price, and nothing is used, so no reason is asked. It SHALL open as soon as it's cut, offering its label (and a way to what's left when that's a new piece too). Cutting off the whole of a piece alone in its item just trims it. A run's cut is always used.
 ## 30. Later (not v1)
 

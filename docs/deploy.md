@@ -48,8 +48,8 @@ already has a DNS record can't be used.
 [Google Cloud console](https://console.cloud.google.com) → **Google Auth Platform → Clients** →
 your client:
 
-- **Authorised JavaScript origins:** add `https://<your host>`.
-- **Authorised redirect URIs:** add `https://<your host>/auth/google/callback`.
+- **Authorized JavaScript origins:** add `https://<your host>`.
+- **Authorized redirect URIs:** add `https://<your host>/auth/google/callback`.
 
 Under **Audience**: while the app is in **Testing**, only the accounts listed as test users can
 sign in. Add the people who'll use it, or publish the app.

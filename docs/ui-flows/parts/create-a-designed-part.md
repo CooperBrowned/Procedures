@@ -13,7 +13,7 @@ will fill in the BOM, photos and description as the design firms up.
 Start: a team member's `/` (Home, titled **Personal**, error where the procedures would be).
 
 1. **Workspaces** tab → the workspace → **Parts** (small link under the name). 3 taps.
-2. **New part** → dialog (`NewPartDialog.svelte`). Kind: **Designed** (then Catalogue, Raw
+2. **New part** → dialog (`NewPartDialog.svelte`). Kind: **Designed** (then Catalog, Raw
    material and Recipe; nothing is pre-picked).
 3. **Name**; **Category** dropdowns; the preview reads "Will be **S00001A · 27LAV**" (number, then the category of the chosen leaf).
 4. Optional: template parameters, **Tracking** (collapsed: "How many do you expect to have?"

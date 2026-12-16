@@ -8,7 +8,7 @@
 //! domain rule, through `procedures_core::inv` (INV-03).
 //!
 //! PLAT-03: a request reads only the rows it needs (one part and its BOM children), never the
-//! whole catalogue. All writes of a request happen without an `await` between them, so they
+//! whole catalog. All writes of a request happen without an `await` between them, so they
 //! commit together.
 //!
 //! WebSocket messages are JSON text. Client → server: `view`, `lease`, `release`, `typing`,
@@ -767,7 +767,7 @@ impl WorkspaceRoom {
         }))
     }
 
-    /// BOM-08: the catalogue part a KiCad line means: by MPN (or an alternate's), else by name.
+    /// BOM-08: the catalog part a KiCad line means: by MPN (or an alternate's), else by name.
     fn kicad_match(&self, l: &KicadLine) -> Result<Option<String>> {
         #[derive(Deserialize)]
         struct Row {
@@ -1959,7 +1959,7 @@ impl WorkspaceRoom {
                         )
                     }
                     (Method::Post, ["revisions", rev_id, "bom", "kicad"]) => {
-                        // BOM-08: preview the match, or apply it: create the missing catalogue
+                        // BOM-08: preview the match, or apply it: create the missing catalog
                         // parts in one category, then merge the lines into this draft's BOM.
                         let b: KicadBody = match req.json().await {
                             Ok(b) => b,

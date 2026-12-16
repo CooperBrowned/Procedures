@@ -1,6 +1,6 @@
 // LBL-03: 3D text labels (IPN, code, name; no QR) as STL and 3MF, made in the browser. The
 // dot-matrix text stands on the build plate, `thickness` mm tall, at a 4 mm cap height; scale
-// it in the slicer. Each dot is a closed box face-joined to its neighbours, so the mesh is
+// it in the slicer. Each dot is a closed box face-joined to its neighbors, so the mesh is
 // closed and consistently wound.
 import { strToU8, zipSync } from 'fflate';
 import { glyph, GLYPH_H, GLYPH_W, spell } from './font5x7';
@@ -48,7 +48,7 @@ export function dots(lines: string[]): Set<string> {
   return on;
 }
 
-/** Triangles of the extruded dots: tops, bottoms, and sides only where a neighbour is empty. */
+/** Triangles of the extruded dots: tops, bottoms, and sides only where a neighbor is empty. */
 export function triangles(on: Set<string>, thickness: number): Tri[] {
   const tris: Tri[] = [];
   const z0 = 0;

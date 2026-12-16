@@ -11,7 +11,7 @@ async function setup() {
   const ws = (await c.post('/api/workspaces', { name: 'Raw team' })).body.id as string;
   const categories = [
     { id: 'm', parent_id: null, code: 'M', name: 'Material' },
-    { id: 'm-al', parent_id: 'm', code: 'AL', name: 'Aluminium' },
+    { id: 'm-al', parent_id: 'm', code: 'AL', name: 'Aluminum' },
   ];
   expect((await c.put(inv(ws, 'tree'), { level_widths: [1, 2], categories })).status).toBe(200);
   const raw = async (name: string, shape: string, extra: Record<string, unknown> = {}) => {

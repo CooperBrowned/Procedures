@@ -1,5 +1,5 @@
 //! Revision content: steps, substeps and verification definitions (EDIT-01..12), plus the
-//! canonical serialisation used for the locked-revision content hash (REV-06).
+//! canonical serialization used for the locked-revision content hash (REV-06).
 
 use crate::decimal::Decimal;
 use crate::hash::{is_tagged_sha256, sha256_tagged};
@@ -50,7 +50,7 @@ pub struct MakeSpec {
 #[serde(deny_unknown_fields)]
 pub struct MakeLine {
     pub part_id: String,
-    /// Designed parts: the part revision. Catalogue parts: none.
+    /// Designed parts: the part revision. Catalog parts: none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub revision_id: Option<String>,
     /// In the part's canonical unit.
@@ -213,8 +213,8 @@ impl RevisionContent {
         Self { steps: Vec::new(), make: None }
     }
 
-    /// Validate structure and normalise all text in place (SEC-01, EDIT-01..12).
-    pub fn validate_and_normalise(&mut self) -> Result<(), RevisionError> {
+    /// Validate structure and normalize all text in place (SEC-01, EDIT-01..12).
+    pub fn validate_and_normalize(&mut self) -> Result<(), RevisionError> {
         let mut ids = HashSet::new();
         let mut count = 0usize;
         for step in &mut self.steps {
@@ -241,7 +241,7 @@ impl RevisionContent {
     /// Canonical bytes: compact JSON in struct declaration order with every field present.
     /// Serde emits struct fields in declaration order, so this is stable across runs.
     pub fn canonical_bytes(&self) -> Vec<u8> {
-        serde_json::to_vec(self).expect("revision content is always serialisable")
+        serde_json::to_vec(self).expect("revision content is always serializable")
     }
 
     /// REV-06 content hash.
@@ -387,7 +387,7 @@ mod tests {
     fn edit_01_third_level_rejected() {
         let mut c =
             RevisionContent { make: None, steps: vec![node("s1", vec![], vec![node("s1.1", vec![], vec![node("deep", vec![], vec![])])])] };
-        assert_eq!(c.validate_and_normalise(), Err(RevisionError::TooDeep("s1.1".into())));
+        assert_eq!(c.validate_and_normalize(), Err(RevisionError::TooDeep("s1.1".into())));
     }
 
     #[test]
@@ -412,11 +412,11 @@ mod tests {
         vs.push(v("txt", false, VerificationKind::Text));
         vs.push(v("chk", false, VerificationKind::Checkbox));
         let mut c = RevisionContent { make: None, steps: vec![node("s", vs, vec![])] };
-        c.validate_and_normalise().unwrap();
+        c.validate_and_normalize().unwrap();
         let n = c.find_node("s").unwrap();
         assert_eq!(n.verifications.len(), 17);
         assert_eq!(n.verifications.iter().filter(|v| matches!(v.kind, VerificationKind::Image) && !v.optional).count(), 9);
-        // Survives a serialisation round trip unchanged.
+        // Survives a serialization round trip unchanged.
         let back: RevisionContent = serde_json::from_slice(&c.canonical_bytes()).unwrap();
         assert_eq!(back, c);
     }
@@ -424,9 +424,9 @@ mod tests {
     #[test]
     fn edit_10_min_above_max_rejected_and_bounds_canonicalised() {
         let mut bad = RevisionContent { make: None, steps: vec![node("s", vec![v("n", false, number(Some("3"), Some("2.5")))], vec![])] };
-        assert_eq!(bad.validate_and_normalise(), Err(RevisionError::MinAboveMax("n".into())));
+        assert_eq!(bad.validate_and_normalize(), Err(RevisionError::MinAboveMax("n".into())));
         let mut ok = RevisionContent { make: None, steps: vec![node("s", vec![v("n", false, number(Some("+01.0"), None))], vec![])] };
-        ok.validate_and_normalise().unwrap();
+        ok.validate_and_normalize().unwrap();
         match &ok.steps[0].verifications[0].kind {
             VerificationKind::Number { min, .. } => assert_eq!(min.as_deref(), Some("1.0")),
             _ => unreachable!(),
@@ -436,11 +436,11 @@ mod tests {
     #[test]
     fn duplicate_ids_rejected_across_nodes_and_verifications() {
         let mut c = RevisionContent { make: None, steps: vec![node("x", vec![v("x", false, VerificationKind::Checkbox)], vec![])] };
-        assert_eq!(c.validate_and_normalise(), Err(RevisionError::DuplicateId("x".into())));
+        assert_eq!(c.validate_and_normalize(), Err(RevisionError::DuplicateId("x".into())));
     }
 
     #[test]
-    fn rev_06_hash_is_stable_across_reserialisation() {
+    fn rev_06_hash_is_stable_across_reserialization() {
         let c = RevisionContent {
             make: None,
             steps: vec![node("s", vec![v("n", true, number(Some("1"), Some("2")))], vec![node("t", vec![], vec![])])],
@@ -454,7 +454,7 @@ mod tests {
     }
 
     #[test]
-    fn make_01_spec_normalises_and_leaves_old_hashes_alone() {
+    fn make_01_spec_normalizes_and_leaves_old_hashes_alone() {
         let plain = RevisionContent { make: None, steps: vec![node("s1", vec![], vec![])] };
         assert!(!String::from_utf8(plain.canonical_bytes()).unwrap().contains("make"));
         let line = |q: &str| MakeLine {
@@ -469,33 +469,33 @@ mod tests {
             make: Some(MakeSpec { outputs: vec![line("2.50")], build_hours: Some("1.5".into()), ..Default::default() }),
             steps: vec![node("s1", vec![], vec![])],
         };
-        c.validate_and_normalise().unwrap();
+        c.validate_and_normalize().unwrap();
         let m = c.make.as_ref().unwrap();
         assert_eq!((m.outputs[0].qty.as_str(), m.outputs[0].name.as_str()), ("2.5", "Fin can"));
         assert_ne!(c.content_hash(), plain.content_hash());
         // An empty declaration is no declaration.
         let mut e = RevisionContent { make: Some(MakeSpec::default()), steps: vec![] };
-        e.validate_and_normalise().unwrap();
+        e.validate_and_normalize().unwrap();
         assert_eq!(e.make, None);
         let mut bad = RevisionContent { make: Some(MakeSpec { outputs: vec![line("0")], ..Default::default() }), steps: vec![] };
-        assert!(bad.validate_and_normalise().is_err());
+        assert!(bad.validate_and_normalize().is_err());
         let mut many = RevisionContent { make: Some(MakeSpec { outputs: vec![line("1"); 21], ..Default::default() }), steps: vec![] };
-        assert!(many.validate_and_normalise().is_err());
+        assert!(many.validate_and_normalize().is_err());
     }
 
     #[test]
     fn make_04_part_checks_name_their_input() {
         let mut lone = v("pv", false, VerificationKind::Part);
         let mut c = RevisionContent { make: None, steps: vec![node("s1", vec![lone.clone()], vec![])] };
-        assert!(c.validate_and_normalise().is_err());
+        assert!(c.validate_and_normalize().is_err());
         lone.input = Some("p".into());
         let mut c = RevisionContent { make: None, steps: vec![node("s1", vec![lone], vec![])] };
-        c.validate_and_normalise().unwrap();
+        c.validate_and_normalize().unwrap();
         // A link on a checkbox means nothing and is dropped.
         let mut cb = v("cb", false, VerificationKind::Checkbox);
         cb.input = Some("p".into());
         let mut c = RevisionContent { make: None, steps: vec![node("s1", vec![cb], vec![])] };
-        c.validate_and_normalise().unwrap();
+        c.validate_and_normalize().unwrap();
         assert_eq!(c.steps[0].verifications[0].input, None);
     }
 

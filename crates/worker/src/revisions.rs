@@ -157,7 +157,7 @@ pub async fn lock(req: Request, env: &Env, id: &str) -> Result<Response, ApiErro
     // references is locked and in this procedure's workspace.
     let (ws, title) = crate::inventory::procedure_workspace(&db, &rev.procedure_id).await?;
     let mut draft = content_of(env, &rev).await?;
-    let _ = draft.validate_and_normalise();
+    let _ = draft.validate_and_normalize();
     let checks: Vec<String> = draft.all_nodes().flat_map(|n| n.verifications.iter().filter_map(|v| v.input.clone())).collect();
     if draft.make.is_some() || !checks.is_empty() {
         let body = serde_json::json!({ "spec": draft.make.clone().unwrap_or_default(), "verification_inputs": checks });

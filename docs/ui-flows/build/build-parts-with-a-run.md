@@ -6,7 +6,7 @@
 ## Starting point
 
 A run of a build procedure is assigned to the person (or they start one). The cells are on the
-shelf; at the end there should be a labelled battery pack in stock. Taps are counted from `/`
+shelf; at the end there should be a labeled battery pack in stock. Taps are counted from `/`
 (`Home.svelte`, titled **Personal**). Ground truth: `e2e/make.spec.ts`.
 
 ## Today
@@ -88,7 +88,7 @@ Using the model in [navigation.md](../navigation.md).
   same for Get stock (its `take_id`) and Cancel.
 - **Cancel the run** (MAKE-13): ⋯ → **Cancel run** lists what was taken, each **Back to stock**
   (default) or **Scrapped**. **Un-cancel run** opens it again with nothing taken: Get stock again.
-  A cancelled run can't be completed.
+  A canceled run can't be completed.
 
 ## Changes needed
 

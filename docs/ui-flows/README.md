@@ -14,7 +14,7 @@ Read [navigation.md](navigation.md) first: it is the proposed navigation model e
 Both, every time. A new user must find the thing with no instructions. A veteran must never wait on
 a screen, a confirmation or a hint they no longer need. In practice:
 
-- **Visible first, fast later.** The main way to do something is visible and labelled. Veterans get
+- **Visible first, fast later.** The main way to do something is visible and labeled. Veterans get
   shortcuts on top (search, scan, remembered choices, keyboard), never instead.
 - **Remember, don't re-ask.** The last workspace, location, filter or label size used is the next
   default.

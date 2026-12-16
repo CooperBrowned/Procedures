@@ -32,7 +32,7 @@ async function seedTree(admin: Client, ws: string) {
 }
 
 const designed = (name: string, category_id = 'cat-av') => ({ kind: 'designed', name, category_id, form: 'count', tracking: 'serial' });
-const catalogue = (name: string, category_id = 'cat-tl') => ({ kind: 'catalogue', name, category_id, form: 'count', tracking: 'none', manufacturer: 'Acme', mpn: 'AC-1' });
+const catalog = (name: string, category_id = 'cat-tl') => ({ kind: 'catalogue', name, category_id, form: 'count', tracking: 'none', manufacturer: 'Acme', mpn: 'AC-1' });
 
 describe('IPN settings and categories (IPN-01..07, IPN-11)', () => {
   it('a new workspace starts with S/C/M/R letters, width 5, this year and counter 1', async () => {
@@ -65,15 +65,15 @@ describe('IPN settings and categories (IPN-01..07, IPN-11)', () => {
 });
 
 describe('parts (PART-01..24)', () => {
-  it('create designed and catalogue parts from one counter; search by name, IPN and bare number', async () => {
+  it('create designed and catalog parts from one counter; search by name, IPN and bare number', async () => {
     const { admin, editor, viewer, ws } = await team();
     await seedTree(admin, ws);
     const yy = String((await admin.get(inv(ws, 'settings'))).body.year).padStart(2, '0');
     const a = (await editor.post(inv(ws, 'parts'), designed('Flight computer'))).body;
-    const b = (await editor.post(inv(ws, 'parts'), catalogue('Torque wrench'))).body;
+    const b = (await editor.post(inv(ws, 'parts'), catalog('Torque wrench'))).body;
     expect(a.summary).toMatchObject({ ipn: 'S00001A', category_code: `${yy}LAV` });
     expect(b.summary).toMatchObject({ ipn: 'C00002', category_code: `${yy}GTL` });
-    expect((await viewer.post(inv(ws, 'parts'), catalogue('Nope'))).status).toBe(403);
+    expect((await viewer.post(inv(ws, 'parts'), catalog('Nope'))).status).toBe(403);
 
     const list = (await viewer.get(inv(ws, 'parts'))).body;
     expect(list.map((p: any) => p.name)).toEqual(['Torque wrench', 'Flight computer']);
@@ -93,7 +93,7 @@ describe('parts (PART-01..24)', () => {
   it('outsiders get no access; viewers read only', async () => {
     const { admin, editor, ws } = await team();
     await seedTree(admin, ws);
-    const p = (await editor.post(inv(ws, 'parts'), catalogue('Rivet'))).body.part;
+    const p = (await editor.post(inv(ws, 'parts'), catalog('Rivet'))).body.part;
     const outsider = await Client.login(email('umd.edu'));
     expect((await outsider.get(inv(ws, 'parts'))).status).toBe(403);
     expect((await outsider.get(inv(ws, `parts/${p.id}`))).status).toBe(403);
@@ -104,7 +104,7 @@ describe('parts (PART-01..24)', () => {
     await seedTree(admin, ws);
     const { part } = (await editor.post(inv(ws, 'parts'), designed('Nose cone', 'cat-st'))).body;
     const revA = part.revisions[0].id;
-    await editor.patch(inv(ws, `parts/${part.id}`), { field: 'description', revision_id: revA, value: 'Fibreglass, **5:1** ogive' });
+    await editor.patch(inv(ws, `parts/${part.id}`), { field: 'description', revision_id: revA, value: 'Fiberglass, **5:1** ogive' });
     await editor.patch(inv(ws, `parts/${part.id}`), { field: 'design_mass', revision_id: revA, value: '412.5' });
     // Only one draft at a time.
     expect((await editor.post(inv(ws, `parts/${part.id}/revisions`), {})).status).toBe(409);
@@ -121,7 +121,7 @@ describe('parts (PART-01..24)', () => {
     const b = await editor.post(inv(ws, `parts/${part.id}/revisions`), {});
     expect(b.status).toBe(200);
     const revB = b.body.part.revisions[1];
-    expect(revB).toMatchObject({ letter: 'B', locked: false, description: 'Fibreglass, **5:1** ogive', design_mass: '412.5' });
+    expect(revB).toMatchObject({ letter: 'B', locked: false, description: 'Fiberglass, **5:1** ogive', design_mass: '412.5' });
     expect(b.body.summary.ipn.endsWith('A')).toBe(true); // A is still current until B is locked
     await editor.post(inv(ws, `parts/${part.id}/revisions/${revB.id}/lock`));
     const after = (await editor.get(inv(ws, `parts/${part.id}`))).body;
@@ -133,7 +133,7 @@ describe('parts (PART-01..24)', () => {
   it('PART-19/20 obsolete (any editor) and void (admin, typed IPN + reason, final)', async () => {
     const { admin, editor, ws } = await team();
     await seedTree(admin, ws);
-    const { part, summary } = (await editor.post(inv(ws, 'parts'), catalogue('Wrong part'))).body;
+    const { part, summary } = (await editor.post(inv(ws, 'parts'), catalog('Wrong part'))).body;
     await editor.post(inv(ws, `parts/${part.id}/obsolete`), { value: true });
     expect((await editor.get(inv(ws, 'parts'))).body.map((p: any) => p.id)).not.toContain(part.id);
     expect((await editor.get(inv(ws, 'parts?obsolete=1'))).body.map((p: any) => p.id)).toContain(part.id);
@@ -147,7 +147,7 @@ describe('parts (PART-01..24)', () => {
     expect((await editor.get(inv(ws, 'parts?q=wrong'))).body).toEqual([]);
     expect((await editor.get(inv(ws, 'parts?q=wrong&void=1'))).body.map((p: any) => p.id)).toEqual([part.id]);
     // IPN-02: the number is never reused.
-    const next = (await editor.post(inv(ws, 'parts'), catalogue('Right part'))).body.summary;
+    const next = (await editor.post(inv(ws, 'parts'), catalog('Right part'))).body.summary;
     expect(next.number).toBe(summary.number + 1);
   });
 
@@ -156,7 +156,7 @@ describe('parts (PART-01..24)', () => {
     await seedTree(admin, ws);
     const year = (await admin.get(inv(ws, 'settings'))).body.year as number;
     const d = (await editor.post(inv(ws, 'parts'), designed('Fin can', 'cat-st'))).body.part;
-    const c = (await editor.post(inv(ws, 'parts'), catalogue('Hex key'))).body.part;
+    const c = (await editor.post(inv(ws, 'parts'), catalog('Hex key'))).body.part;
     await editor.post(inv(ws, `parts/${d.id}/revisions/${d.revisions[0].id}/lock`));
     expect((await editor.post(inv(ws, 'year'), { year: year + 1 })).status).toBe(403);
     expect((await admin.post(inv(ws, 'year'), { year: year - 1 })).status).toBe(400);
@@ -217,7 +217,7 @@ describe('parts (PART-01..24)', () => {
   it('PART-23 every change is in the part history and the ledger chain verifies; TRC-08 audited', async () => {
     const { admin, editor, ws } = await team();
     await seedTree(admin, ws);
-    const { part } = (await editor.post(inv(ws, 'parts'), catalogue('Epoxy'))).body;
+    const { part } = (await editor.post(inv(ws, 'parts'), catalog('Epoxy'))).body;
     await editor.patch(inv(ws, `parts/${part.id}`), { field: 'est_price', value: '24.99' });
     await editor.patch(inv(ws, `parts/${part.id}`), { field: 'est_price', value: '26' });
     const history = (await editor.get(inv(ws, `parts/${part.id}/history`))).body;
@@ -247,7 +247,7 @@ describe('parts (PART-01..24)', () => {
   it('PART-06/08/09/11 parameters are searchable; suppliers set the estimated price unless one is typed', async () => {
     const { admin, editor, ws } = await team();
     await seedTree(admin, ws);
-    const { part } = (await editor.post(inv(ws, 'parts'), { ...catalogue('Laminating resin'), kind: 'raw', form: 'liquid', tracking: 'lot' })).body;
+    const { part } = (await editor.post(inv(ws, 'parts'), { ...catalog('Laminating resin'), kind: 'raw', form: 'liquid', tracking: 'lot' })).body;
     await editor.patch(inv(ws, `parts/${part.id}`), { field: 'parameters', value: [{ name: 'Pot life', value: '25', unit: 'min' }] });
     expect((await editor.get(inv(ws, 'parts?q=pot%20life')).then((r) => r.body)).map((p: any) => p.id)).toEqual([part.id]);
     await editor.patch(inv(ws, `parts/${part.id}`), { field: 'alternates', value: [{ manufacturer: 'West System', mpn: '105' }] });
@@ -271,7 +271,7 @@ describe('parts (PART-01..24)', () => {
     const { admin, editor, ws } = await team();
     await seedTree(admin, ws);
     await admin.patch(`/api/workspaces/${ws}`, { archived: true });
-    expect((await editor.post(inv(ws, 'parts'), catalogue('Late'))).status).toBe(403);
+    expect((await editor.post(inv(ws, 'parts'), catalog('Late'))).status).toBe(403);
     expect((await editor.get(inv(ws, 'parts'))).status).toBe(200);
   });
 });
@@ -291,7 +291,7 @@ describe('Photos and parameter templates (PART-04, PART-06)', () => {
   it('PART-04 photos upload to the workspace; members see them, outsiders and viewers-turned-uploaders do not', async () => {
     const { admin, editor, viewer, ws } = await team();
     await seedTree(admin, ws);
-    const part = (await editor.post(inv(ws, 'parts'), catalogue('Torque wrench'))).body.part;
+    const part = (await editor.post(inv(ws, 'parts'), catalog('Torque wrench'))).body.part;
     const up = await upload(editor, `workspace_id=${ws}`);
     expect(up.status).toBe(201);
     expect((await upload(viewer, `workspace_id=${ws}`)).status).toBe(403);
@@ -359,7 +359,7 @@ describe('Photos and parameter templates (PART-04, PART-06)', () => {
       level_widths: [1, 2],
       categories: [
         { id: 'm', parent_id: null, code: 'M', name: 'Material' },
-        { id: 'm-al', parent_id: 'm', code: 'AL', name: 'Aluminium', params: [{ name: 'Alloy', unit: null, required }, { name: 'Spec', unit: null }] },
+        { id: 'm-al', parent_id: 'm', code: 'AL', name: 'Aluminum', params: [{ name: 'Alloy', unit: null, required }, { name: 'Spec', unit: null }] },
       ],
     });
     expect((await admin.put(inv(ws, 'tree'), tree(false))).status).toBe(200);

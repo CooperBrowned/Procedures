@@ -1,5 +1,5 @@
-//! Server-side text validation (SEC-01): NFC normalisation and per-field length limits.
-//! Lengths are counted in Unicode scalar values after normalisation.
+//! Server-side text validation (SEC-01): NFC normalization and per-field length limits.
+//! Lengths are counted in Unicode scalar values after normalization.
 
 use thiserror::Error;
 use unicode_normalization::UnicodeNormalization;
@@ -77,10 +77,10 @@ pub enum TextError {
     ControlChar(Field),
 }
 
-/// Normalise to NFC and enforce the field's rules. Returns the string to store.
+/// Normalize to NFC and enforce the field's rules. Returns the string to store.
 /// Input is a `&str`, so UTF-8 validity is already guaranteed by the decoder.
 pub fn clean(field: Field, input: &str) -> Result<String, TextError> {
-    // Bound work before normalising: NFC can expand, but never by more than a small factor.
+    // Bound work before normalizing: NFC can expand, but never by more than a small factor.
     if input.len() > field.max_chars() * 4 * 3 {
         return Err(TextError::TooLong { field, max: field.max_chars() });
     }
@@ -109,7 +109,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn sec_01_nfc_normalises() {
+    fn sec_01_nfc_normalizes() {
         // "é" as e + combining acute becomes the single precomposed code point.
         assert_eq!(clean(Field::NodeTitle, "Cafe\u{301}").unwrap(), "Caf\u{e9}");
     }

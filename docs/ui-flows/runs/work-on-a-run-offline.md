@@ -21,7 +21,7 @@ phone saved while it was online.
 
 **Offline**
 
-1. The top bar shows a grey dot and **Offline**; the run bar shows **Offline**.
+1. The top bar shows a gray dot and **Offline**; the run bar shows **Offline**.
 2. Home (`/`): **Continue where you left off** and **Assigned to me** show their last saved copies.
    Tap a run (1 tap).
 3. Every step action works: complete, undo, skip, numbers, text (no edit lock offline, RT-06),

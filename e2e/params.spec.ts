@@ -50,7 +50,7 @@ test('part_06 parameter templates, filters and photos', async ({ browser }) => {
     await page.goto(`/w/${ws}/parts?category=e-r`);
     await page.getByRole('button', { name: 'New part' }).first().click();
     const dlg = page.getByRole('dialog', { name: 'New part' });
-    await dlg.getByRole('button', { name: 'Catalogue' }).click();
+    await dlg.getByRole('button', { name: 'Catalog' }).click();
     await dlg.getByLabel('Name').fill(`${value} Ω ${pkg}`);
     await dlg.getByLabel('Resistance (Ω)').fill(value);
     await dlg.getByLabel('Package').fill(pkg);
@@ -96,14 +96,14 @@ test('part_06 required parameters: ticked in the editor, asked for by new parts,
   const inv = (p: string) => `/api/workspaces/${ws}/inv/${p}`;
   const categories = [
     { id: 'm', parent_id: null, code: 'M', name: 'Material' },
-    { id: 'm-al', parent_id: 'm', code: 'AL', name: 'Aluminium', params: [{ name: 'Alloy', unit: null }] },
+    { id: 'm-al', parent_id: 'm', code: 'AL', name: 'Aluminum', params: [{ name: 'Alloy', unit: null }] },
   ];
   expect((await api(page, 'PUT', inv('tree'), { level_widths: [1, 2], categories })).status).toBe(200);
   const old = (await api(page, 'POST', inv('parts'), { kind: 'catalogue', name: 'Old bar', category_id: 'm-al', form: 'count', tracking: 'none' })).body.part;
 
   await page.goto(`/w/${ws}/categories`);
   await page.getByRole('button', { name: 'Show sub-categories of Material' }).click();
-  await page.getByRole('button', { name: 'Actions for Aluminium' }).click();
+  await page.getByRole('button', { name: 'Actions for Aluminum' }).click();
   await page.getByRole('menuitem', { name: /Parameters/ }).click();
   await page.getByLabel('Parameter 1 required').check();
   await axe(page);
@@ -120,7 +120,7 @@ test('part_06 required parameters: ticked in the editor, asked for by new parts,
   await page.goto(`/w/${ws}/parts?category=m-al`);
   await page.getByRole('button', { name: 'New part' }).first().click();
   const dlg = page.getByRole('dialog', { name: 'New part' });
-  await dlg.getByRole('button', { name: 'Catalogue' }).click();
+  await dlg.getByRole('button', { name: 'Catalog' }).click();
   await dlg.getByLabel('Name').fill('6061 bar');
   await expect(dlg.getByLabel(/Alloy/)).toHaveAttribute('required', '');
   await dlg.getByRole('button', { name: 'Create' }).click();

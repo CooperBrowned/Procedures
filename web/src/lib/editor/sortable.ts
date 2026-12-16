@@ -77,7 +77,7 @@ export function startSort(opts: {
 
   // Where the block's top would sit in slot k (before others[k]), measured as if it had been
   // lifted out of the list. It takes whichever slot its top is nearest, so it swaps with a
-  // neighbour once it's halfway past it, in either direction.
+  // neighbor once it's halfway past it, in either direction.
   const lifted = (j: number) => (j >= k0 ? shift : 0);
   const slotTop = (k: number) =>
     k < others.length ? others[k]!.top - lifted(k) : others[k - 1]!.bottom - lifted(k - 1) + Math.max(0, gap);

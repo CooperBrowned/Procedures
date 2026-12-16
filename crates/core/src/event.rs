@@ -290,7 +290,7 @@ impl Event {
             stored_labels: &self.stored_labels,
             prev_hash: &self.prev_hash,
         };
-        sha256_tagged(&serde_json::to_vec(&h).expect("event is serialisable"))
+        sha256_tagged(&serde_json::to_vec(&h).expect("event is serializable"))
     }
 
     /// Stamp server fields onto a draft and seal it into the chain after `prev`.

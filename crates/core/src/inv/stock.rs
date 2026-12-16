@@ -264,7 +264,7 @@ pub enum StockOp {
         reason: Option<String>,
         used_for: Option<UsedFor>,
     },
-    /// MAKE-13: stock taken for a run that was cancelled goes back: what was used of an item is
+    /// MAKE-13: stock taken for a run that was canceled goes back: what was used of an item is
     /// added back to it, and an item used up is back in stock at `location_id`.
     Return {
         item_id: String,
@@ -1076,7 +1076,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn make_13_stock_taken_for_a_cancelled_run_goes_back() {
+    fn make_13_stock_taken_for_a_canceled_run_goes_back() {
         let s = state(vec![item("cells", "p-cell", Tracking::Lot, "10")]);
         let used = |q: &str| StockOp::UseUp {
             item_id: "cells".into(),

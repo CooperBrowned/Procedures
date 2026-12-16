@@ -179,7 +179,7 @@ export class RunConnection {
   /**
    * Server state, or server events + pending drafts through the shared reducer. Rebuilds can
    * overlap (each awaits the reducer), so only the newest one may set what shows: an older one
-   * finishing last would put back a view from before the latest acknowledgement, and nothing
+   * finishing last would put back a view from before the latest acknowledgment, and nothing
    * would correct it until the next change.
    */
   private async recompute() {

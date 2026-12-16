@@ -150,7 +150,7 @@ struct TakeBody {
     inputs: Vec<InPicks>,
 }
 
-/// MAKE-13: a cancelled run's stock: each line back to stock (`good`, the default) or scrapped.
+/// MAKE-13: a canceled run's stock: each line back to stock (`good`, the default) or scrapped.
 #[derive(Deserialize)]
 struct ReleaseBody {
     run_id: String,
@@ -283,7 +283,7 @@ impl WorkspaceRoom {
             None,
         )?;
         sql.exec("CREATE INDEX IF NOT EXISTS reserved_run ON reserved(run_id)", None)?;
-        // MAKE-12/12: what was taken for a run before it was done, and, when it was cancelled,
+        // MAKE-12/12: what was taken for a run before it was done, and, when it was canceled,
         // whether each went back to stock or was scrapped.
         sql.exec(
             "CREATE TABLE IF NOT EXISTS run_takes (id TEXT PRIMARY KEY, take_id TEXT NOT NULL, run_id TEXT NOT NULL, key TEXT NOT NULL,
@@ -775,7 +775,7 @@ impl WorkspaceRoom {
 
     /// One pick of a consumed input (MAKE-07/11): the stock operations, and which items were used
     /// how much. `own_pieces`: each blank cut becomes a piece of its own (the lot's next number)
-    /// that the run uses, so a cancelled run can give it back (MAKE-13).
+    /// that the run uses, so a canceled run can give it back (MAKE-13).
     #[allow(clippy::too_many_arguments)]
     fn consume_ops(
         &self,
@@ -852,7 +852,7 @@ impl WorkspaceRoom {
     }
 
     /// MAKE-12: take stock for a run before it's done: picked, cut and used now, so it's ready
-    /// at the bench and the offcuts can be labelled. Idempotent on `take_id`.
+    /// at the bench and the offcuts can be labeled. Idempotent on `take_id`.
     fn take(&self, settings: &Settings, actor: &str, b: TakeBody) -> Result<Response> {
         let done: Vec<Taken> = self
             .sql()
@@ -947,8 +947,8 @@ impl WorkspaceRoom {
         reply(&json!({ "taken": self.taken_for(&b.run_id)?, "offcuts": sim.leftovers(), "replayed": false }), 200)
     }
 
-    /// MAKE-13: a cancelled run's stock goes back (or is recorded scrapped). Each line once:
-    /// a retry, or a second cancel after un-cancelling, finds nothing more to give back.
+    /// MAKE-13: a canceled run's stock goes back (or is recorded scrapped). Each line once:
+    /// a retry, or a second cancel after un-canceling, finds nothing more to give back.
     fn release(&self, settings: &Settings, actor: &str, b: ReleaseBody) -> Result<Response> {
         let taken = self.taken_for(&b.run_id)?;
         let locs = self.locations()?;

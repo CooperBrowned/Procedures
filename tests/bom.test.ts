@@ -17,21 +17,21 @@ async function setup() {
   ];
   expect((await c.put(inv(ws, 'tree'), { level_widths: [1, 2], categories })).status).toBe(200);
   const designed = async (name: string) => (await c.post(inv(ws, 'parts'), { kind: 'designed', name, category_id: 'l-av', form: 'count', tracking: 'serial' })).body.part;
-  const catalogue = async (name: string, extra: Record<string, unknown> = {}) =>
+  const catalog = async (name: string, extra: Record<string, unknown> = {}) =>
     (await c.post(inv(ws, 'parts'), { kind: 'catalogue', name, category_id: 'g-hw', form: 'count', tracking: 'none', ...extra })).body.part;
   const lock = (p: any, rev = p.revisions.at(-1).id) => c.post(inv(ws, `parts/${p.id}/revisions/${rev}/lock`));
   const setBom = (p: any, lines: unknown[], rev = p.revisions.at(-1).id) => c.put(inv(ws, `parts/${p.id}/revisions/${rev}/bom`), { lines });
   const view = (p: any, rev = p.revisions.at(-1).id) => c.get(inv(ws, `parts/${p.id}/revisions/${rev}/bom`)).then((r) => r.body);
-  return { c, ws, designed, catalogue, lock, setBom, view };
+  return { c, ws, designed, catalog, lock, setBom, view };
 }
 
 describe('BOMs (BOM-01..08)', () => {
   it('BOM-01 lines pin revisions, convert units, and refuse unknown revisions', async () => {
-    const { c, ws, designed, catalogue, lock, setBom, view } = await setup();
+    const { c, ws, designed, catalog, lock, setBom, view } = await setup();
     const board = await designed('Flight computer');
     await lock(board);
     const wire = (await c.post(inv(ws, 'parts'), { kind: 'raw', name: 'Thread locker', category_id: 'g-hw', form: 'liquid', tracking: 'lot' })).body.part;
-    const screw = await catalogue('M3 screw');
+    const screw = await catalog('M3 screw');
     const bay = await designed('Avionics bay');
     const r = await setBom(bay, [
       { child_part_id: board.id, qty: '1', ref_des: 'FC1' },
@@ -46,7 +46,7 @@ describe('BOMs (BOM-01..08)', () => {
       ['M3 screw', '4', ''],
     ]);
     expect(v.lines[0].line.child_revision_id).toBe(board.revisions[0].id);
-    // A catalogue line can't pin a revision; a designed one can't pin one that doesn't exist.
+    // A catalog line can't pin a revision; a designed one can't pin one that doesn't exist.
     expect((await setBom(bay, [{ child_part_id: board.id, child_revision_id: 'nope', qty: '1' }])).status).toBe(400);
     expect((await setBom(bay, [{ child_part_id: wire.id, qty: '2', unit: 'mL' }])).status).toBe(400); // no density
     expect((await setBom(bay, [{ child_part_id: screw.id, qty: '0' }])).status).toBe(400);
@@ -101,11 +101,11 @@ describe('BOMs (BOM-01..08)', () => {
   });
 
   it('BOM-05 cost and mass roll up through levels and flag what is missing; BOM-07 CSV', async () => {
-    const { c, ws, designed, catalogue, lock, setBom, view } = await setup();
-    const screw = await catalogue('M3 screw');
+    const { c, ws, designed, catalog, lock, setBom, view } = await setup();
+    const screw = await catalog('M3 screw');
     await c.patch(inv(ws, `parts/${screw.id}`), { field: 'est_price', value: '0.25' });
     await c.patch(inv(ws, `parts/${screw.id}`), { field: 'factors', value: { unit_mass: '1.5' } });
-    const kit = await catalogue('Epoxy kit');
+    const kit = await catalog('Epoxy kit');
     await c.patch(inv(ws, `parts/${kit.id}`), {
       field: 'suppliers',
       value: [{ id: 's', supplier: 'Shop', pack_amount: '1', pack_unit: 'ea', price_breaks: [{ qty: '1', usd: '12' }], preferred: true }],
@@ -140,8 +140,8 @@ describe('BOMs (BOM-01..08)', () => {
   });
 
   it('BOM-08 KiCad import: preview, create the missing parts in one category, then match by MPN', async () => {
-    const { c, ws, designed, catalogue, view } = await setup();
-    const existing = await catalogue('100nF 0402', { manufacturer: 'Murata', mpn: 'GRM155R71C104KA88D' });
+    const { c, ws, designed, catalog, view } = await setup();
+    const existing = await catalog('100nF 0402', { manufacturer: 'Murata', mpn: 'GRM155R71C104KA88D' });
     const board = await designed('Power board');
     const rev = board.revisions[0].id;
     const csv = [

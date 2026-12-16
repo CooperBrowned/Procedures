@@ -76,7 +76,7 @@ test('bom_01 a BOM built in the browser, with roll-ups and a KiCad import', asyn
   const dlg = page.getByRole('dialog', { name: 'Import a KiCad BOM' });
   const csv = ['"Reference","Value","Footprint","Qty"', '"R1,R2","10k","Resistor_SMD:R0603","2"', '"C1","1u","Capacitor_SMD:C0603","1"'].join('\n');
   await dlg.getByLabel('BOM file (CSV)').setInputFiles({ name: 'board-bom.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
-  await expect(dlg.getByText('2 new catalogue parts will be created.')).toBeVisible();
+  await expect(dlg.getByText('2 new catalog parts will be created.')).toBeVisible();
   await dlg.getByRole('combobox', { name: 'Category for new parts', exact: true }).selectOption({ label: 'E · Electronics' });
   await dlg.getByRole('combobox', { name: 'Category for new parts, level 2' }).selectOption({ label: 'PA · Passives' });
   await dlg.getByRole('button', { name: 'Import 2 lines' }).click();

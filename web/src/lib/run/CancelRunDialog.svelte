@@ -6,7 +6,7 @@
   import { events as device } from './device';
 
   // MAKE-13: cancel a run. Stock taken for it goes back to stock by default; each line can be
-  // marked scrapped instead (cut, damaged, contaminated). Un-cancelling it later needs the stock
+  // marked scrapped instead (cut, damaged, contaminated). Un-canceling it later needs the stock
   // taken again. Nothing is deleted: the run and its history stay, hidden from run lists.
   let {
     open = $bindable(false),
@@ -53,9 +53,9 @@
       if (status === 'accepted' || status === 'duplicate') {
         open = false;
         const back = lines.filter((l) => !l.scrap).length;
-        feedback.toast(lines.length ? `Run cancelled. ${back} of ${lines.length} back in stock.` : 'Run cancelled.');
+        feedback.toast(lines.length ? `Run canceled. ${back} of ${lines.length} back in stock.` : 'Run canceled.');
         ondone();
-      } else error = r.results[0]?.reason ?? 'The run couldn’t be cancelled.';
+      } else error = r.results[0]?.reason ?? 'The run couldn’t be canceled.';
     } catch (err) {
       error = err instanceof Error ? err.message : String(err);
     } finally {
@@ -66,7 +66,7 @@
 
 <Dialog bind:open title="Cancel this run?">
   <form class="stack" onsubmit={cancel}>
-    <p>It’s hidden from run lists and can’t be completed. Nothing is deleted; its history stays, and it can be un-cancelled.</p>
+    <p>It’s hidden from run lists and can’t be completed. Nothing is deleted; its history stays, and it can be un-canceled.</p>
     {#if lines.length}
       <section class="stack-tight" aria-labelledby="cancel-stock">
         <h3 id="cancel-stock">Stock taken for it</h3>
@@ -87,8 +87,8 @@
     {#if error}<p class="field-error" role="alert">{error}</p>{/if}
     <div class="row dialog-actions">
       <button type="button" class="button" onclick={() => (open = false)}>Keep it</button>
-      <button class="button danger-solid" disabled={busy || !navigator.onLine}>{busy ? 'Cancelling…' : 'Cancel run'}</button>
+      <button class="button danger-solid" disabled={busy || !navigator.onLine}>{busy ? 'Canceling…' : 'Cancel run'}</button>
     </div>
-    {#if !navigator.onLine}<p class="small muted">You’re offline. Its stock goes back as it’s cancelled, so this needs a connection.</p>{/if}
+    {#if !navigator.onLine}<p class="small muted">You’re offline. Its stock goes back as it’s canceled, so this needs a connection.</p>{/if}
   </form>
 </Dialog>

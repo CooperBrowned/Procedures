@@ -5,7 +5,7 @@ export const FIELDS = [
   ['name', 'Name'],
   ['ipn', 'IPN of an existing part'],
   ['former_ipn', 'Old part number (from the system you’re leaving)'],
-  ['kind', 'Kind (catalogue / designed)'],
+  ['kind', 'Kind (catalog / designed)'],
   ['category', 'Category'],
   ['description', 'Description'],
   ['manufacturer', 'Manufacturer'],

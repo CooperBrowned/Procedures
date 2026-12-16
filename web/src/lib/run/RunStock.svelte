@@ -11,8 +11,8 @@
   import StockPicks, { type Row } from './StockPicks.svelte';
 
   // MAKE-12: get a run's stock before starting: picked, cut and used now, so it's at the bench
-  // and what's left of a cut piece can be labelled straight away. What's taken counts when the
-  // run is completed; a cancelled run gives it back (MAKE-13).
+  // and what's left of a cut piece can be labeled straight away. What's taken counts when the
+  // run is completed; a canceled run gives it back (MAKE-13).
   let {
     runId,
     workspaceId,
@@ -130,7 +130,7 @@
     <p class="muted">Loading what this run uses…</p>
   {:else if fresh}
     <form class="stack complete-make" onsubmit={take}>
-      <p class="small">Pick and cut what this run uses now. It’s taken from stock as used by this run; if the run is cancelled it can go back.</p>
+      <p class="small">Pick and cut what this run uses now. It’s taken from stock as used by this run; if the run is canceled it can go back.</p>
       <StockPicks plan={fresh} bind:rows shown={(k) => shown(k)} heading="Take" headingId="take-head" />
       {#if fresh.inputs.some((i) => !i.takeable)}
         <p class="small muted">Parts fitted into it, and what goes into a recipe, are picked when the run is completed.</p>

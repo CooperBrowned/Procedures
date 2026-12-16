@@ -24,7 +24,7 @@ test('raw_16 a similar material is named before a duplicate is made', async ({ p
     level_widths: [1, 2],
     categories: [
       { id: 'm', parent_id: null, code: 'M', name: 'Material' },
-      { id: 'm-al', parent_id: 'm', code: 'AL', name: 'Aluminium' },
+      { id: 'm-al', parent_id: 'm', code: 'AL', name: 'Aluminum' },
     ],
   });
   const existing = (await api(page, 'POST', inv('parts'), { kind: 'raw', name: '6061 Rectangular Stock', category_id: '', form: 'count', tracking: 'lot', shape: 'block' })).body.part;

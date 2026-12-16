@@ -21,7 +21,7 @@ async function setup() {
   expect((await admin.put(inv(ws, 'tree'), { level_widths: [1, 2], categories })).status).toBe(200);
   const c = admin;
   const part = async (body: Record<string, unknown>) => (await c.post(inv(ws, 'parts'), body)).body.part;
-  const catalogue = (name: string, tracking = 'none') => part({ kind: 'catalogue', name, category_id: 'g-hw', form: 'count', tracking });
+  const catalog = (name: string, tracking = 'none') => part({ kind: 'catalogue', name, category_id: 'g-hw', form: 'count', tracking });
   // RAW-15: a liquid is a raw material; its stock goes under Hardware unless filed elsewhere.
   const liquid = (name: string) => part({ kind: 'raw', name, category_id: 'g-hw', form: 'liquid', tracking: 'lot' });
   const designed = (name: string, tracking = 'serial') => part({ kind: 'designed', name, category_id: 'l-av', form: 'count', tracking });
@@ -30,12 +30,12 @@ async function setup() {
   const add = (body: Record<string, unknown>) => c.post(inv(ws, 'stock'), body);
   const op = (item: string, name: string, body: Record<string, unknown> = {}) => c.post(inv(ws, `stock/${item}/${name}`), body);
   const item = async (id: string) => (await c.get(inv(ws, `stock/${id}`))).body;
-  return { c, admin, viewer, ws, catalogue, liquid, designed, lock, loc, add, op, item };
+  return { c, admin, viewer, ws, catalog, liquid, designed, lock, loc, add, op, item };
 }
 
 describe('Stock (STK-01..14)', () => {
   it('STK-01 one root; locations nest, move without cycles, and go inactive only when empty', async () => {
-    const { c, ws, loc, catalogue, add } = await setup();
+    const { c, ws, loc, catalog, add } = await setup();
     const list = (await c.get(inv(ws, 'locations'))).body;
     expect(list.root).toBe('root');
     expect(list.locations.map((l: any) => l.location.id)).toEqual(['root']);
@@ -43,7 +43,7 @@ describe('Stock (STK-01..14)', () => {
     const shelf = await loc('Shelf A', shop.id);
     expect((await c.patch(inv(ws, `locations/${shop.id}`), { parent_id: shelf.id })).status).toBe(400);
     expect((await c.patch(inv(ws, 'locations/root'), { inactive: true })).status).toBe(409);
-    const nuts = await catalogue('M3 nut');
+    const nuts = await catalog('M3 nut');
     expect((await add({ part_id: nuts.id, qty: '100', location_id: shelf.id })).status).toBe(201);
     expect((await c.patch(inv(ws, `locations/${shelf.id}`), { inactive: true })).body.error).toMatch(/only an empty location/);
     expect((await c.patch(inv(ws, `locations/${shop.id}`), { name: 'Machine shop' })).body.location.name).toBe('Machine shop');
@@ -54,9 +54,9 @@ describe('Stock (STK-01..14)', () => {
   });
 
   it('STK-08 untracked stock merges with a weighted price; packs; units; STK-07 available', async () => {
-    const { c, ws, catalogue, liquid, add, loc } = await setup();
+    const { c, ws, catalog, liquid, add, loc } = await setup();
     const bin = await loc('Bin 1');
-    const screws = await catalogue('M4 screw');
+    const screws = await catalog('M4 screw');
     let r = await add({ part_id: screws.id, qty: '100', total_paid: '10', location_id: bin.id });
     expect(r.status).toBe(201);
     expect(r.body.items[0]).toMatchObject({ qty: '100', unit_price: '0.1', tracking: 'none' });
@@ -107,7 +107,7 @@ describe('Stock (STK-01..14)', () => {
   });
 
   it('STK-05/06 operations, never negative, reasons required; viewers can only look', async () => {
-    const { c, viewer, ws, catalogue, liquid, add, op, item, loc } = await setup();
+    const { c, viewer, ws, catalog, liquid, add, op, item, loc } = await setup();
     const bin = await loc('Bin');
     const ipa = await liquid('Isopropyl alcohol');
     const lot = (await add({ part_id: ipa.id, qty: '33', unit: 'g', location_id: 'root' })).body.items[0];
@@ -160,9 +160,9 @@ describe('Stock (STK-01..14)', () => {
   });
 
   it('STK-12 history per part and location, filtered by operation; STK-02 item fields', async () => {
-    const { c, ws, catalogue, add, op, loc } = await setup();
+    const { c, ws, catalog, add, op, loc } = await setup();
     const shelf = await loc('Shelf');
-    const glue = await catalogue('CA glue', 'lot');
+    const glue = await catalog('CA glue', 'lot');
     const [g] = (await add({ part_id: glue.id, qty: '5', location_id: 'root' })).body.items;
     await op(g.id, 'move', { to_location_id: shelf.id });
     await op(g.id, 'use-up', { qty: '1', reason: 'fin fillets' });
@@ -178,8 +178,8 @@ describe('Stock (STK-01..14)', () => {
   });
 
   it('STK-14 low stock list and projection; BOM-06 build check', async () => {
-    const { c, ws, catalogue, liquid, designed, add, op } = await setup();
-    const cells = await catalogue('18650 cell');
+    const { c, ws, catalog, liquid, designed, add, op } = await setup();
+    const cells = await catalog('18650 cell');
     await c.patch(inv(ws, `parts/${cells.id}`), { field: 'min_qty', value: '10' });
     const [it] = (await add({ part_id: cells.id, qty: '30', location_id: 'root' })).body.items;
     let s = (await c.get(inv(ws, `parts/${cells.id}/stock`))).body;
@@ -226,8 +226,8 @@ describe('Stock (STK-01..14)', () => {
   });
 
   it('STK-13 another viewer hears about a stock change at once', async () => {
-    const { viewer, ws, catalogue, add } = await setup();
-    const bolts = await catalogue('M6 bolt');
+    const { viewer, ws, catalog, add } = await setup();
+    const bolts = await catalog('M6 bolt');
     const sock = socketFactory(viewer)(`${WS_BASE}/api/workspaces/${ws}/inv/ws`);
     const got: any[] = [];
     sock.addEventListener('message', (e: MessageEvent) => got.push(JSON.parse(String(e.data))));
@@ -241,13 +241,13 @@ describe('Stock (STK-01..14)', () => {
   });
 
   it('INV-06 lists sort by the order asked for; names and places compare naturally', async () => {
-    const { c, ws, catalogue, add, loc } = await setup();
+    const { c, ws, catalog, add, loc } = await setup();
     const shop = await loc('Shop');
     const shelf10 = await loc('Shelf 10', shop.id);
     const shelf2 = await loc('Shelf 2', shop.id);
-    const big = await catalogue('bolt 10');
-    const small = await catalogue('Bolt 9');
-    const anchor = await catalogue('Anchor');
+    const big = await catalog('bolt 10');
+    const small = await catalog('Bolt 9');
+    const anchor = await catalog('Anchor');
     await add({ part_id: big.id, qty: '5', location_id: shelf2.id });
     await add({ part_id: small.id, qty: '50', location_id: shelf10.id });
     await add({ part_id: anchor.id, qty: '1', location_id: shelf10.id });

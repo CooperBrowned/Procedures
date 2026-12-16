@@ -162,9 +162,9 @@ test('audit every page and state', async ({ browser }) => {
   await page.goto(`/w/${ws}/parts/${pack.id}`);
   await shot('part-designed-locked', { full: true });
   await page.goto(`/w/${ws}/parts/${cells.id}`);
-  await shot('part-catalogue', { full: true });
+  await shot('part-catalog', { full: true });
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
-  await shot('part-catalogue-editing', { full: true });
+  await shot('part-catalog-editing', { full: true });
   await page.goto(`/w/${ws}/categories`);
   await shot('categories', { full: true });
 

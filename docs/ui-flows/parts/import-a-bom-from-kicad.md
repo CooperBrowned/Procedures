@@ -6,7 +6,7 @@
 ## Starting point
 
 A KiCad schematic is done. The lead exported **Tools › Generate Bill of Materials** as CSV and wants
-the board's BOM in Procedures, with any missing passives created as catalogue parts.
+the board's BOM in Procedures, with any missing passives created as catalog parts.
 
 ## Today
 
@@ -20,13 +20,13 @@ Start: a team member's `/`. The board must already exist as a designed part
 3. Dialog **Import a KiCad BOM** (`KicadDialog.svelte`): **BOM file (CSV)** → pick the file. A
    preview lists Refs, Qty and what each line **Becomes**: an existing part (matched by MPN, else by
    value and footprint) or **New**.
-4. If any are new: "2 new catalogue parts will be created. Choose their category:" → **Category for
+4. If any are new: "2 new catalog parts will be created. Choose their category:" → **Category for
    new parts** dropdowns.
 5. **Import N lines**. Lines already in the BOM get their qty and ref des replaced; the rest are
    added.
 
 A second, different door: **Parts › ⋯ › Import from CSV…** with **What kind of file: KiCad BOM**
-(`ImportDialog.svelte`, `presets.ts`). That creates catalogue parts only, one per value and
+(`ImportDialog.svelte`, `presets.ts`). That creates catalog parts only, one per value and
 footprint. Its hint says quantities aren't imported, but not where a board's BOM import lives.
 
 **Taps:** 9 (search, result, Edit, Import from KiCad, file, 2 category dropdowns = 4, Import) ·

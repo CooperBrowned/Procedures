@@ -37,7 +37,7 @@ Start: a team member's `/`. Find the part: top-bar search → tap it (2 taps).
   child shows a "Draft revision" tag but nothing says it will block locking.
 - **Veteran:** after picking a part, focus stays in the picker, not the new line's quantity, so
   each line is pick → mouse to qty → type → mouse back.
-- **Phone:** the table collapses into labelled rows; usable for a look, cramped for editing (fine,
+- **Phone:** the table collapses into labeled rows; usable for a look, cramped for editing (fine,
   it's desktop work).
 
 ## Proposed
@@ -62,7 +62,7 @@ line, keyboard only for a veteran
 - **Someone else editing:** the lease note, inputs disabled; keep as today.
 - **Empty:** "No lines yet. Add parts below, or import a KiCad BOM." shown to editors even outside
   edit mode, with both buttons.
-- **Catalogue part:** no BOM section (correct).
+- **Catalog part:** no BOM section (correct).
 - **Offline:** needs a connection.
 
 ## Changes needed

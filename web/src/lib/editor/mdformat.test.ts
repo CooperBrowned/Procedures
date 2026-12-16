@@ -4,7 +4,7 @@ import { applyFormat, continueList } from './mdformat';
 const at = (t: string, s: number, e: number, f: Parameters<typeof applyFormat>[3]) => applyFormat(t, s, e, f);
 
 describe('Markdown shortcuts', () => {
-  it('bolds, italicises and unwraps', () => {
+  it('bolds, italicizes and unwraps', () => {
     expect(at('make it red', 8, 11, 'bold')).toEqual({ text: 'make it **red**', start: 10, end: 13 });
     const b = at('make it **red**', 10, 13, 'bold');
     expect(b.text).toBe('make it red');

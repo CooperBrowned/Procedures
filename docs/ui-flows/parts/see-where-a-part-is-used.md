@@ -51,7 +51,7 @@ Both sections exist only when there's something in them. Where-used is one level
 
 - **Viewer:** sees the same lists.
 - **Void or obsolete parent:** shown with its tag, so a dead assembly doesn't cause alarm.
-- **Mix:** a mix that uses the part appears as a parent, labelled **Mix** (TRC-01 includes mixes).
+- **Mix:** a mix that uses the part appears as a parent, labeled **Mix** (TRC-01 includes mixes).
 - **Offline:** needs a connection; say so.
 - **Phone:** the header line matters most here; avoids scrolling.
 

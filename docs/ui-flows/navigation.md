@@ -63,7 +63,7 @@ What a person opening the app wants first, in this order:
 
 1. **Continue where you left off**: open runs you worked on (from the server, so a phone and a
    laptop agree), plus drafts you're editing, which open straight into the editor.
-2. **Assigned to me**: your open runs from **every** workspace, each labelled with its workspace when
+2. **Assigned to me**: your open runs from **every** workspace, each labeled with its workspace when
    it isn't the current one. Assignments shouldn't hide behind a switch.
 3. **Needs attention**: low stock, overdue runs, runs with problems reported, and once a year "It's
    2027; part numbers still say 26". Shown only when there's something.
@@ -120,7 +120,7 @@ else.
 ## 7. Offline
 
 Pages that need a connection (inventory, completing runs that use stock) say so on the button
-itself, greyed with "Needs a connection", instead of failing after you tap.
+itself, grayed with "Needs a connection", instead of failing after you tap.
 
 ## 8. What changes from today
 

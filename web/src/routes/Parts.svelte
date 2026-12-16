@@ -168,7 +168,7 @@
             <select value={kind} onchange={(e) => setParam('kind', (e.currentTarget as HTMLSelectElement).value || null)}>
               <option value="">All kinds</option>
               <option value="designed">Designed</option>
-              <option value="catalogue">Catalogue</option>
+              <option value="catalogue">Catalog</option>
               <option value="raw">Raw material</option>
               <option value="recipe">Recipe</option>
             </select>

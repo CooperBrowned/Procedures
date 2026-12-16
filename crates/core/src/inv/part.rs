@@ -68,7 +68,7 @@ pub struct Placed {
     pub category_id: String,
 }
 
-/// A catalogue part's number, and where it was first filed (older parts: one per IPN-09 re-filing,
+/// A catalog part's number, and where it was first filed (older parts: one per IPN-09 re-filing,
 /// back when the category was part of the number).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Filing {
@@ -158,7 +158,7 @@ pub struct Void {
 }
 
 /// A part as the Workspace DO stores it. Revision-scoped fields of designed parts live on
-/// [`Revision`]; catalogue parts keep them here (they have no revisions).
+/// [`Revision`]; catalog parts keep them here (they have no revisions).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Part {
     pub id: String,
@@ -192,11 +192,11 @@ pub struct Part {
     /// parts stored before it existed until they're renumbered (see [`Part::filed`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub category: Option<Placed>,
-    /// Catalogue and material only.
+    /// Catalog and material only.
     pub filings: Vec<Filing>,
     /// Designed only, oldest first.
     pub revisions: Vec<Revision>,
-    /// Catalogue parts' own copies of the revision-scoped fields.
+    /// Catalog parts' own copies of the revision-scoped fields.
     pub description: String,
     pub form: Form,
     pub factors: Factors,
@@ -234,7 +234,7 @@ pub enum PartError {
     Locked(String),
     #[error("Rev {0} is still a draft; lock or abandon it before starting another")]
     DraftExists(String),
-    #[error("catalogue parts don't have revisions")]
+    #[error("catalog parts don't have revisions")]
     NoRevisions,
     #[error("no such revision")]
     UnknownRevision,
@@ -272,7 +272,7 @@ fn describe_blocker(b: &LockBlocker) -> String {
 }
 
 /// PART-05: the suggested tracking mode for a new part.
-/// PART-02, RAW-15: the one unit form each kind has. A designed or catalogue part is counted in
+/// PART-02, RAW-15: the one unit form each kind has. A designed or catalog part is counted in
 /// whole items; a recipe is a liquid; raw material is pieces of a shape, or a liquid (or
 /// filament, RAW-17: see [`form_allowed`]).
 pub fn required_form(kind: Kind, is_mix: bool, shape: Option<super::raw::Shape>) -> super::units::Form {
@@ -298,7 +298,7 @@ fn check_form(kind: Kind, is_mix: bool, shape: Option<super::raw::Shape>, form: 
     Err(PartError::BadValue(
         match (kind, is_mix) {
             (Kind::Designed, true) => "a recipe is a liquid",
-            (Kind::Catalogue, _) => "a catalogue part is counted in whole items; a liquid is a raw material",
+            (Kind::Catalogue, _) => "a catalog part is counted in whole items; a liquid is a raw material",
             (Kind::Raw, _) => "a raw material's form is fixed by its shape",
             (Kind::Designed, false) => "a designed part is counted in whole items",
         }
@@ -419,7 +419,7 @@ pub fn create(
         return Err(PartError::MixTracking);
     }
     // RAW-01/02: raw material has a shape and is counted in pieces, or is a liquid (RAW-15);
-    // either way it's always lot-tracked. PART-02: designed and catalogue parts are counted in
+    // either way it's always lot-tracked. PART-02: designed and catalog parts are counted in
     // whole items, and a recipe is a liquid.
     let (form, tracking) = match (new.kind, new.shape) {
         (Kind::Raw, None) if !matches!(new.form, super::units::Form::Liquid | super::units::Form::Filament) => {
@@ -692,7 +692,7 @@ impl Part {
     }
 
     /// PART-15/17/18: lock a draft; the previous locked revision becomes superseded. The
-    /// caller passes the workspace catalogue (with this part in it) for the BOM checks.
+    /// caller passes the workspace catalog (with this part in it) for the BOM checks.
     pub fn lock(&mut self, cat: &dyn Catalog, tree: &YearTree, rev_id: &str) -> Result<(), PartError> {
         self.not_void()?;
         let rev = self.revision(rev_id).ok_or(PartError::UnknownRevision)?;
@@ -966,13 +966,13 @@ impl Part {
                 let list = self.check_former_ipns(list)?;
                 ser(to_value(std::mem::replace(&mut self.former_ipns, list)))?
             }
-            // Catalogue parts keep the revision-scoped fields on the part and they stay editable.
+            // Catalog parts keep the revision-scoped fields on the part and they stay editable.
             "description" => {
                 ser(to_value(std::mem::replace(&mut self.description, text(&value, MAX_DESCRIPTION_CHARS, "the description")?)))?
             }
             "form" => {
                 let form: super::units::Form = serde_json::from_value(value).map_err(|_| bad("unknown unit form"))?;
-                // PART-02: a catalogue part is counted (one made before keeps its form until changed).
+                // PART-02: a catalog part is counted (one made before keeps its form until changed).
                 check_form(self.kind, false, self.shape, form)?;
                 ser(to_value(std::mem::replace(&mut self.form, form)))?
             }
@@ -1116,7 +1116,7 @@ impl Part {
         Ok(())
     }
 
-    /// PART-11: the price per pack at the preferred listing's minimum order (catalogue default).
+    /// PART-11: the price per pack at the preferred listing's minimum order (catalog default).
     pub fn listing_price(&self) -> Option<Qty> {
         let l = self.suppliers.iter().find(|l| l.preferred).or(self.suppliers.first())?;
         let at = l.moq.unwrap_or(Qty::whole(1));
@@ -1153,7 +1153,7 @@ pub enum PriceSource {
 }
 
 /// Whether a field lives on the part (always editable, PART-16) or on a revision (frozen by
-/// its lock, PART-15; catalogue parts keep these on the part and they stay editable).
+/// its lock, PART-15; catalog parts keep these on the part and they stay editable).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FieldScope {
@@ -1397,7 +1397,7 @@ mod tests {
     }
 
     #[test]
-    fn ipn_02_catalogue_part_and_counter_exhaustion() {
+    fn ipn_02_catalog_part_and_counter_exhaustion() {
         let mut n = new(Kind::Catalogue);
         n.tracking = Tracking::None;
         let (p, _) = create(&scheme(), &tree(27), 7, n.clone(), "p".into(), "r".into()).unwrap();
@@ -1460,7 +1460,7 @@ mod tests {
         assert_eq!(p.former_ipns[1].revision_id.as_deref(), Some("r2"));
         assert_eq!(p.category, Some(Placed { year: 26, category_id: "AV".into() }), "its latest locked revision's");
         assert!(!p.renumber(&scheme()).changed, "only once");
-        // A catalogue part re-filed in two years: one number, both old ones kept.
+        // A catalog part re-filed in two years: one number, both old ones kept.
         let mut n = new(Kind::Catalogue);
         n.tracking = Tracking::None;
         let (mut c, _) = create(&scheme(), &tree(27), 7, n, "c".into(), "r".into()).unwrap();
@@ -1658,7 +1658,7 @@ mod tests {
         assert!(matches!(cat_part.check_field("bom", None, false), Err(PartError::NotForKind(..))));
         assert_eq!(cat_part.check_field("tracking", None, true).unwrap_err(), PartError::TrackingHasStock);
         assert_eq!(cat_part.check_field("mpn", None, false), Ok(FieldScope::Part));
-        assert!(matches!(cat_part.check_field("colour", None, false), Err(PartError::UnknownField(_))));
+        assert!(matches!(cat_part.check_field("color", None, false), Err(PartError::UnknownField(_))));
         let (designed, _) = create(&scheme(), &tree(27), 8, new(Kind::Designed), "d".into(), "dr".into()).unwrap();
         assert!(matches!(designed.check_field("mpn", None, false), Err(PartError::NotForKind(..))));
         assert_eq!(designed.check_field("description", None, false).unwrap_err(), PartError::UnknownRevision);
@@ -1687,7 +1687,7 @@ mod tests {
         p.apply_field("lead_days", None, json!("14"), false).unwrap();
     }
 
-    /// PART-02, RAW-15: designed and catalogue parts are counted, a recipe is a liquid, and raw
+    /// PART-02, RAW-15: designed and catalog parts are counted, a recipe is a liquid, and raw
     /// material is pieces of a shape or a liquid.
     #[test]
     fn part_02_each_kind_has_its_form() {
@@ -1698,7 +1698,7 @@ mod tests {
         assert!(bad(create(&scheme(), &tree(27), 1, n.clone(), "p".into(), "r".into())));
         n.is_mix = true;
         n.tracking = Tracking::None;
-        assert!(bad(create(&scheme(), &tree(27), 1, n.clone(), "p".into(), "r".into())), "a recipe isn't measured in metres");
+        assert!(bad(create(&scheme(), &tree(27), 1, n.clone(), "p".into(), "r".into())), "a recipe isn't measured in meters");
         n.form = Form::Liquid;
         let (mut mix, _) = create(&scheme(), &tree(27), 1, n, "p".into(), "r".into()).unwrap();
         assert!(matches!(mix.apply_field("form", Some("r"), json!("count"), false), Err(PartError::BadValue(_))));
@@ -1710,7 +1710,7 @@ mod tests {
         c.tracking = Tracking::None;
         for f in [Form::Length, Form::Area, Form::Liquid] {
             c.form = f;
-            assert!(bad(create(&scheme(), &tree(27), 3, c.clone(), "c".into(), "r".into())), "catalogue {f:?}");
+            assert!(bad(create(&scheme(), &tree(27), 3, c.clone(), "c".into(), "r".into())), "catalog {f:?}");
         }
         c.form = Form::Count;
         let (mut cat, _) = create(&scheme(), &tree(27), 3, c, "c".into(), "r".into()).unwrap();

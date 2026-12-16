@@ -19,7 +19,7 @@ pub const MAX_OUTPUTS: usize = 20;
 pub struct BomLine {
     pub id: String,
     pub child_part_id: String,
-    /// Pinned revision; required for designed children, absent for catalogue ones (BOM-01/02).
+    /// Pinned revision; required for designed children, absent for catalog ones (BOM-01/02).
     pub child_revision_id: Option<String>,
     /// Per one canonical unit of the parent, in the child's canonical unit.
     pub qty: Qty,
@@ -94,7 +94,7 @@ fn bom_of<'a>(cat: &'a dyn Catalog, key: &Key) -> &'a [BomLine] {
     }
 }
 
-/// The BOM lines of a key (a revision's; empty for catalogue parts).
+/// The BOM lines of a key (a revision's; empty for catalog parts).
 pub fn bom_lines<'a>(cat: &'a dyn Catalog, key: &Key) -> &'a [BomLine] {
     bom_of(cat, key)
 }
@@ -117,7 +117,7 @@ pub enum BomError {
     UnknownPart(String),
     #[error("{0} is a designed part, so its line must name a revision")]
     NeedsRevision(String),
-    #[error("{0} is a catalogue part, so its line can't name a revision")]
+    #[error("{0} is a catalog part, so its line can't name a revision")]
     NoRevisionAllowed(String),
     #[error("a recipe can't be made as an output: it never holds stock")]
     MixOutput,
@@ -181,7 +181,7 @@ fn check_line(cat: &dyn Catalog, l: &BomLine) -> Result<(), BomError> {
 }
 
 /// BOM-01/BOM-03: line rules, no cycle through the part itself, depth ≤ 16. `bom` is the
-/// (possibly draft) BOM of `part_id` being checked; deeper levels come from the catalogue.
+/// (possibly draft) BOM of `part_id` being checked; deeper levels come from the catalog.
 pub fn check_structure(cat: &dyn Catalog, part_id: &str, bom: &[BomLine]) -> Result<(), BomError> {
     if bom.len() > MAX_LINES {
         return Err(BomError::TooManyLines);
@@ -604,7 +604,7 @@ mod tests {
         RevInfo { letter: letter.into(), locked, inactive: false, superseded_by: None, bom }
     }
 
-    /// Grain (designed, serial) = 1.2 kg propellant mix + 1 liner (catalogue, lot).
+    /// Grain (designed, serial) = 1.2 kg propellant mix + 1 liner (catalog, lot).
     /// Mix (per g) = 0.68 g AP + 0.32 g HTPB. Rocket = 1 avionics bay (serial) + 4 grains.
     fn catalog() -> MemCatalog {
         let mut c = MemCatalog::default();

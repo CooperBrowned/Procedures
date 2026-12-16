@@ -1,4 +1,4 @@
-# Add a part we buy (catalogue part)
+# Add a part we buy (catalog part)
 
 **Who:** lead / author, sometimes team member (editor) · **How often:** weekly, in bursts ·
 **Device:** desktop mostly · **Requirements:** PART-01..05, PART-07..09, IPN-10, PART-06
@@ -14,12 +14,12 @@ Start: a team member's `/` (Home, titled **Personal**, error where the procedure
 
 1. **Workspaces** tab → the workspace → **Parts** (small link under the name). 3 taps.
 2. **New part** (editors and admins only) opens the **New part** dialog (`NewPartDialog.svelte`).
-3. **Kind**: tap **Catalogue**. The default is **Designed**. What each means is only in a tooltip.
+3. **Kind**: tap **Catalog**. The default is **Designed**. What each means is only in a tooltip.
 4. **Name**.
 5. **Category**: cascading dropdowns, one per level (`CategoryPicker.svelte`). The number appears:
    "Will be **C00001 · 26GCH**". If the list was filtered to a leaf, it's pre-picked.
 6. If the category has templates, **Parameters this category asks for (optional)**.
-7. No unit form: a catalogue part is counted (PART-02). A bought liquid is a **Raw material**, chosen as **Liquid** beside the shapes (RAW-15).
+7. No unit form: a catalog part is counted (PART-02). A bought liquid is a **Raw material**, chosen as **Liquid** beside the shapes (RAW-15).
 8. **Manufacturer**, **Manufacturer part number**.
 9. Optional: **Mix** checkbox; **Tracking** (collapsed, with "It expires, or it’s flight-critical"
    and **Source**).
@@ -30,9 +30,9 @@ Start: a team member's `/` (Home, titled **Personal**, error where the procedure
 
 ## Problems
 
-- **New user:** "Designed / Catalogue" is our jargon, explained only in tooltips, which phones never
+- **New user:** "Designed / Catalog" is our jargon, explained only in tooltips, which phones never
   show. The default is Designed, though most parts in a shop are bought.
-- **New user:** the **Mix** checkbox shows for catalogue parts, but a mix is a designed thing
+- **New user:** the **Mix** checkbox shows for catalog parts, but a mix is a designed thing
   (PART-03).
 - **New user:** nothing warns when the MPN is already a part here, so duplicates are easy. Numbers
   are never reused, so a duplicate can only be voided.
@@ -43,7 +43,7 @@ Start: a team member's `/` (Home, titled **Personal**, error where the procedure
 ## Proposed
 
 1. **Parts** tab → **New part**. 2 taps.
-2. Kind as two labelled choices with the explanation visible: **Bought** ("catalogue part:
+2. Kind as two labeled choices with the explanation visible: **Bought** ("catalog part:
    manufacturer and MPN, no revisions") and **Made here** ("designed part: revisions and a BOM").
    The last kind used on this device is preselected.
 3. For Bought: **Name**, **Manufacturer**, **MPN** first. If the MPN matches an existing part, an
@@ -72,7 +72,7 @@ batches ([import-parts-from-csv.md](import-parts-from-csv.md)).
 
 - [ ] Kind labels and visible help; remember last category per device (never the kind)
   (`web/src/lib/inventory/NewPartDialog.svelte`).
-- [ ] Hide **Mix** for catalogue parts (`NewPartDialog.svelte`).
+- [ ] Hide **Mix** for catalog parts (`NewPartDialog.svelte`).
 - [ ] Same-MPN warning (needs a lookup on the parts list API, `api.ts`).
 - [ ] Optional supplier section in the dialog (create then save suppliers in one go).
 - [ ] **Create and add another**.

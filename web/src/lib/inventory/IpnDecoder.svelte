@@ -2,7 +2,7 @@
   import { childrenOf, pathOf, type Category, type Scheme, type YearTree } from './api';
 
   // IPN-12: "How to read our part numbers", drawn from a year's tree: an annotated example IPN
-  // and the code table of every level. Self-contained SVG (fixed colours, white background) so
+  // and the code table of every level. Self-contained SVG (fixed colors, white background) so
   // the download looks the same anywhere. All text goes in as text nodes (SEC-03).
   let { scheme, tree, workspaceName }: { scheme: Scheme; tree: YearTree; workspaceName: string } = $props();
 
@@ -30,7 +30,7 @@
   const segments = $derived.by((): Seg[] => {
     const m = scheme.raw_letter ?? 'M';
     const segs: Seg[] = [
-      { text: scheme.designed_letter, label: 'Kind', detail: `${scheme.designed_letter} = designed (has revisions), ${scheme.catalogue_letter} = catalogue (bought as-is), ${scheme.mix_letter ?? 'R'} = recipe or mixture (never stocked), ${m} = material (its pieces are filed instead: ${m}00005 · 27CAS · LT3-1); procedures are numbered the same way with ${scheme.procedure_letter ?? 'P'} (${scheme.procedure_letter ?? 'P'}${'1'.padStart(scheme.number_width, '0')}A, and its runs ${scheme.procedure_letter ?? 'P'}${'1'.padStart(scheme.number_width, '0')}A RN3)`, color: color(0) },
+      { text: scheme.designed_letter, label: 'Kind', detail: `${scheme.designed_letter} = designed (has revisions), ${scheme.catalogue_letter} = catalog (bought as-is), ${scheme.mix_letter ?? 'R'} = recipe or mixture (never stocked), ${m} = material (its pieces are filed instead: ${m}00005 · 27CAS · LT3-1); procedures are numbered the same way with ${scheme.procedure_letter ?? 'P'} (${scheme.procedure_letter ?? 'P'}${'1'.padStart(scheme.number_width, '0')}A, and its runs ${scheme.procedure_letter ?? 'P'}${'1'.padStart(scheme.number_width, '0')}A RN3)`, color: color(0) },
       { text: '1'.padStart(scheme.number_width, '0'), label: 'Part number', detail: 'unique in the workspace, never reused; it stays when the part moves category', color: color(5) },
       { text: 'A', label: 'Revision', detail: 'designed parts only: A, B, … Z, AA …; others end at the number', color: color(6) },
       { text: ' · ', label: '', detail: '', color: '#888888' },
@@ -51,7 +51,7 @@
       return out;
     });
   });
-  const labelled = $derived(placed.filter((s) => s.label));
+  const labeled = $derived(placed.filter((s) => s.label));
 
   const tables = $derived(
     tree.level_widths.map((w, i) => ({
@@ -66,7 +66,7 @@
   const TOP = 70;
   const LABEL_Y0 = TOP + 50;
   const LABEL_STEP = 40;
-  const tablesY = $derived(LABEL_Y0 + labelled.length * LABEL_STEP + 30);
+  const tablesY = $derived(LABEL_Y0 + labeled.length * LABEL_STEP + 30);
   const COL_W = 300;
   const ROW_H = 20;
   // Labels are estimated at 7 px a character; the tables take a column per level.
@@ -98,8 +98,8 @@
         <text x={s.x + j * CW + CW / 2} y={TOP + 24} text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="30" font-weight="700" fill={s.color}>{ch}</text>
       {/each}
     {/each}
-    {#each labelled as s, i (i)}
-      {@const y = LABEL_Y0 + (labelled.length - 1 - i) * LABEL_STEP}
+    {#each labeled as s, i (i)}
+      {@const y = LABEL_Y0 + (labeled.length - 1 - i) * LABEL_STEP}
       <rect x={s.x + 2} y={TOP + 32} width={s.w - 4} height="3" fill={s.color} />
       <line x1={s.x + 6} y1={TOP + 35} x2={s.x + 6} y2={y - 4} stroke={s.color} stroke-width="1.5" />
       <text x={s.x + 14} y={y} font-size="14" font-weight="700" fill={s.color}>{s.label}</text>

@@ -163,7 +163,7 @@ fn render_node(out: &mut String, heading: &str, node: &Node, links: &ImageLinks,
 
 /// JSON string syntax is valid YAML double-quoted syntax for everything JSON emits.
 fn quote(s: &str) -> String {
-    serde_json::to_string(s).expect("strings serialise")
+    serde_json::to_string(s).expect("strings serialize")
 }
 
 fn one_line(s: &str) -> String {
@@ -428,7 +428,7 @@ pub fn parse(input: &str, mut new_id: impl FnMut() -> String) -> Result<Imported
 
     let mut content = RevisionContent { make: None, steps };
     if p.errors.is_empty() {
-        if let Err(e) = content.validate_and_normalise() {
+        if let Err(e) = content.validate_and_normalize() {
             let line = match &e {
                 RevisionError::TooDeep(id)
                 | RevisionError::DuplicateId(id)
@@ -722,7 +722,7 @@ mod tests {
             extra: vec![],
         };
         let mut content = RevisionContent { make: None, steps: vec![s1, s2, s3] };
-        content.validate_and_normalise().unwrap();
+        content.validate_and_normalize().unwrap();
         (meta, content)
     }
 
@@ -785,14 +785,14 @@ mod tests {
 
     #[test]
     fn exp_06_malformed_input_reports_line_numbers() {
-        let md = "---\nformat: procedures/v2\nkind: revision\nprocedure: \"X\"\n---\n\n# X — Rev A\n\nstray text\n## 2. Wrong number\n\n```verify\n- type: number\n  label: \"N\"\n  min: abc\n  colour: red\n- type: dial\n```\nafter block\n### 3.1 Orphan\n";
+        let md = "---\nformat: procedures/v2\nkind: revision\nprocedure: \"X\"\n---\n\n# X — Rev A\n\nstray text\n## 2. Wrong number\n\n```verify\n- type: number\n  label: \"N\"\n  min: abc\n  color: red\n- type: dial\n```\nafter block\n### 3.1 Orphan\n";
         let e = parse(md, ids()).unwrap_err();
         let lines: Vec<(usize, &str)> = e.iter().map(|e| (e.line, e.message.as_str())).collect();
         assert!(lines.iter().any(|(l, m)| *l == 2 && m.contains("unsupported format")), "{lines:?}");
         assert!(lines.iter().any(|(l, _)| *l == 9), "{lines:?}");
         assert!(lines.iter().any(|(l, m)| *l == 10 && m.contains("expected step 1")), "{lines:?}");
         assert!(lines.iter().any(|(l, m)| *l == 15 && m.contains("not a number")), "{lines:?}");
-        assert!(lines.iter().any(|(l, m)| *l == 16 && m.contains("colour")), "{lines:?}");
+        assert!(lines.iter().any(|(l, m)| *l == 16 && m.contains("color")), "{lines:?}");
         assert!(lines.iter().any(|(l, m)| *l == 17 && m.contains("dial")), "{lines:?}");
         assert!(lines.iter().any(|(l, m)| *l == 19 && m.contains("after the verify")), "{lines:?}");
         assert!(lines.iter().any(|(l, m)| *l == 20 && m.contains("not under step")), "{lines:?}");
@@ -883,7 +883,7 @@ mod tests {
             n.instructions = text.clone();
             n.title = title;
             let mut content = RevisionContent { make: None, steps: vec![n] };
-            prop_assume!(content.validate_and_normalise().is_ok());
+            prop_assume!(content.validate_and_normalize().is_ok());
             let meta = ExportMeta { kind: "revision".into(), procedure: "P".into(), revision: "A".into(), ..Default::default() };
             let md = render(&meta, &content, &ImageLinks::default(), &Extras::default());
             let imported = parse(&md, ids()).map_err(|e| TestCaseError::fail(format!("{e:?}\n{md}")))?;

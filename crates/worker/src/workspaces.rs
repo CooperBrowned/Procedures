@@ -508,7 +508,7 @@ pub async fn create_invite(req: Request, env: &Env, id: &str) -> Result<Response
     if ws.personal {
         return Err(ApiError::bad_request("your personal workspace can't have other members"));
     }
-    let domain = body.domain.and_then(|d| procedures_core::access::normalise_domain(&d));
+    let domain = body.domain.and_then(|d| procedures_core::access::normalize_domain(&d));
     let link = InviteLink {
         role: role_param(&body.role)?,
         expires_ms: body.expires_ms,

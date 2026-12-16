@@ -37,7 +37,7 @@ There is no comparison between revisions.
 ## Proposed
 
 1. **Procedures** tab → the procedure. **Revisions** shows each row as "Rev B · Locked 3 Dec by Ana ·
-   12 runs", inactive ones greyed with the reason for a letter gap (REV-03).
+   12 runs", inactive ones grayed with the reason for a letter gap (REV-03).
 2. Tap a revision. Next to the switcher: **Compare with Rev A** (the previous locked one), showing
    steps added, removed and changed, with changed text highlighted.
 3. **Activity** stays at the bottom, with a filter (**Revisions**, **Runs**, **Sharing**).

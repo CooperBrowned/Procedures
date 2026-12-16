@@ -96,7 +96,7 @@ procedures changed since), **Mark done**, **Cancel** (asks what to do with its o
 2. For each line: **in stock** (enough on hand, Q3) → done, no task. **Designed** (or preferred
    *make*) → a **make** task with the procedure whose locked revision outputs that part revision
    (if several do, the one used most recently; you can pick another). Runs needed = ⌈quantity ÷
-   that procedure's output per run⌉. **Catalogue / raw / preferred buy** → a **buy** task with the
+   that procedure's output per run⌉. **Catalog / raw / preferred buy** → a **buy** task with the
    preferred supplier's lead time.
 3. **Schedule backwards** from the due date: a task ends when its parent starts; a make task lasts
    the part's **lead time** (elapsed days, curing and waiting included) if it has one, else its
@@ -108,7 +108,7 @@ procedures changed since), **Mark done**, **Cancel** (asks what to do with its o
 4. The plan is **saved** with the goal (a snapshot), so a later BOM edit doesn't silently change
    it. The goal says "The BOM changed since this was planned" with **Re-plan**.
 
-Not in the first version (noted so it isn't designed out): people's capacity and levelling (two
+Not in the first version (noted so it isn't designed out): people's capacity and leveling (two
 tasks for one person on the same day just overlap), holidays, dependencies other than the BOM,
 splitting a task across several people, sharing stock fairly between goals (Q3).
 
@@ -143,7 +143,7 @@ Bigger than categories + folder removal, smaller than inventory. Four steps, eac
 - **Q4** Lead time is elapsed time (bought: the supplier's; made: the part's own, when given);
   build time is hands-on hours. The calendar is 7-day weeks of 8 hours, used only to turn build
   hours into days when a made part has no lead time. Hands-on hours are also shown per task (and
-  totalled per owner), so a later version can warn when one person has too much on a day.
+  totaled per owner), so a later version can warn when one person has too much on a day.
 - **Q5** Runs are created only when you tap **Create runs**.
 - **Q6** Bought parts are buy tasks with an order-by date and **Mark ordered**; no purchasing.
 - **Q7** No goals inside goals in the first version.

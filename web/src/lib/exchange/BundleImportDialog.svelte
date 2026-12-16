@@ -7,7 +7,7 @@
   import { readBundle, uploadPhotos } from './bundle';
 
   // TRC-07: import a part bundle. Each new part gets a number here and needs a category;
-  // catalogue parts already here (same MPN) are used instead of copied.
+  // catalog parts already here (same MPN) are used instead of copied.
   let { open = $bindable(false), workspaceId, tree }: { open: boolean; workspaceId: string; tree: TreeResponse } = $props();
 
   let bundle = $state<Bundle | null>(null);
