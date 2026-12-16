@@ -4,7 +4,7 @@
   import { connection } from '../connection.svelte';
   import LabelDialog from '../labels/LabelDialog.svelte';
   import { router } from '../router.svelte';
-  import { inventory, locationOptions, pathOf, type Location, type Part, type StockItem, type YearTree } from './api';
+  import { amountText, hasContainers, inventory, locationOptions, pathOf, spoolGrams, type Location, type Part, type StockItem, type YearTree } from './api';
   import PieceFiling from './PieceFiling.svelte';
   import LocationSelect from './LocationSelect.svelte';
   import { lastFiling, recentLocations, useFiling, useLocation, useStockPart } from './remember';
@@ -61,6 +61,20 @@
   const shape = $derived(part.kind === 'raw' ? (part.shape ?? null) : null);
   // RAW-15: a liquid material has no shape, but its lots are filed like pieces.
   const material = $derived(part.kind === 'raw');
+  // RAW-15/17: a liquid, or flight-critical filament, comes in containers measured one by one:
+  // how many, and what each holds; each is its own lot. RAW-18: each with its empty weight.
+  const contain = $derived(hasContainers(part));
+  const filament = $derived(part.form === 'filament');
+  const what = $derived(filament ? 'spool' : 'container');
+  let containers = $state('1');
+  let tare = $state('');
+  const count = $derived(contain ? (mode === 'packs' ? Number(packs) : Number(containers)) : 1);
+  // STK-09: the lots they'll get, `LT4` or `LT4 to LT6`.
+  const lots = $derived.by(() => {
+    const m = /^(\D*)(\d+)$/.exec(next ?? '');
+    if (!m || !contain || !(count > 1) || !Number.isInteger(count)) return next;
+    return `${next} to ${m[1]}${Number(m[2]) + count - 1}`;
+  });
   let sizeMm = $state<Record<string, string | null>>({});
   // RAW-12: a material has no category, so its pieces are filed when added (its default if it
   // has one, RAW-13, else last time's on this device), and optionally reserved for that category.
@@ -78,7 +92,12 @@
       revision = locked.at(-1)?.id ?? '';
       mode = 'amount';
       qty = packs = total = supplier = supplierLot = expiry = notes = error = '';
-      qtyUnit = '';
+      // RAW-17: filament is entered in spools unless another unit is typed; a flight-critical
+      // spool (a container) holds a full spool's worth, in kg, so it doesn't read "1 spools".
+      qtyUnit = filament ? (contain ? 'kg' : 'spools') : '';
+      if (filament && contain) qty = String(spoolGrams(part) / 1000);
+      containers = '1';
+      tare = part.tare ?? '';
       listing = part.suppliers.find((s) => s.preferred)?.id ?? part.suppliers[0]?.id ?? '';
       added = null;
       resets++;
@@ -122,6 +141,8 @@
         part_id: part.id,
         revision_id: part.kind === 'designed' ? revision : null,
         ...(mode === 'amount' ? { qty: qty.trim(), unit: qtyUnit.trim() } : { listing_id: listing, packs: packs.trim() }),
+        ...(contain && mode === 'amount' ? { containers: containers.trim() || '1' } : {}),
+        ...(contain && tare.trim() ? { tare: tare.trim() } : {}),
         total_paid: total.trim() || undefined,
         name: itemName.trim() || undefined,
         supplier: supplier.trim() || undefined,
@@ -150,8 +171,8 @@
     {@const first = added.items[0]}
     <div class="stack">
       <p role="status">
-        Added {shape ? `${total} piece${total === 1 ? '' : 's'}` : added.items.length > 1 ? `${added.items.length} items (${total}${unit === 'ea' ? '' : ` ${unit}`})` : `${first?.qty ?? ''}${unit === 'ea' ? '' : ` ${unit}`}`} of
-        <strong>{part.name}</strong>{first?.size ? `, ${first.qty === '1' ? '' : 'each '}${sizeText(first.size)},` : ''}{added.where ? ` to ${added.where}` : ''}{first?.lot ? ` · lot ${first.lot}` : ''}{first?.serial ? ` · serial ${first.serial}${added.items.length > 1 ? ` to ${added.items.at(-1)?.serial}` : ''}` : ''}.
+        Added {shape ? `${total} piece${total === 1 ? '' : 's'}` : contain && added.items.length > 1 ? `${added.items.length} ${what}s, each ${amountText(first?.qty ?? '', unit, part)},` : added.items.length > 1 ? `${added.items.length} items (${amountText(String(total), unit, part)})` : amountText(first?.qty ?? '', unit, part)} of
+        <strong>{part.name}</strong>{first?.size ? `, ${first.qty === '1' ? '' : 'each '}${sizeText(first.size)},` : ''}{added.where ? ` to ${added.where}` : ''}{first?.lot ? ` · lot${added.items.length > 1 ? 's' : ''} ${first.lot}${added.items.length > 1 ? ` to ${added.items.at(-1)?.lot}` : ''}` : ''}{first?.serial ? ` · serial ${first.serial}${added.items.length > 1 ? ` to ${added.items.at(-1)?.serial}` : ''}` : ''}.
       </p>
       <div class="row wrap dialog-actions">
         <button class="button" onclick={() => (labelsOpen = true)}>Print label{added.items.length > 1 ? 's' : ''}</button>
@@ -194,7 +215,8 @@
         <label>Pieces <input class="short" bind:value={qty} inputmode="numeric" required placeholder="1" /></label>
       {:else if mode === 'amount'}
         <div class="row">
-          <label class="grow">Quantity <input bind:value={qty} inputmode="decimal" required placeholder={part.tracking === 'serial' ? 'Number of units' : ''} /></label>
+          {#if contain}<label>{filament ? 'Spools' : 'Containers'} <input class="short" bind:value={containers} inputmode="numeric" required data-testid="containers" /></label>{/if}
+          <label class="grow">{contain ? `Each ${what} holds` : 'Quantity'} <input bind:value={qty} inputmode="decimal" required placeholder={part.tracking === 'serial' ? 'Number of units' : ''} /></label>
           <!-- Counted parts with a unit mass can be entered by weight in g (count-stock.md). -->
           {#if unit !== 'ea' || part.factors?.unit_mass}<label>Unit <input class="short" bind:value={qtyUnit} placeholder={unit} title={unit === 'ea' ? 'ea, or g to enter it by weight' : undefined} /></label>{/if}
         </div>
@@ -209,9 +231,13 @@
           <label>Packs <input class="short" bind:value={packs} inputmode="decimal" required /></label>
         </div>
       {/if}
+      {#if contain}
+        <label>Empty {what} weight (g) <input class="short" bind:value={tare} inputmode="decimal" placeholder="Optional" data-testid="add-tare" /></label>
+        <span class="small muted">{mode === 'packs' ? `Each pack is a ${what} of its own. ` : ''}Lets each be counted by weighing it whole{part.tare ? '; filled in from the material' : ''}.</span>
+      {/if}
       {#if next}
         <p class="small muted">
-          {#if part.tracking === 'serial'}Serial numbers start at <strong class="mono">{next}</strong>. They continue across revisions and never restart.{:else}This becomes lot <strong class="mono">{next}</strong>.{/if}
+          {#if part.tracking === 'serial'}Serial numbers start at <strong class="mono">{next}</strong>. They continue across revisions and never restart.{:else if contain && lots !== next}These become lots <strong class="mono">{lots}</strong>, one per {what}.{:else}This becomes lot <strong class="mono">{next}</strong>.{/if}
         </p>
       {/if}
       <label>Name <span class="small muted">(optional)</span> <input bind:value={itemName} maxlength="100" placeholder={shape ? 'e.g. Fin stock' : 'e.g. Spare set'} autocomplete="off" /></label>

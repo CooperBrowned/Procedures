@@ -15,7 +15,8 @@ pub enum Form {
     Length,
     Area,
     Liquid,
-    /// RAW-17: 3D printer filament, kept by mass; by length once its g/m is set.
+    /// RAW-17: 3D printer filament, kept by mass; in spools (a kilogram each unless the part
+    /// says otherwise), and by length once its g/m is set.
     Filament,
 }
 
@@ -27,7 +28,12 @@ pub enum Dimension {
     Area,
     Volume,
     Mass,
+    /// RAW-17: filament spools, [`Factors::spool_mass`] grams each.
+    Spool,
 }
+
+/// RAW-17: grams in a spool of filament unless the material sets its own.
+pub const DEFAULT_SPOOL_G: i64 = 1000;
 
 impl Form {
     /// The dimension a form is stored in.
@@ -67,6 +73,16 @@ pub struct Factors {
     /// g/mL (Liquid parts).
     #[serde(default)]
     pub density: Option<Qty>,
+    /// RAW-17: g per spool (filament), [`DEFAULT_SPOOL_G`] when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spool_mass: Option<Qty>,
+}
+
+impl Factors {
+    /// RAW-17: grams in one spool of this filament.
+    pub fn spool_g(&self) -> Qty {
+        self.spool_mass.filter(|q| q.is_positive()).unwrap_or(Qty::whole(DEFAULT_SPOOL_G))
+    }
 }
 
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
@@ -129,6 +145,7 @@ pub const UNITS: &[UnitDef] = &[
     u("kg", Dimension::Mass, "1000", false),
     u("oz", Dimension::Mass, "28.349523125", true),
     u("lb", Dimension::Mass, "453.59237", true),
+    u("spool", Dimension::Spool, "1", false),
 ];
 
 /// Spellings that map to a unit in [`UNITS`]. Matching is case-insensitive except where noted.
@@ -178,6 +195,7 @@ const ALIASES: &[(&str, &str)] = &[
     ("lbs", "lb"),
     ("pound", "lb"),
     ("pounds", "lb"),
+    ("spools", "spool"),
 ];
 
 /// Normalize a typed unit: trim, collapse spaces, `^2`/`2` → `²`, `^3`/`3` → `³`.
@@ -237,6 +255,7 @@ pub fn to_canonical(form: Form, factors: &Factors, amount: &str, unit: &str) -> 
         (Form::Filament, Dimension::Length) => {
             base.checked_mul(factor(factors.linear_density, "linear density (g/m)")?).ok_or(UnitError::Overflow)?
         }
+        (Form::Filament, Dimension::Spool) => base.checked_mul(factors.spool_g().as_ratio()).ok_or(UnitError::Overflow)?,
         (Form::Length, Dimension::Mass) => {
             base.checked_div(factor(factors.linear_density, "linear density (g/m)")?).ok_or(UnitError::Overflow)?
         }
@@ -262,11 +281,23 @@ pub fn from_canonical(form: Form, factors: &Factors, qty: Qty, unit: &str) -> Re
         (Form::Filament, Dimension::Length) => {
             q.checked_div(factor(factors.linear_density, "linear density (g/m)")?).ok_or(UnitError::Overflow)?
         }
+        (Form::Filament, Dimension::Spool) => q.checked_div(factors.spool_g().as_ratio()).ok_or(UnitError::Overflow)?,
         (_, Dimension::Mass) => mass_of(form, factors, qty).ok_or(UnitError::MissingFactor("density"))?.as_ratio(),
         (Form::Liquid, Dimension::Volume) => q.checked_div(factor(factors.density, "density (g/mL)")?).ok_or(UnitError::Overflow)?,
         _ => return Err(UnitError::Incompatible { unit: def.symbol.to_string(), form: form_name(form) }),
     };
     in_dim.checked_div(base_per_unit).ok_or(UnitError::Overflow)
+}
+
+/// RAW-18: a weight on a scale, or a container's empty weight, in grams: any mass unit (grams
+/// when none is given).
+pub fn to_grams(amount: &str, unit: &str) -> Result<Qty, UnitError> {
+    let u = if unit.trim().is_empty() { "g" } else { unit };
+    match lookup(u) {
+        Some(d) if d.dimension == Dimension::Mass => to_canonical(Form::Liquid, &Factors::default(), amount, d.symbol),
+        Some(d) => Err(UnitError::Incompatible { unit: d.symbol.to_string(), form: "weight" }),
+        None => Err(UnitError::UnknownUnit(u.trim().to_string())),
+    }
 }
 
 /// Mass in grams of a canonical quantity, when the part's factors allow it (BOM-05).
@@ -291,6 +322,7 @@ pub fn units_for(form: Form) -> impl Iterator<Item = &'static UnitDef> {
                 | (Form::Liquid, Dimension::Mass)
                 | (Form::Liquid, Dimension::Volume)
                 | (Form::Filament, Dimension::Mass)
+                | (Form::Filament, Dimension::Spool)
         )
     })
 }
@@ -319,13 +351,20 @@ mod tests {
 
     #[test]
     fn unit_03_every_listed_unit_converts() {
-        let f = Factors { unit_mass: Some(q("2")), linear_density: Some(q("10")), areal_density: Some(q("200")), density: Some(q("1.16")) };
+        let f = Factors {
+            unit_mass: Some(q("2")),
+            linear_density: Some(q("10")),
+            areal_density: Some(q("200")),
+            density: Some(q("1.16")),
+            spool_mass: None,
+        };
         for def in UNITS {
             let form = match def.dimension {
                 Dimension::Count => Form::Count,
                 Dimension::Length => Form::Length,
                 Dimension::Area => Form::Area,
                 Dimension::Volume | Dimension::Mass => Form::Liquid,
+                Dimension::Spool => Form::Filament,
             };
             let got = to_canonical(form, &f, "1", def.symbol);
             assert!(got.is_ok(), "{} → {got:?}", def.symbol);
@@ -355,7 +394,30 @@ mod tests {
         assert_eq!(from_canonical(Form::Filament, &pla, q("298"), "m").unwrap(), Ratio::parse_decimal("100").unwrap());
         assert!(to_canonical(Form::Filament, &pla, "1", "L").is_err(), "not by volume");
         assert_eq!(mass_of(Form::Filament, &none, q("250")), Some(q("250")));
-        assert!(units_for(Form::Filament).all(|u| u.dimension == Dimension::Mass));
+        assert!(units_for(Form::Filament).all(|u| matches!(u.dimension, Dimension::Mass | Dimension::Spool)));
+    }
+
+    /// RAW-18: weights are in any mass unit, grams by default.
+    #[test]
+    fn raw_18_weights_in_grams() {
+        assert_eq!(to_grams("1.25", "kg").unwrap(), q("1250"));
+        assert_eq!(to_grams("250", "").unwrap(), q("250"));
+        assert_eq!(to_grams("1", "lb").unwrap(), q("453.59237"));
+        assert!(to_grams("1", "L").is_err() && to_grams("1", "spool").is_err() && to_grams("1", "parsec").is_err());
+    }
+
+    /// RAW-17: filament is entered in spools, a kilogram each unless the material says otherwise.
+    #[test]
+    fn raw_17_filament_in_spools() {
+        let none = Factors::default();
+        assert_eq!(to_canonical(Form::Filament, &none, "3", "spools").unwrap(), q("3000"));
+        assert_eq!(to_canonical(Form::Filament, &none, "0.5", "spool").unwrap(), q("500"));
+        let tpu = Factors { spool_mass: Some(q("750")), ..Default::default() };
+        assert_eq!(to_canonical(Form::Filament, &tpu, "2", "spool").unwrap(), q("1500"));
+        assert_eq!(from_canonical(Form::Filament, &tpu, q("1875"), "spool").unwrap(), Ratio::parse_decimal("2.5").unwrap());
+        assert_eq!(from_canonical(Form::Filament, &none, q("2400"), "spools").unwrap(), Ratio::parse_decimal("2.4").unwrap());
+        assert!(to_canonical(Form::Liquid, &none, "1", "spool").is_err(), "spools are filament's");
+        assert!(units_for(Form::Filament).any(|u| u.symbol == "spool"));
     }
 
     #[test]

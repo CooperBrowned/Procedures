@@ -1,7 +1,8 @@
 # Draft: how raw material, filament and liquids are tracked
 
-*Status: **notes, 2026-12-16**, nothing built. Cooper's notes to pick up next; requirements
-(RAW-02, RAW-15, RAW-17) still say every raw material is lot-tracked, which these change.*
+*Status: **decided and built, 2026-12-16** (RAW-15, RAW-17, RAW-18 and STK-08 in
+[requirements.md](../requirements.md) say what it does now). Kept for the parked idea at the
+end.*
 
 ## Cooper's notes (2026-12-16)
 
@@ -16,23 +17,20 @@
    takes the **total weight** on the scale, with the app taking off the tare, to make life
    easier.
 
-## Questions to settle first
+## What was decided (Cooper, 2026-12-16)
 
-- **Filament's unit.** "3 spools of PETG" counts spools, but filament is kept in grams today
-  (RAW-17). Count spools and leave grams out? Count spools with a nominal mass per spool (1 kg),
-  so a run can still use grams? Or keep grams and show "≈ 3 spools"? A partly used spool matters
-  for the last two.
-- **Where the exception lives.** Per material, chosen at creation (PETG: untracked; CF-nylon for
-  flight parts: lots)? Most likely, since tracking mode is already per part (PART-05) and can't
-  change once there's stock.
-- **Where the tare lives.** On the part (one container size), on a supplier listing (the 1 gal
-  can vs. the quart), or on the lot, filled in from the part's default? Probably on the lot, from
-  the part or listing, changeable.
-- **Filament spools.** Tare applies to them too (an empty spool weighs 150–250 g), if filament
-  is weighed at all; that ties back to the unit question.
-- **Liquid lots' numbers.** Separate lots of one delivery: `LT4`, `LT5`, `LT6`, each with its own
-  label, or one lot with containers `LT4-1`, `LT4-2` (like raw pieces, RAW-06)? The second keeps
-  "these came together" visible.
+- **Filament's unit:** spools, 1 kg unless the material says otherwise; the units are
+  interchangeable (spools, g, kg), and it reads `2.4 spools (2.4 kg)`. A lot-tracked spool can be
+  partly used.
+- **The exception:** flight-critical is chosen when the material is made (changeable until it
+  has stock), and is a lot per spool.
+- **Tare:** on each container (liquid, or flight-critical spool), filled in from a part-level
+  default. Not on untracked filament.
+- **Numbers:** entirely separate lots (`LT4`, `LT5`, `LT6`), "otherwise I feel people will try
+  to add to the lots we already have".
+- **Existing filament:** converted to untracked once: the spools at each place (and filing) merge
+  into one, their history kept, at the weighted price; recorded as done by the app.
+- **No price paid** (asked the same day): stock is worth the estimated price (STK-08).
 
 ## Parked from the same conversation (not decided)
 

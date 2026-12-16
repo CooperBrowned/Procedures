@@ -13,7 +13,7 @@
   import { bundleZip } from '../lib/exchange/bundle';
   import { saveFile, toCsv } from '../lib/exchange/csv';
   import PageHeader from '../lib/components/PageHeader.svelte';
-  import { FORMS, inventory, missingRequired, requiredForm, partCode, money, paramTemplates, pathOf, TRACKING, type ItemView, type LedgerEntry, type Parameter, type Part, type PartDetail, type PartSummary, type ProcRef, type Revision, type TreeResponse, type UsedIn } from '../lib/inventory/api';
+  import { FORMS, hasContainers, inventory, missingRequired, requiredForm, partCode, money, paramTemplates, pathOf, TRACKING, type ItemView, type LedgerEntry, type Parameter, type Part, type PartDetail, type PartSummary, type ProcRef, type Revision, type TreeResponse, type UsedIn } from '../lib/inventory/api';
   import BomSection from '../lib/inventory/BomSection.svelte';
   import PartPhotos from '../lib/inventory/PartPhotos.svelte';
   import PartStock from '../lib/inventory/PartStock.svelte';
@@ -64,7 +64,8 @@
   const partEditable = $derived(canEdit && editing);
   // Description, form, factors and parameters belong to the revision for designed parts.
   const body = $derived(rev ?? part);
-  const who = (userId: string) => members.find((m) => m.user_id === userId)?.name ?? members.find((m) => m.user_id === userId)?.email ?? 'Someone';
+  // RAW-17: "app" is a change the app made itself (a one-time conversion).
+  const who = (userId: string) => (userId === 'app' ? 'The app' : (members.find((m) => m.user_id === userId)?.name ?? members.find((m) => m.user_id === userId)?.email ?? 'Someone'));
 
   async function load() {
     try {
@@ -566,9 +567,21 @@
           {/if}
         </dd>
         <dt>Tracking</dt>
-        {#if part.kind === 'raw'}
-          <!-- RAW-15: a liquid material, like any material, is always lot-tracked. -->
-          <dd>Lot</dd>
+        {#if part.kind === 'raw' && part.form === 'filament'}
+          <!-- RAW-17: filament is untracked, or a lot per spool when it's flight-critical. -->
+          <dd data-testid="filament-tracking">
+            {#if partEditable && !detail.has_stock}
+              <select aria-label="Tracking" value={part.tracking} onchange={(e) => save('tracking')((e.currentTarget as HTMLSelectElement).value).catch((err) => feedback.toast(err.message, 'error'))}>
+                <option value="none">Untracked: how many spools</option>
+                <option value="lot">Flight-critical: a lot per spool</option>
+              </select>
+            {:else}
+              {part.tracking === 'lot' ? 'Flight-critical: a lot per spool' : 'Untracked: how many spools'}
+            {/if}
+          </dd>
+        {:else if part.kind === 'raw'}
+          <!-- RAW-15: a liquid material, like any material, is always lot-tracked: a lot per container. -->
+          <dd>{part.form === 'liquid' ? 'A lot per container' : 'Lot'}</dd>
           <dt>Stock filed under</dt>
           <dd data-testid="piece-category">
             {#if pieceCatLabel}<span class="mono">{pieceCatLabel.code}</span> {pieceCatLabel.path}
@@ -621,6 +634,14 @@
           {#if factor && factorEditable}
             <LiveField {live} {partId} field={`factors:${rev?.id ?? ''}`} label={factor.label} value={body?.factors?.[factor.key] ?? ''} editable inputmode="decimal" help={factor.help} onsave={(v) => save('factors', designed)({ ...body?.factors, [factor.key]: optional(v) })} />
           {/if}
+          {#if part.form === 'filament'}
+            <!-- RAW-17: what one spool holds, for entering and showing it in spools. -->
+            <LiveField {live} {partId} field="factors:spool" label="Grams per spool" value={part.factors?.spool_mass ?? ''} editable inputmode="decimal" placeholder="1000" help="Blank: 1 kg." onsave={(v) => save('factors')({ ...part!.factors, spool_mass: optional(v) })} />
+          {/if}
+          {#if hasContainers(part)}
+            <!-- RAW-18: filled in on each new container. -->
+            <LiveField {live} {partId} field="tare" label={`Empty ${part.form === 'liquid' ? 'container' : 'spool'} weight (g)`} value={part.tare ?? ''} editable inputmode="decimal" placeholder="Not set" help="Filled in on each one added; lets it be counted by weighing it whole." onsave={(v) => save('tare')(optional(v))} />
+          {/if}
           {#if designed && revEditable}
             <LiveField {live} {partId} field={`design_mass:${rev?.id}`} label="Design mass (g)" value={rev?.design_mass ?? ''} editable inputmode="decimal" onsave={(v) => save('design_mass', true)(optional(v))} />
           {/if}
@@ -654,6 +675,8 @@
           </dd>
           {/if}
           {#if factor}<dt>{factor.label}</dt><dd>{body?.factors?.[factor.key] ?? '—'}</dd>{/if}
+          {#if part.form === 'filament'}<dt>Grams per spool</dt><dd data-testid="spool-g">{part.factors?.spool_mass ?? '1000 (default)'}</dd>{/if}
+          {#if hasContainers(part)}<dt>Empty {part.form === 'liquid' ? 'container' : 'spool'} weight</dt><dd data-testid="part-tare">{part.tare ? `${part.tare} g` : '—'}</dd>{/if}
           <dt>Minimum stock</dt><dd>{show(part.min_qty)}</dd>
           <dt>Lead time</dt><dd>{part.lead_days ? `${part.lead_days} days` : '—'}</dd>
           {#if part.source !== 'buy' && part.kind !== 'raw'}<dt>Build time</dt><dd>{part.build_hours ? `${part.build_hours} h` : '—'}</dd>{/if}

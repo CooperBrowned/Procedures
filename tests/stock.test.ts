@@ -78,11 +78,14 @@ describe('Stock (STK-01..14)', () => {
     });
     r = await add({ part_id: epoxy.id, listing_id: 'west', packs: '2', total_paid: '80', location_id: bin.id, expiry: '2027-06-30' });
     expect(r.status).toBe(201);
-    expect(r.body.items[0]).toMatchObject({ qty: '1200', lot: 'LT1', supplier: 'West', expiry: '2027-06-30', unit_price: '0.066667' });
+    // RAW-15: each pack is a container, its own lot, the price split between them.
+    expect(r.body.items).toHaveLength(2);
+    expect(r.body.items[0]).toMatchObject({ qty: '600', lot: 'LT1', supplier: 'West', expiry: '2027-06-30', unit_price: '0.066667' });
+    expect(r.body.items[1]).toMatchObject({ qty: '600', lot: 'LT2', unit_price: '0.066667' });
     // RAW-13: filed where the material's stock goes by default.
     expect(r.body.items[0].filed).toMatchObject({ category_id: 'g-hw', reserved: false });
     r = await add({ part_id: epoxy.id, qty: '0.5', unit: 'kg', location_id: bin.id });
-    expect(r.body.items[0].lot).toBe('LT2');
+    expect(r.body.items[0].lot).toBe('LT3');
     expect((await add({ part_id: epoxy.id, qty: '1', unit: 'parsec', location_id: bin.id })).status).toBe(400);
     expect((await add({ part_id: epoxy.id, qty: '1', location_id: bin.id, expiry: '2027-02-30' })).status).toBe(400);
     expect((await add({ part_id: screws.id, qty: '0', location_id: bin.id })).status).toBe(400);
@@ -213,7 +216,7 @@ describe('Stock (STK-01..14)', () => {
     ]);
   });
 
-  it('STK-08 3 packs of a 200 g listing for $45 → 600 g at $0.075/g', async () => {
+  it('STK-08 3 packs of a 200 g listing for $45 → 600 g at $0.075/g (RAW-15: three containers)', async () => {
     const { c, ws, liquid, add } = await setup();
     const resin = await liquid('Casting resin');
     await c.patch(inv(ws, `parts/${resin.id}`), {
@@ -222,7 +225,11 @@ describe('Stock (STK-01..14)', () => {
     });
     const r = await add({ part_id: resin.id, listing_id: 'r', packs: '3', total_paid: '45', location_id: 'root' });
     expect(r.status).toBe(201);
-    expect(r.body.items[0]).toMatchObject({ qty: '600', unit_price: '0.075', supplier: 'Resin Co' });
+    expect(r.body.items.map((i: any) => [i.lot, i.qty, i.unit_price, i.supplier])).toEqual([
+      ['LT1', '200', '0.075', 'Resin Co'],
+      ['LT2', '200', '0.075', 'Resin Co'],
+      ['LT3', '200', '0.075', 'Resin Co'],
+    ]);
   });
 
   it('STK-13 another viewer hears about a stock change at once', async () => {

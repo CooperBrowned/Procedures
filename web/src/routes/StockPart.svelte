@@ -5,7 +5,7 @@
   import LoadState from '../lib/components/LoadState.svelte';
   import PageHeader from '../lib/components/PageHeader.svelte';
   import SortSelect from '../lib/components/SortSelect.svelte';
-  import { inventory, money, runoutText, STATUS_LABEL, STOCK_SORTS, type PartDetail, type PartStock } from '../lib/inventory/api';
+  import { amountText, inventory, money, runoutText, STATUS_LABEL, STOCK_SORTS, type PartDetail, type PartStock } from '../lib/inventory/api';
   import InvNav from '../lib/inventory/InvNav.svelte';
   import { InventoryLive } from '../lib/inventory/live.svelte';
   import { navigate, router } from '../lib/router.svelte';
@@ -54,7 +54,7 @@
 
   const revision = $derived(part?.part.revisions.find((r) => r.id === rev) ?? null);
   const ipn = $derived(revision?.ipn ?? part?.summary.ipn ?? '');
-  const u = (n: string) => (!stock || stock.unit === 'ea' ? n : `${n} ${stock.unit}`);
+  const u = (n: string) => (stock ? amountText(n, stock.unit, part?.part) : n);
   const listed = $derived(stock ? stock.items.reduce((a, v) => a + Number(v.item.qty), 0) : 0);
   function showAll() {
     const p = new URLSearchParams(rev ? { rev } : {});
@@ -90,7 +90,7 @@
     <div class="card stack-tight stock-part-summary">
       <p class="stock-summary">
         <strong data-testid="available">{u(stock.available)}</strong> available
-        {#if stock.value && stock.value !== '0'}<span class="muted">{' · '}worth {money(stock.value)}</span>{/if}
+        {#if stock.value && stock.value !== '0'}<span class="muted">{' · '}worth {stock.value_estimated ? 'about ' : ''}{money(stock.value)}{#if stock.value_estimated}{' '}<span title="Stock added without a price paid is counted at the part’s estimated price">(includes estimated prices)</span>{/if}</span>{/if}
       </p>
       {#if !part.part.shape}<p class="small" data-testid="runout">{runoutText(stock.runout)}</p>{/if}
     </div>

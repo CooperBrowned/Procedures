@@ -8,7 +8,7 @@
   import PageHeader from '../lib/components/PageHeader.svelte';
   import AddStockFlow from '../lib/inventory/AddStockFlow.svelte';
   import ScanMove from '../lib/scan/ScanMove.svelte';
-  import { inventory, locationOptions, runoutShort, STOCK_SORTS, type Location, type StockGroup } from '../lib/inventory/api';
+  import { amountText, inventory, locationOptions, runoutShort, STOCK_SORTS, type Location, type StockGroup } from '../lib/inventory/api';
   import InvNav from '../lib/inventory/InvNav.svelte';
   import FiltersMenu from '../lib/components/FiltersMenu.svelte';
   import { InventoryLive } from '../lib/inventory/live.svelte';
@@ -162,7 +162,7 @@
                   {#if g.installed}<span class="tag">{g.items > 1 ? `${g.installed} installed` : 'Installed'}</span>{/if}
                 </span>
                 <span class="item-meta">
-                  <span class="mono">{g.ipn}</span>{' · '}<strong>{g.total}{g.part?.shape ? ` piece${g.total === '1' ? '' : 's'}` : g.unit && g.unit !== 'ea' ? ` ${g.unit}` : ''}</strong>
+                  <span class="mono">{g.ipn}</span>{' · '}<strong>{g.part?.shape ? `${g.total} piece${g.total === '1' ? '' : 's'}` : amountText(g.total, g.unit, g.part)}</strong>
                   {#if g.codes.length}{' · '}{#if count(g)}{`${count(g)}: `}{/if}<span class="mono">{g.codes.join(', ')}{g.more_codes ? '…' : ''}</span>{/if}
                   {#if g.location}{' · '}{g.location.join(' › ')}{:else if g.places > 1}{' · '}{g.places} places{/if}
                   {#if runoutShort(g.runout)}{' · '}<span class="runout">{runoutShort(g.runout)}</span>{/if}

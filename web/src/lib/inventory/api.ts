@@ -88,6 +88,8 @@ export interface Factors {
   linear_density?: string | null;
   areal_density?: string | null;
   density?: string | null;
+  /** RAW-17: grams in a spool of filament (1000 when unset). */
+  spool_mass?: string | null;
 }
 
 export interface Parameter {
@@ -178,6 +180,8 @@ export interface Part {
   /** §30 raw material: every piece's shape, and the kerf a cut takes (mm; ⅛ in when unset). */
   shape?: Shape | null;
   kerf?: string | null;
+  /** RAW-18: the empty weight (g) of one of its containers (a liquid's, a flight-critical spool's). */
+  tare?: string | null;
 }
 
 /** MAKE-02: one part line in the derived view. */
@@ -246,6 +250,8 @@ export interface PartSummary {
   price_source: 'manual' | 'supplier' | null;
   updated_ms: number;
   shape?: Shape | null;
+  /** RAW-17: filament's grams per spool. */
+  spool_g?: string | null;
 }
 
 /** BOM-09: one row of a build timeline: something made, bought or already in stock. */
@@ -314,6 +320,8 @@ export interface NewPart {
   mpn?: string;
   parameters?: Parameter[];
   shape?: Shape | null;
+  /** RAW-18: a liquid's or flight-critical filament's container empty weight (g). */
+  tare?: string | null;
 }
 
 export interface BomLine {
@@ -435,6 +443,8 @@ export interface StockItem {
   filed?: PieceFiling | null;
   /** STK-17: a name of its own ("Fin stock"). */
   name?: string | null;
+  /** RAW-18: a container's empty weight (g). */
+  tare?: string | null;
 }
 
 export interface PieceFiling {
@@ -457,6 +467,8 @@ export interface ItemView {
   code?: string | null;
   /** RAW-04: one piece's mass (g), when the part has a density. */
   piece_mass?: string | null;
+  /** STK-08: no price paid: its estimated price per canonical unit (per piece). */
+  est_price?: string | null;
   /** RAW-08: with `fits`, how many blanks the piece gives (exact unless plate or sheet). */
   yield?: number;
   yield_exact?: boolean;
@@ -551,6 +563,8 @@ export interface StockGroup {
 export interface PartStock {
   available: string;
   value: string | null;
+  /** STK-08: some of it has no price paid and is valued at its estimated price. */
+  value_estimated?: boolean;
   min_qty: string | null;
   projection: Projection | null;
   runout: Runout;
@@ -600,6 +614,11 @@ export interface AddStock {
   size?: Size;
   filed?: PieceFiling;
   name?: string;
+  /** RAW-15/17: containers, each holding `qty` (or each pack one), each its own lot. */
+  containers?: string;
+  /** RAW-18: each container's empty weight, in `tare_unit` (g when blank). */
+  tare?: string;
+  tare_unit?: string;
 }
 
 export type StockOpName = 'move' | 'adjust' | 'split' | 'status' | 'use-up' | 'install' | 'uninstall' | 'cut';
@@ -615,6 +634,9 @@ export interface StockOpBody {
   at?: CutAt | null;
   scrap_rest?: boolean;
   keep?: boolean;
+  /** RAW-18: a count as the container's weight on the scale, in `gross_unit` (g when blank). */
+  gross?: string;
+  gross_unit?: string;
 }
 
 /** STK-04: the two "used" states worded so they can't be confused. */
@@ -982,7 +1004,7 @@ export const FORMS: { value: Form; label: string; icon: string; unit: string; he
   { value: 'length', label: 'Length', icon: 'length', unit: 'm', help: 'Bar, rod, tube, wire, filament, tape. Stored in meters; cutting 300 mm off a 1 m bar leaves the same bar at 700 mm.' },
   { value: 'area', label: 'Area', icon: 'area', unit: 'm²', help: 'Sheet, plate, fabric, film. Stored in square meters.' },
   { value: 'liquid', label: 'Liquid', icon: 'liquid', unit: 'g', help: 'Resin, solvent, oil. Stored and shown by mass (grams); can be entered by volume once the density is set.' },
-  { value: 'filament', label: 'Filament', icon: 'filament', unit: 'g', help: '3D printer filament. Stored and shown by mass (grams); can be entered by length once the grams per meter is set.' },
+  { value: 'filament', label: 'Filament', icon: 'filament', unit: 'g', help: '3D printer filament. Stored by mass (grams) and shown in spools; can be entered in spools, and by length once the grams per meter is set.' },
 ];
 
 /** PART-02, RAW-15/17: the one unit form a part of each kind has (the core checks it too). Raw
@@ -1057,6 +1079,31 @@ export function unitMoney(usd: string | null): string {
   if (usd === null) return '';
   const n = Number(usd);
   return `$${n >= 1 || n === 0 ? n.toFixed(2) : String(Number(n.toPrecision(3)))}`;
+}
+
+/** RAW-15/17: a material stocked in containers, each its own lot with an empty weight (RAW-18):
+ * a liquid, or filament for flight-critical parts. */
+export function hasContainers(p: { kind: Kind; shape?: Shape | null; form: Form; tracking: Tracking }): boolean {
+  return p.kind === 'raw' && !p.shape && (p.form === 'liquid' || (p.form === 'filament' && p.tracking === 'lot'));
+}
+
+/** RAW-17: grams in one spool of this filament. */
+export function spoolGrams(p: { factors?: Factors | null; spool_g?: string | null }): number {
+  const g = Number(p.factors?.spool_mass ?? p.spool_g ?? 1000);
+  return g > 0 ? g : 1000;
+}
+
+/** RAW-17: filament shown in spools with its mass beside it, `2.4 spools (2.4 kg)`. */
+export function spoolsText(g: string | number, perSpool: number): string {
+  const n = Number(g) / perSpool;
+  const s = Number(n.toPrecision(n >= 10 ? 4 : 3));
+  return `${s} spool${s === 1 ? '' : 's'} (${grams(String(g))})`;
+}
+
+/** A stock amount as people read it: filament in spools (RAW-17), else with its unit. */
+export function amountText(qty: string, unit: string | null | undefined, part: { form?: Form; factors?: Factors | null; spool_g?: string | null } | null | undefined): string {
+  if (part?.form === 'filament') return spoolsText(qty, spoolGrams(part));
+  return !unit || unit === 'ea' ? qty : `${qty} ${unit}`;
 }
 
 /** UNIT-05: grams shown as g or kg. */

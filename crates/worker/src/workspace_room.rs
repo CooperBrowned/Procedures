@@ -32,6 +32,9 @@ use procedures_core::inv::part::{check_required, create, missing_required, param
 use procedures_core::inv::qty::Qty;
 use procedures_core::inv::similar::{material_name, similar};
 use procedures_core::inv::stock::{Status, Tracking};
+
+/// Who changes made by the app itself (a one-time conversion, RAW-17) are recorded as.
+pub(crate) const APP_ACTOR: &str = "app";
 use procedures_core::inv::units::{to_canonical, Factors, Form};
 use procedures_core::workspace::WsRole;
 use serde::{Deserialize, Serialize};
@@ -117,6 +120,9 @@ pub struct PartSummary {
     /// §30: raw material's shape.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shape: Option<procedures_core::inv::raw::Shape>,
+    /// RAW-17: filament's grams per spool, so lists can show spools.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spool_g: Option<Qty>,
 }
 
 /// The IPN and letter a BOM line points at: the pinned revision's, or the part's current one.
@@ -150,6 +156,7 @@ fn summary(p: &Part, updated_ms: u64) -> PartSummary {
         price_source: price.map(|(_, s)| s),
         updated_ms,
         shape: p.shape,
+        spool_g: (p.form == Form::Filament).then(|| p.factors.spool_g()),
     }
 }
 
@@ -355,6 +362,97 @@ impl WorkspaceRoom {
                 }
             }
             sql.exec("INSERT OR REPLACE INTO meta (key, value) VALUES ('procedure_letter_v1', '1')", None)?;
+        }
+        // RAW-17 (2026-12-16): filament is untracked unless it's flight-critical.
+        if sql.exec("SELECT value FROM meta WHERE key = 'filament_untracked_v1'", None)?.to_array::<Done>()?.is_empty() {
+            self.untrack_filament()?;
+            sql.exec("INSERT OR REPLACE INTO meta (key, value) VALUES ('filament_untracked_v1', '1')", None)?;
+        }
+        Ok(())
+    }
+
+    /// RAW-17: filament made when every spool was a lot becomes untracked, once per workspace:
+    /// the part's tracking changes (in its history), and its spools in stock at each place, filed
+    /// the same way, merge into the oldest of them at a quantity-weighted price, recorded as
+    /// transfers by the app. Stock already used keeps its lot, so its history still reads.
+    fn untrack_filament(&self) -> Result<()> {
+        use procedures_core::inv::stock::StockOp;
+        let Some(settings) = self.settings()? else { return Ok(()) };
+        #[derive(Deserialize)]
+        struct Row {
+            json: String,
+            updated_ms: f64,
+        }
+        let rows = self
+            .sql()
+            .exec(
+                "SELECT json, updated_ms FROM parts WHERE json_extract(json, '$.form') = 'filament' AND json_extract(json, '$.tracking') = 'lot'",
+                None,
+            )?
+            .to_array::<Row>()?;
+        for r in rows {
+            let mut p: Part = serde_json::from_str(&r.json)?;
+            if p.kind != Kind::Raw {
+                continue;
+            }
+            let t = now();
+            p.tracking = Tracking::None;
+            p.tare = None;
+            self.save_part(&p, r.updated_ms as u64)?;
+            self.append(
+                &settings,
+                APP_ACTOR,
+                t,
+                LedgerBody::PartFieldSet {
+                    part_id: p.id.clone(),
+                    revision_id: None,
+                    field: "tracking".into(),
+                    old: json!("lot"),
+                    new: json!("none"),
+                },
+            )?;
+            let items = self.items_where(
+                "part_id = ? AND status IN ('ok', 'damaged') AND location_id IS NOT NULL ORDER BY created_ms",
+                vec![p.id.as_str().into()],
+                10_000,
+            )?;
+            // Oldest first, so each place's survivor is the spool that's been there longest.
+            let mut groups: BTreeMap<(String, String, bool), Vec<String>> = BTreeMap::new();
+            for mut it in items {
+                it.tracking = Tracking::None;
+                it.lot = None;
+                it.piece = None;
+                it.tare = None;
+                if it.status == Status::Ok && it.installed_in.is_none() {
+                    let f = it.filed.as_ref().map_or((String::new(), false), |f| (f.category_id.clone(), f.reserved));
+                    groups.entry((it.location_id.clone().unwrap_or_default(), f.0, f.1)).or_default().push(it.id.clone());
+                }
+                self.save_item(&it)?;
+            }
+            for ids in groups.values().filter(|ids| ids.len() > 1) {
+                let all: Vec<_> = ids.iter().filter_map(|i| self.load_item(i).ok().flatten()).collect();
+                let Some(first) = all.first() else { continue };
+                // The merged spool's price, weighted by what each held, when they all had one.
+                let total = all.iter().try_fold(Qty::ZERO, |a, i| a.checked_add(i.qty));
+                let paid =
+                    all.iter().try_fold(Qty::ZERO, |a, i| i.unit_price.and_then(|u| u.checked_mul(i.qty)).and_then(|x| a.checked_add(x)));
+                if let (Some(total), Some(paid)) = (total, paid) {
+                    if total.is_positive() {
+                        let mut keep = first.clone();
+                        keep.unit_price = paid.as_ratio().checked_div(total.as_ratio()).and_then(|r| r.to_qty()).or(keep.unit_price);
+                        self.save_item(&keep)?;
+                    }
+                }
+                let ops: Vec<StockOp> = all[1..]
+                    .iter()
+                    .filter(|i| i.qty.is_positive())
+                    .map(|i| StockOp::Transfer { from_item_id: i.id.clone(), to_item_id: first.id.clone(), qty: i.qty })
+                    .collect();
+                if !ops.is_empty() {
+                    let note = Some("Filament is no longer tracked by spool: spools here were merged (RAW-17)".to_string());
+                    let _ = self.post(&settings, APP_ACTOR, ops, None, note)?;
+                }
+            }
         }
         Ok(())
     }
@@ -1547,6 +1645,14 @@ impl WorkspaceRoom {
                 out.truncate(10);
                 reply(&json!({ "parts": out }), 200)
             }
+            // RAW-17: the integration suite runs the one-time filament conversion again, on
+            // filament it made lot-tracked. Only where test sign-in is on (never in production).
+            (Method::Post, ["test", "untrack-filament"])
+                if self.env.var("TEST_LOGIN").map(|v| v.to_string()).unwrap_or_default() == "enabled" =>
+            {
+                self.untrack_filament()?;
+                reply(&json!({ "ok": true }), 200)
+            }
             (Method::Post, ["parts"]) => {
                 let new: NewPart = match req.json().await {
                     Ok(n) => n,
@@ -2025,6 +2131,7 @@ impl WorkspaceRoom {
                                             copied_from: None,
                                             parameters: vec![],
                                             shape: None,
+                                            tare: None,
                                         };
                                         let (p, n) = match create(&settings.scheme, &tree, next.next_number, new, id()?, id()?) {
                                             Ok(x) => x,
@@ -2157,6 +2264,7 @@ impl WorkspaceRoom {
                             copied_from: Some(src.id.clone()),
                             parameters: vec![],
                             shape: src.shape,
+                            tare: src.tare.filter(|_| src.has_containers()),
                         };
                         let (mut copy, next_number) = match create(&settings.scheme, &tree, settings.next_number, new, id()?, id()?) {
                             Ok(x) => x,

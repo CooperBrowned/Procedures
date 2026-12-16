@@ -40,6 +40,8 @@ const ITEM_LIMIT: i64 = 500;
 const SORT_READ_LIMIT: i64 = 5_000;
 /// Serial items one Add can create.
 const MAX_SERIALS_PER_ADD: i128 = 500;
+/// RAW-15/17: containers added at once, each its own lot.
+const MAX_CONTAINERS_PER_ADD: i128 = 100;
 
 /// Exact division rounded to six places (prices per canonical unit).
 fn div(a: Qty, b: Qty) -> Option<Qty> {
@@ -113,6 +115,16 @@ pub(super) struct AddBody {
     /// STK-17: a name of its own.
     #[serde(default)]
     name: Option<String>,
+    /// RAW-15/17: how many containers (a liquid's, or flight-critical filament spools), each
+    /// holding `qty`, each its own lot. With packs, each pack is a container.
+    #[serde(default)]
+    containers: Option<String>,
+    /// RAW-18: each container's empty weight, in `tare_unit` (grams when blank); the material's
+    /// default when left out.
+    #[serde(default)]
+    tare: Option<String>,
+    #[serde(default)]
+    tare_unit: String,
 }
 
 impl AddBody {
@@ -145,6 +157,9 @@ impl AddBody {
             size: None,
             filed: None,
             name: None,
+            containers: None,
+            tare: None,
+            tare_unit: String::new(),
         }
     }
 }
@@ -174,6 +189,12 @@ struct OpBody {
     /// RAW-14: keep the piece cut off (two pieces from one) instead of using it.
     #[serde(default)]
     keep: bool,
+    /// RAW-18: a count given as the container's weight on the scale, in `gross_unit` (grams when
+    /// blank); its empty weight is taken off.
+    #[serde(default)]
+    gross: Option<String>,
+    #[serde(default)]
+    gross_unit: String,
 }
 
 #[derive(Deserialize)]
@@ -794,6 +815,8 @@ impl WorkspaceRoom {
             "item": it,
             "code": it.code(),
             "piece_mass": mass,
+            // STK-08: no price paid: what it's estimated at, per canonical unit (per piece).
+            "est_price": if it.unit_price.is_none() { p.and_then(|(p, _)| p.estimated_price_of(it.size.as_ref())) } else { None },
             "part": part,
             "ipn": rev.map_or_else(|| p.map(|(p, _)| p.current_ipn().to_string()).unwrap_or_default(), |r| r.ipn.clone()),
             "letter": rev.map(|r| r.letter.clone()),
@@ -1249,6 +1272,22 @@ impl WorkspaceRoom {
                     Err(e) => return Ok(Some(fail(400, format!("bad change: {e}"))?)),
                 };
                 let Some(mut it) = self.load_item(iid)? else { return Ok(Some(fail(404, "no such stock item")?)) };
+                let mut b = b;
+                // RAW-18: a container's empty weight, in any mass unit ("250 g", "0.5 lb"; grams alone).
+                if b.field == "tare" {
+                    let Some((p, _)) = self.load_part(&it.part_id)? else { return Ok(Some(fail(404, "no such part")?)) };
+                    if !p.has_containers() {
+                        return Ok(Some(fail(400, "only a liquid's or flight-critical filament's containers have an empty weight")?));
+                    }
+                    if let Some(s) = b.value.as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                        let split = s.find(|c: char| !(c.is_ascii_digit() || c == '.' || c == ',')).unwrap_or(s.len());
+                        let (amount, unit) = s.split_at(split);
+                        match procedures_core::inv::units::to_grams(&amount.replace(',', ""), unit.trim()) {
+                            Ok(g) => b.value = Value::String(g.to_string()),
+                            Err(e) => return Ok(Some(fail(400, e.to_string())?)),
+                        }
+                    }
+                }
                 if b.field == "filed" {
                     if let Ok(f) = serde_json::from_value::<PieceFiling>(b.value.clone()) {
                         if let Err(e) = self.check_filing(&f) {
@@ -1318,6 +1357,7 @@ impl WorkspaceRoom {
                 };
                 let reason = b.reason.clone().filter(|r| !r.trim().is_empty());
                 let need_qty = || qty.ok_or(());
+                let mut weighed: Option<String> = None;
                 let ops = match *op {
                     "move" => {
                         let Some(to) = b.to_location_id.clone() else { return Ok(Some(fail(400, "choose where to move it")?)) };
@@ -1328,6 +1368,23 @@ impl WorkspaceRoom {
                             qty: split,
                             new_item_id: if split.is_some() { Some(id()?) } else { None },
                         }]
+                    }
+                    // RAW-18: or the container's weight on the scale, less its empty weight.
+                    "adjust" if b.gross.as_deref().is_some_and(|g| !g.trim().is_empty()) => {
+                        let Some((p, _)) = self.load_part(&it.part_id)? else { return Ok(Some(fail(404, "no such part")?)) };
+                        if !p.has_containers() {
+                            return Ok(Some(fail(400, "only a liquid's or flight-critical filament's containers are counted by weight")?));
+                        }
+                        let gross = match procedures_core::inv::units::to_grams(b.gross.as_deref().unwrap_or("").trim(), &b.gross_unit) {
+                            Ok(g) => g,
+                            Err(e) => return Ok(Some(fail(400, e.to_string())?)),
+                        };
+                        let q = match procedures_core::inv::stock::net_of(gross, it.tare) {
+                            Ok(q) => q,
+                            Err(e) => return Ok(Some(fail(400, e.to_string())?)),
+                        };
+                        weighed = Some(format!("{gross} g on the scale, less {} g for the empty container", it.tare.unwrap_or_default()));
+                        vec![StockOp::Adjust { item_id: it.id.clone(), qty: q, reason: reason.clone().unwrap_or_default() }]
                     }
                     "adjust" => {
                         let Ok(q) = need_qty() else { return Ok(Some(fail(400, "enter the counted quantity")?)) };
@@ -1389,7 +1446,12 @@ impl WorkspaceRoom {
                     }
                     _ => return Ok(Some(fail(404, "not found")?)),
                 };
-                match self.post(settings, &caller.user_id, ops, None, reason)? {
+                // RAW-18: a count by weight keeps both weights with its reason.
+                let note = match (weighed, reason) {
+                    (Some(w), Some(r)) => Some(format!("{} ({w})", r.trim())),
+                    (w, r) => r.or(w),
+                };
+                match self.post(settings, &caller.user_id, ops, None, note)? {
                     Ok(p) => reply(&json!({ "items": p.items, "seq": p.seq }), 200),
                     Err(r) => Ok(r),
                 }
@@ -1427,8 +1489,13 @@ impl WorkspaceRoom {
                 }
                 let available = self.available(pid, rev.as_deref())?;
                 let runout = self.runout(pid, rev.as_deref().map(Some))?;
-                let value = items.iter().filter(|i| StockState::is_available(i)).try_fold(Qty::ZERO, |a, i| match i.unit_price {
-                    Some(u) => u.checked_mul(i.qty).and_then(|v| a.checked_add(v)),
+                // STK-08: stock with no price paid is worth its estimated price.
+                let mut estimated = false;
+                let value = items.iter().filter(|i| StockState::is_available(i)).try_fold(Qty::ZERO, |a, i| match p.price_of(i) {
+                    Some((u, est)) => {
+                        estimated |= est;
+                        u.checked_mul(i.qty).and_then(|v| a.checked_add(v))
+                    }
                     None => Some(a),
                 });
                 let projection = match p.min_qty {
@@ -1441,7 +1508,7 @@ impl WorkspaceRoom {
                     Tracking::None => None,
                 };
                 reply(
-                    &json!({ "available": available, "value": value, "min_qty": p.min_qty, "projection": projection, "runout": runout, "items": views, "next": next_serial, "unit": p.effective_form().0.canonical_unit() }),
+                    &json!({ "available": available, "value": value, "value_estimated": estimated, "min_qty": p.min_qty, "projection": projection, "runout": runout, "items": views, "next": next_serial, "unit": p.effective_form().0.canonical_unit() }),
                     200,
                 )
             }
@@ -1647,8 +1714,33 @@ impl WorkspaceRoom {
             },
             None => None,
         };
+        // RAW-15/17: a liquid, or flight-critical filament, comes in containers measured one by
+        // one: `qty` is what each holds, and each pack of a listing is one.
+        let containers_of = |n: &str| match Qty::parse(n.trim()) {
+            Some(n) if n.is_positive() && n.is_whole() && n.micro() / 1_000_000 <= MAX_CONTAINERS_PER_ADD => Ok(n),
+            _ => Err(format!("give a whole number of containers, 1 to {MAX_CONTAINERS_PER_ADD}")),
+        };
+        let mut containers = Qty::whole(1);
+        if let Some(n) = b.containers.as_deref().filter(|n| !n.trim().is_empty()) {
+            if !p.has_containers() {
+                return fail(400, "only a liquid's or flight-critical filament's containers are added one by one");
+            }
+            containers = match containers_of(n) {
+                Ok(n) => n,
+                Err(e) => return fail(400, e),
+            };
+        }
         let qty = match (&b.qty, listing, &b.packs) {
             (Some(q), None, _) => to_canonical(form, factors, q.trim(), &b.unit),
+            (None, Some(l), Some(n)) if p.has_containers() => {
+                containers = match containers_of(n) {
+                    Ok(n) => n,
+                    Err(_) => {
+                        return fail(400, format!("each pack is a container: give a whole number of packs, 1 to {MAX_CONTAINERS_PER_ADD}"))
+                    }
+                };
+                to_canonical(form, factors, &l.pack_amount.to_string(), &l.pack_unit)
+            }
             (None, Some(l), Some(n)) => {
                 let per = to_canonical(form, factors, &l.pack_amount.to_string(), &l.pack_unit);
                 match (per, Qty::parse(n.trim())) {
@@ -1665,11 +1757,24 @@ impl WorkspaceRoom {
             Ok(_) => return fail(400, StockError::NotPositive.to_string()),
             Err(e) => return fail(400, e.to_string()),
         };
+        // Split evenly between the containers.
         let unit_price = match b.total_paid.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
             None => None,
             Some(t) => match Qty::parse(t).filter(|t| !t.is_negative()) {
-                Some(total) => div(total, qty),
+                Some(total) => div(total, qty.checked_mul(containers).unwrap_or(qty)),
                 None => return fail(400, "the total paid must be a number of dollars"),
+            },
+        };
+        // RAW-18: each container's empty weight, the material's unless given.
+        let tare = match b.tare.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
+            None => p.tare.filter(|_| p.has_containers()),
+            Some(_) if !p.has_containers() => {
+                return fail(400, "only a liquid's or flight-critical filament's containers have an empty weight")
+            }
+            Some(t) => match procedures_core::inv::units::to_grams(t, &b.tare_unit) {
+                Ok(g) if !g.is_negative() => Some(g),
+                Ok(_) => return fail(400, "an empty weight is 0 g or more"),
+                Err(e) => return fail(400, e.to_string()),
             },
         };
         let expiry = b.expiry.filter(|e| !e.trim().is_empty());
@@ -1727,6 +1832,7 @@ impl WorkspaceRoom {
                 .name
                 .map(|n| n.trim().chars().take(procedures_core::inv::stock::MAX_ITEM_NAME).collect::<String>())
                 .filter(|n| !n.is_empty()),
+            tare,
         };
         let mut ops = Vec::new();
         match p.tracking {
@@ -1746,17 +1852,31 @@ impl WorkspaceRoom {
                     ops.push(StockOp::Add { item: Box::new(it) });
                 }
             }
+            // RAW-15/17: containers each get a lot number of their own (LT4, LT5, LT6).
             Tracking::Lot => {
-                let mut it = base.clone();
-                it.id = id()?;
-                it.lot = Some(self.next_number(&p.id, Series::Lot)?);
-                ops.push(StockOp::Add { item: Box::new(it) });
+                let first = Series::Lot.parse(&self.next_number(&p.id, Series::Lot)?).unwrap_or(1);
+                for k in 0..(containers.micro() / 1_000_000) as u32 {
+                    let mut it = base.clone();
+                    it.id = id()?;
+                    it.lot = Some(Series::Lot.format(first + k));
+                    ops.push(StockOp::Add { item: Box::new(it) });
+                }
             }
             Tracking::None => {
+                // RAW-17: untracked filament merges with what's filed the same way there.
+                let (cat, reserved) = base.filed.as_ref().map_or((String::new(), false), |f| (f.category_id.clone(), f.reserved));
                 let existing = self
                     .items_where(
-                        "part_id = ? AND coalesce(revision_id, '') = ? AND location_id = ? AND status = 'ok' AND installed_in IS NULL ORDER BY created_ms",
-                        vec![p.id.as_str().into(), base.revision_id.clone().unwrap_or_default().into(), b.location_id.as_str().into()],
+                        "part_id = ? AND coalesce(revision_id, '') = ? AND location_id = ? AND status = 'ok' AND installed_in IS NULL
+                         AND coalesce(json_extract(json, '$.filed.category_id'), '') = ? AND coalesce(json_extract(json, '$.filed.reserved'), 0) = ?
+                         ORDER BY created_ms",
+                        vec![
+                            p.id.as_str().into(),
+                            base.revision_id.clone().unwrap_or_default().into(),
+                            b.location_id.as_str().into(),
+                            cat.into(),
+                            (reserved as i64).into(),
+                        ],
                         1,
                     )?
                     .into_iter()

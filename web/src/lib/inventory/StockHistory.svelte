@@ -26,7 +26,8 @@
 
   let op = $state('');
   let who = $state('');
-  const names = $derived(new Map(members.filter((m) => m.user_id).map((m) => [m.user_id!, m.name || m.email])));
+  // RAW-17: changes the app made itself (a one-time conversion) are by "app".
+  const names = $derived(new Map([...members.filter((m) => m.user_id).map((m) => [m.user_id!, m.name || m.email] as [string, string]), ['app', 'The app'] as [string, string]]));
   const ops = $derived([...new Set(rows.flatMap((r) => r.row.ops.split(',')))]);
   const people = $derived([...new Set(rows.map((r) => r.row.actor))]);
   const shown = $derived(rows.filter((r) => (!op || r.row.ops.split(',').includes(op)) && (!who || r.row.actor === who)));

@@ -6,7 +6,7 @@
   import Menu from '../lib/components/Menu.svelte';
   import LabelDialog from '../lib/labels/LabelDialog.svelte';
   import PageHeader from '../lib/components/PageHeader.svelte';
-  import { fullCode, inventory, itemName, money, runoutText, STATUS_LABEL, unitMoney, type ItemDetail, type ItemView, type Location, type StockItem, type StockOpName } from '../lib/inventory/api';
+  import { amountText, fullCode, hasContainers, inventory, itemName, money, runoutText, STATUS_LABEL, unitMoney, type ItemDetail, type ItemView, type Location, type StockItem, type StockOpName } from '../lib/inventory/api';
   import { InventoryLive } from '../lib/inventory/live.svelte';
   import LiveField from '../lib/inventory/LiveField.svelte';
   import PartPhotos from '../lib/inventory/PartPhotos.svelte';
@@ -198,7 +198,7 @@
     />
 
     <dl class="kv card">
-      <dt>Quantity</dt><dd data-testid="item-qty">{raw ? pieces(it.qty) : `${it.qty}${u}`}</dd>
+      <dt>Quantity</dt><dd data-testid="item-qty">{raw ? pieces(it.qty) : detail.part?.form === 'filament' ? amountText(it.qty, detail.unit, detail.part) : `${it.qty}${u}`}</dd>
       {#if it.size}
         <dt>Size</dt><dd data-testid="item-size">{it.qty === '1' ? '' : 'Each '}{sizeText(it.size)}</dd>
         {#if detail.piece_mass}<dt>Mass</dt><dd>{Number(detail.piece_mass).toFixed(0)} g{it.qty === '1' ? '' : ' each'}</dd>{/if}
@@ -225,6 +225,7 @@
           {runoutText(detail.runout)}{#if detail.part}{' · '}<a class="inline-link" href={`/w/${id}/stock/part/${detail.part.id}${it.revision_id ? `?rev=${it.revision_id}` : ''}`} onclick={navigate}>all {detail.letter ? `rev ${detail.letter} ` : ''}stock</a>{/if}
         </dd>
       {/if}
+      {#if !it.unit_price && detail.est_price}<dt>Value</dt><dd data-testid="est-value">{unitMoney(detail.est_price)} per {raw ? 'piece' : (detail.unit ?? 'ea')} · {money(String(Number(detail.est_price) * Number(it.qty)))} in all <span class="small muted">(estimated: no price paid recorded)</span></dd>{/if}
       {#if it.unit_price}<dt>Unit price</dt><dd>{unitMoney(it.unit_price)} per {raw ? 'piece' : (detail.unit ?? 'ea')} · {money(String(Number(it.unit_price) * Number(it.qty)))} in all</dd>{/if}
       {#if it.made_by_run}<dt>Made by</dt><dd><a href={`/r/${it.made_by_run}`} onclick={navigate}>Run</a></dd>{/if}
     </dl>
@@ -235,6 +236,10 @@
       <LiveField {live} partId={itemId} field="item:supplier_lot" label="Supplier’s lot or serial" value={it.supplier_lot ?? ''} editable={canEdit} onsave={(v) => save('supplier_lot')(v)} />
       <LiveField {live} partId={itemId} field="item:expiry" label="Expires (YYYY-MM-DD)" value={it.expiry ?? ''} editable={canEdit} onsave={(v) => save('expiry')(v)} />
       {#if it.tracking === 'serial'}<LiveField {live} partId={itemId} field="item:mass" label="Measured mass (g)" value={it.mass ?? ''} editable={canEdit} inputmode="decimal" onsave={(v) => save('mass')(v)} />{/if}
+      {#if detail.part && hasContainers(detail.part)}
+        <!-- RAW-18: so it can be counted by weighing it whole. -->
+        <LiveField {live} partId={itemId} field="item:tare" label={`Empty ${detail.part.form === 'filament' ? 'spool' : 'container'} weight (g)`} value={it.tare ?? ''} editable={canEdit} inputmode="decimal" placeholder="Not set" help="Taken off when it’s counted by weighing it whole." onsave={(v) => save('tare')(v)} />
+      {/if}
       <LiveField {live} partId={itemId} field="item:unit_price" label="Unit price (USD)" value={it.unit_price ?? ''} editable={canEdit} inputmode="decimal" onsave={(v) => save('unit_price')(v)} />
     </div>
     <LiveField {live} partId={itemId} field="item:notes" label="Notes" value={it.notes} editable={canEdit} multiline maxlength={10000} onsave={(v) => save('notes')(v)} />

@@ -143,6 +143,7 @@ mod tests {
             piece: None,
             filed: None,
             name: None,
+            tare: None,
         }
     }
 

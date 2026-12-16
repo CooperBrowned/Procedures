@@ -103,6 +103,7 @@ pub fn check(r: &RowIn) -> Result<Row, String> {
             Dimension::Area => Form::Area,
             Dimension::Mass => Form::Liquid,
             Dimension::Volume => return Err(format!("\"{unit}\" is a volume; give liquids in a mass unit (g, kg)")),
+            Dimension::Spool => return Err(format!("\"{unit}\" is for filament; add filament in the app")),
         };
         (form, def.symbol.to_string())
     };

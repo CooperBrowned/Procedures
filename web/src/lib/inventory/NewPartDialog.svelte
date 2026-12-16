@@ -8,8 +8,8 @@
   import { inventory, paramTemplates, requiredForm, suggestTracking, TRACKING, type Form, type Kind, type Source, type Tracking, type TreeResponse } from './api';
   import { SHAPES, shapeInfo, type Shape } from './raw';
 
-  const LIQUID_HELP = 'Resin, solvent, oil: measured by mass (grams), and by volume once the density is set. Each delivery is a lot.';
-  const FILAMENT_HELP = 'PLA, PETG, ABS, TPU: measured by mass (grams), and by length once its grams per meter is set. Each spool is a lot.';
+  const LIQUID_HELP = 'Resin, solvent, oil: measured by mass (grams), and by volume once the density is set. Each container is its own lot.';
+  const FILAMENT_HELP = 'PLA, PETG, ABS, TPU: counted in spools and kept in grams, and by length once its grams per meter is set. Untracked unless it’s for flight-critical parts.';
 
   // PART-02..05, UNIT-01: a part needs a kind, a name, a leaf category, a unit form and tracking.
   // The IPN it will get is shown before it's created (IPN-11).
@@ -50,6 +50,12 @@
   let pieceCat = $state('');
   let density = $state('');
   let perKg = $state('');
+  // RAW-17: grams per spool (1 kg unless set), and whether it's for flight-critical parts: then
+  // each spool is a lot. RAW-18: a container's empty weight, for liquids and those spools.
+  let spoolG = $state('');
+  let critical = $state(false);
+  let tare = $state('');
+  const containers = $derived(liquid || (filament && critical));
   // PART-06: values for the chosen category's parameter templates, by name.
   let paramValues = $state<Record<string, string>>({});
   // IPN-01: a material has no category; its pieces are filed when they're added (RAW-12).
@@ -86,7 +92,8 @@
       pick = null;
       shape = null;
       pieceCat = '';
-      density = perKg = '';
+      density = perKg = spoolG = tare = '';
+      critical = false;
       const remembered = last.categoryId && tree.info[last.categoryId]?.leaf ? last.categoryId : '';
       categoryId = category && tree.info[category]?.leaf ? category : remembered;
       expires = trackingTouched = false;
@@ -140,9 +147,16 @@
         name: name.trim(),
         category_id: raw ? pieceCat : categoryId,
         form,
-        tracking: raw ? 'lot' : isMix ? 'none' : tracking,
+        tracking: raw ? (filament && !critical ? 'none' : 'lot') : isMix ? 'none' : tracking,
         ...(raw
-          ? { shape: pieceShape, factors: density.trim() ? (shape === 'sheet' ? { areal_density: density.trim() } : filament ? { linear_density: density.trim() } : { density: density.trim() }) : {} }
+          ? {
+              shape: pieceShape,
+              factors: {
+                ...(density.trim() ? (shape === 'sheet' ? { areal_density: density.trim() } : filament ? { linear_density: density.trim() } : { density: density.trim() }) : {}),
+                ...(filament && spoolG.trim() ? { spool_mass: spoolG.trim() } : {}),
+              },
+              ...(containers && tare.trim() ? { tare: tare.trim() } : {}),
+            }
           : {}),
         is_mix: isMix,
         source: isMix ? 'make' : source || null,
@@ -247,20 +261,29 @@
             <button type="button" class="seg-btn bulk-btn" aria-pressed={liquid} title={LIQUID_HELP} onclick={() => (shape = 'liquid')}><Icon name="liquid" size={18} /> Liquid</button>
             <button type="button" class="seg-btn bulk-btn" aria-pressed={filament} title={FILAMENT_HELP} onclick={() => (shape = 'filament')}><Icon name="filament" size={18} /> Filament</button>
           </div>
-          <span class="small muted">{liquid ? LIQUID_HELP : filament ? FILAMENT_HELP : pieceShape ? shapeInfo(pieceShape).help : 'It can’t be changed later. Stock cut to size is counted in pieces; a liquid or filament is weighed. Every delivery is a lot (LT1, LT2…).'}</span>
+          <span class="small muted">{liquid ? LIQUID_HELP : filament ? FILAMENT_HELP : pieceShape ? shapeInfo(pieceShape).help : 'It can’t be changed later. Stock cut to size is counted in pieces, each delivery a lot (LT1, LT2…); a liquid or filament is weighed.'}</span>
         </div>
         {#if liquid}
           <label>Density (g/mL) <input class="short" bind:value={density} inputmode="decimal" placeholder="e.g. 1.10" /></label>
           <span class="small muted">Optional: lets it be entered by volume. Its price per gram comes from a supplier or is set on its page.</span>
         {:else if filament}
-          <label>Grams per meter (g/m) <input class="short" bind:value={density} inputmode="decimal" placeholder="e.g. 2.98" /></label>
-          <span class="small muted">Optional: lets it be entered by length (1.75 mm PLA is about 2.98 g/m). Its price per gram comes from a supplier or is set on its page.</span>
+          <div class="row wrap">
+            <label class="grow">Grams per spool <input class="short" bind:value={spoolG} inputmode="decimal" placeholder="1000" /></label>
+            <label class="grow">Grams per meter (g/m) <input class="short" bind:value={density} inputmode="decimal" placeholder="e.g. 2.98" /></label>
+          </div>
+          <span class="small muted">Both optional: a spool is 1 kg unless you say; grams per meter lets it be entered by length (1.75 mm PLA is about 2.98 g/m). Its price per gram comes from a supplier or is set on its page.</span>
+          <label class="check-inline"><input type="checkbox" bind:checked={critical} data-testid="flight-critical" /> Flight-critical</label>
+          <span class="small muted">{critical ? 'Each spool is its own lot (LT1, LT2…), used up and weighed on its own.' : 'Untracked: just how many spools you have. Tick it for filament that goes into flight-critical parts.'}</span>
         {:else if shape}
           <div class="row wrap">
             <label class="grow">{shape === 'sheet' ? 'Areal density (g/m²)' : 'Density (g/cm³)'} <input class="short" bind:value={density} inputmode="decimal" placeholder={shape === 'sheet' ? 'e.g. 300' : 'e.g. 2.70'} /></label>
             <label class="grow">Price per kg (USD) <input class="short" bind:value={perKg} inputmode="decimal" placeholder="Optional" /></label>
           </div>
           <span class="small muted">Both optional: the density gives each piece’s mass, and with the price per kg, what a cut costs.</span>
+        {/if}
+        {#if containers}
+          <label>Empty {liquid ? 'container' : 'spool'} weight (g) <input class="short" bind:value={tare} inputmode="decimal" placeholder="Optional" data-testid="new-tare" /></label>
+          <span class="small muted">Lets a {liquid ? 'container' : 'spool'} be counted by weighing it whole: the app takes this off. Each one can have its own.</span>
         {/if}
       {/if}
 

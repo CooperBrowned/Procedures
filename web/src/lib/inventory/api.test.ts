@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { grams, shiftDecimal, splitQty, unitMoney } from './api';
+import { amountText, grams, hasContainers, shiftDecimal, splitQty, spoolsText, unitMoney } from './api';
 
 describe('BOM quantity helpers (BOM-01, BOM-04, UNIT-05)', () => {
   it('splits a quantity from its unit', () => {
@@ -25,5 +25,24 @@ describe('BOM quantity helpers (BOM-01, BOM-04, UNIT-05)', () => {
     expect(unitMoney(null)).toBe('');
     expect(grams('12')).toBe('12 g');
     expect(grams('1500')).toBe('1.5 kg');
+  });
+});
+
+describe('RAW-17 filament in spools, RAW-15/18 containers', () => {
+  it('raw_17_filament_reads_in_spools_with_its_mass', () => {
+    expect(spoolsText('2400', 1000)).toBe('2.4 spools (2.4 kg)');
+    expect(spoolsText('1000', 1000)).toBe('1 spool (1 kg)');
+    expect(spoolsText('375', 750)).toBe('0.5 spools (375 g)');
+    expect(amountText('3000', 'g', { form: 'filament', spool_g: '750' })).toBe('4 spools (3 kg)');
+    expect(amountText('3000', 'g', { form: 'filament', factors: { spool_mass: null } })).toBe('3 spools (3 kg)');
+    expect(amountText('600', 'g', { form: 'liquid' })).toBe('600 g');
+    expect(amountText('12', 'ea', { form: 'count' })).toBe('12');
+  });
+  it('raw_15_18_which_materials_come_in_containers', () => {
+    expect(hasContainers({ kind: 'raw', form: 'liquid', tracking: 'lot' })).toBe(true);
+    expect(hasContainers({ kind: 'raw', form: 'filament', tracking: 'lot' })).toBe(true);
+    expect(hasContainers({ kind: 'raw', form: 'filament', tracking: 'none' })).toBe(false);
+    expect(hasContainers({ kind: 'raw', shape: 'round', form: 'count', tracking: 'lot' })).toBe(false);
+    expect(hasContainers({ kind: 'catalogue', form: 'count', tracking: 'lot' })).toBe(false);
   });
 });

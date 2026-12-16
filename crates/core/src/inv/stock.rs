@@ -81,6 +81,16 @@ pub struct StockItem {
     /// STK-17: a name of its own ("Fin stock"), shown beside its code. Offcuts keep it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// RAW-18: a container's empty weight in grams (a liquid's, or a flight-critical filament
+    /// spool's), so it can be counted by weighing it whole. Stock split off it has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tare: Option<Qty>,
+}
+
+/// RAW-18: what's in a container that weighs `gross` (g) on the scale, with its empty weight.
+pub fn net_of(gross: Qty, tare: Option<Qty>) -> Result<Qty, StockError> {
+    let tare = tare.ok_or(StockError::NoTare)?;
+    gross.checked_sub(tare).filter(|q| !q.is_negative()).ok_or(StockError::BelowTare { gross, tare })
 }
 
 /// RAW-12: a category in one year's tree, and whether only parts filed in it (or under it) may
@@ -180,6 +190,14 @@ impl StockItem {
                 let v: Vec<String> = serde_json::from_value(value).map_err(|_| StockError::BadField(field.into()))?;
                 super::part::check_photos(&v).map_err(|_| StockError::BadField(field.into()))?;
                 to_value(std::mem::replace(&mut self.photos, v))
+            }
+            // RAW-18: grams, 0 or more (the caller checks the item is a container).
+            "tare" => {
+                let v = match text(&value, 40)? {
+                    None => None,
+                    Some(s) => Some(Qty::parse(&s).filter(|q| !q.is_negative()).ok_or_else(|| StockError::BadField(field.into()))?),
+                };
+                to_value(std::mem::replace(&mut self.tare, v))
             }
             _ => return Err(StockError::BadField(field.to_string())),
         };
@@ -389,6 +407,10 @@ pub enum StockError {
     Raw(String),
     #[error("only raw material is cut")]
     NotRaw,
+    #[error("set this container's empty weight first, to count it by weighing it")]
+    NoTare,
+    #[error("the scale reads {gross} g, less than the empty container ({tare} g)")]
+    BelowTare { gross: Qty, tare: Qty },
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -533,6 +555,8 @@ impl StockState {
                             return Err(StockError::NotPositive);
                         }
                         let mut moved = it.clone();
+                        // RAW-18: what's poured off isn't in the container.
+                        moved.tare = None;
                         let left = it.qty.checked_sub(*q).filter(|l| l.is_positive()).ok_or(StockError::Short {
                             item: item_id.clone(),
                             have: it.qty,
@@ -601,6 +625,7 @@ impl StockState {
                     return Err(StockError::DuplicateItem(new_item_id.clone()));
                 }
                 let mut part = it.clone();
+                part.tare = None;
                 part.id = new_item_id.clone();
                 part.qty = *qty;
                 self.get_mut(item_id)?.qty = left;
@@ -822,6 +847,7 @@ pub(crate) mod tests {
             piece: None,
             filed: None,
             name: None,
+            tare: None,
         }
     }
 
@@ -865,6 +891,25 @@ pub(crate) mod tests {
         let e = ok.get("epoxy").unwrap();
         assert_eq!((e.qty, e.status, e.location_id.as_deref()), (q("0"), Status::Consumed, None));
         assert!(apply_batch(&s, &[StockOp::Adjust { item_id: "epoxy".into(), qty: q("-1"), reason: "x".into() }]).is_err());
+    }
+
+    /// RAW-18: a container counted by weight is the scale's reading less its empty weight; what's
+    /// split or moved off it is no longer in the container, so it has none.
+    #[test]
+    fn raw_18_weighing_a_container() {
+        assert_eq!(net_of(q("1250.5"), Some(q("250"))).unwrap(), q("1000.5"));
+        assert_eq!(net_of(q("250"), Some(q("250"))).unwrap(), Qty::ZERO);
+        assert_eq!(net_of(q("1000"), None).unwrap_err(), StockError::NoTare);
+        assert!(matches!(net_of(q("200"), Some(q("250"))), Err(StockError::BelowTare { .. })));
+        let mut resin = item("r", "P", Tracking::Lot, "900");
+        resin.lot = Some("LT4".into());
+        resin.location_id = Some("L".into());
+        resin.tare = Some(q("180"));
+        assert_eq!(resin.apply_field("tare", serde_json::json!("200")).unwrap(), serde_json::json!("180"));
+        assert!(resin.apply_field("tare", serde_json::json!("-5")).is_err());
+        let s = StockState { items: [("r".to_string(), resin)].into() };
+        let s = apply_batch(&s, &[StockOp::Split { item_id: "r".into(), new_item_id: "p".into(), qty: q("100") }]).unwrap();
+        assert_eq!((s.items["r"].tare, s.items["p"].tare), (Some(q("200")), None));
     }
 
     #[test]

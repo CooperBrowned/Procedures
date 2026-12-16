@@ -2,7 +2,7 @@
   import { untrack } from 'svelte';
   import Dialog from '../components/Dialog.svelte';
   import { connection } from '../connection.svelte';
-  import { inventory, itemName, type ItemView, type Location, type StockItem, type StockOpName } from './api';
+  import { amountText, hasContainers, inventory, itemName, type ItemView, type Location, type StockItem, type StockOpName } from './api';
   import LocationSelect from './LocationSelect.svelte';
   import PartPicker from './PartPicker.svelte';
   import { recentLocations, recentReasons, useLocation, useReason } from './remember';
@@ -42,6 +42,18 @@
   const it = $derived(view.item);
   const serial = $derived(it.tracking === 'serial');
   const u = $derived(view.unit ?? 'ea');
+  // RAW-18: a container (a liquid's, a flight-critical spool) can be counted by putting it on the
+  // scale whole: the server takes off its empty weight, which can be set here if it has none.
+  const container = $derived(!!view.part && hasContainers(view.part));
+  const filament = $derived(view.part?.form === 'filament');
+  let byWeight = $state(false);
+  let gross = $state('');
+  let grossUnit = $state('g');
+  let tareIn = $state('');
+  const MASS = ['g', 'kg', 'oz', 'lb'];
+  const toG = (v: string, unit: string) => Number(v) * ({ g: 1, kg: 1000, oz: 28.349523125, lb: 453.59237 }[unit] ?? NaN);
+  const tareG = $derived(it.tare ? Number(it.tare) : tareIn.trim() ? Number(tareIn) : null);
+  const netG = $derived(gross.trim() && tareG !== null ? toG(gross, grossUnit) - tareG : null);
   const TITLES = { cut: 'Cut', move: 'Move', adjust: 'Count', split: 'Split', 'use-up': 'Use', install: 'Install', uninstall: 'Remove (uninstall)', status: 'Change status', scrap: 'Scrap', damaged: 'Mark damaged', ok: 'Mark OK' } as const;
 
   $effect(() => {
@@ -54,7 +66,11 @@
         to = reason = error = '';
         forRun = null;
         inRun = null;
-        unit = u;
+        // RAW-17: filament is counted and moved in spools; a use is usually grams.
+        unit = filament && o !== 'use-up' ? 'spools' : u;
+        byWeight = container && o === 'adjust' && !!it.tare;
+        gross = tareIn = '';
+        grossUnit = 'g';
         recentLocs = recentLocations(workspaceId);
         reasons = recentReasons(workspaceId);
         parent = null;
@@ -87,6 +103,16 @@
           res = await api.stockOp(it.id, 'move', { ...q, to_location_id: to });
           break;
         case 'adjust':
+          if (byWeight) {
+            if (!it.tare) {
+              if (!tareIn.trim()) throw new Error(`Give the empty ${filament ? 'spool' : 'container'}’s weight, so it can be taken off.`);
+              await api.setItemField(it.id, 'tare', tareIn.trim());
+            }
+            res = await api.stockOp(it.id, 'adjust', { gross: gross.trim(), gross_unit: grossUnit, reason: r });
+            break;
+          }
+          res = await api.stockOp(it.id, op, { ...q, reason: r });
+          break;
         case 'split':
           res = await api.stockOp(it.id, op, { ...q, reason: r });
           break;
@@ -137,7 +163,25 @@
         {#if inRun === null}<p class="small muted">Choose one. For stock an open run needs, choose <strong>Use it in a run</strong>: it’s taken for that run, with no reason needed.</p>{/if}
         {#if inRun}<RunPick {workspaceId} partId={view.part!.id} bind:value={forRun} />{/if}
       {/if}
-      {#if (op === 'move' || op === 'split' || op === 'use-up' || op === 'adjust') && !serial}
+      {#if op === 'adjust' && container}
+        <div class="seg" role="group" aria-label="How it’s counted">
+          <button type="button" class="seg-btn" aria-pressed={!byWeight} onclick={() => (byWeight = false)}>Amount</button>
+          <button type="button" class="seg-btn" aria-pressed={byWeight} onclick={() => (byWeight = true)} data-testid="by-weight">Weigh it</button>
+        </div>
+      {/if}
+      {#if op === 'adjust' && byWeight}
+        <div class="row">
+          <label class="grow">Weight on the scale <input bind:value={gross} inputmode="decimal" required data-testid="gross" /></label>
+          <label>Unit <select bind:value={grossUnit}>{#each MASS as m (m)}<option value={m}>{m}</option>{/each}</select></label>
+        </div>
+        {#if it.tare}
+          <p class="small muted" data-testid="weigh-note">Less {it.tare} g for the empty {filament ? 'spool' : 'container'}{netG !== null && Number.isFinite(netG) ? `: ${netG < 0 ? 'less than empty' : amountText(String(Math.round(netG * 1000) / 1000), u, view.part)}` : ''}. The record says {amountText(it.qty, u, view.part)}.</p>
+        {:else}
+          <label>Empty {filament ? 'spool' : 'container'} weight (g) <input class="short" bind:value={tareIn} inputmode="decimal" required data-testid="tare-in" /></label>
+          <p class="small muted">It has none yet: weigh one empty, or take it from the label. It’s kept for next time.</p>
+        {/if}
+      {/if}
+      {#if (op === 'move' || op === 'split' || op === 'use-up' || (op === 'adjust' && !byWeight)) && !serial}
         <div class="row">
           <label class="grow">
             {op === 'adjust' ? 'Counted quantity' : op === 'move' ? 'How much (blank: all of it)' : op === 'split' ? 'How much to split off' : 'How much was used'}
@@ -152,9 +196,9 @@
           {/if}
         </div>
         <div class="row wrap">
-          <p class="small muted grow">{op === 'adjust' ? 'The record says' : 'There’s'} {it.qty} {u} in this item.</p>
+          <p class="small muted grow">{op === 'adjust' ? 'The record says' : 'There’s'} {amountText(it.qty, u, view.part)} in this item.</p>
           {#if op === 'use-up' || op === 'move' || op === 'split'}
-            <div class="pick-chips"><button type="button" class="pick-chip" aria-pressed={qty === it.qty} onclick={() => (qty = it.qty)}>All of it</button></div>
+            <div class="pick-chips"><button type="button" class="pick-chip" aria-pressed={qty === it.qty && unit === u} onclick={() => ((qty = it.qty), (unit = u))}>All of it</button></div>
           {/if}
         </div>
       {/if}

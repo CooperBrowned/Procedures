@@ -433,7 +433,8 @@ impl WorkspaceRoom {
             let Some((p, _)) = parts[&it.part_id].as_ref() else { continue };
             let rev = it.revision_id.as_deref().and_then(|r| p.revision(r));
             let ipn = rev.map_or_else(|| p.current_ipn().to_string(), |r| r.ipn.clone());
-            let value = it.unit_price.and_then(|u| u.as_ratio().checked_mul(it.qty.as_ratio())).and_then(|r| r.to_qty());
+            // STK-08: no price paid: valued at its estimated price.
+            let value = p.price_of(it).and_then(|(u, _)| u.as_ratio().checked_mul(it.qty.as_ratio())).and_then(|r| r.to_qty());
             let cells = vec![
                 ipn.clone(),
                 p.name.clone(),
@@ -684,6 +685,7 @@ impl WorkspaceRoom {
                 copied_from: None,
                 parameters: vec![],
                 shape: None,
+                tare: None,
             };
             let (mut part, n) = match create(&next.scheme, &tree, next.next_number, new, id()?, id()?) {
                 Ok(x) => x,
@@ -929,6 +931,7 @@ impl WorkspaceRoom {
                 copied_from: None,
                 parameters: vec![],
                 shape: src.shape,
+                tare: None,
             };
             let (mut part, n) = match create(&next.scheme, &tree, next.next_number, new, id()?, id()?) {
                 Ok(x) => x,

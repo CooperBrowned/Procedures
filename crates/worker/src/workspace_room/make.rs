@@ -1148,6 +1148,7 @@ impl WorkspaceRoom {
                 piece: None,
                 filed: None,
                 name: None,
+                tare: None,
             };
             match p.tracking {
                 Tracking::Serial => {

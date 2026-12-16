@@ -5,7 +5,7 @@
   import { navigate } from '../router.svelte';
   import { feedback } from '../ui/feedback.svelte';
   import AddStockDialog from './AddStockDialog.svelte';
-  import { inventory, money, projectionText, runoutText, STATUS_LABEL, type HistView, type Location, type Part, type PartStock } from './api';
+  import { amountText, inventory, money, projectionText, runoutText, STATUS_LABEL, type HistView, type Location, type Part, type PartStock } from './api';
   import type { InventoryLive } from './live.svelte';
   import StockHistory from './StockHistory.svelte';
   import { blankFrom, blankText, pieceCode, sizeText, type Blank } from './raw';
@@ -81,7 +81,7 @@
     showHistory = true;
     history = await api.partStockHistory(part.id).catch(() => []);
   }
-  const u = (q: string) => (shape ? `${q} piece${q === '1' ? '' : 's'}` : unit === 'ea' ? q : `${q} ${unit}`);
+  const u = (q: string) => (shape ? `${q} piece${q === '1' ? '' : 's'}` : amountText(q, unit, part));
   const stockable = $derived(!part.is_mix && !part.void);
 </script>
 
@@ -108,7 +108,7 @@
       {#if fits}<p class="small" role="status" data-testid="fits">Pieces that fit {blankText(fits)}: {stock.items.length || 'none'}.</p>{/if}
       <p class="stock-summary">
         <strong data-testid="available">{u(stock.available)}</strong> available
-        {#if stock.value && stock.value !== '0'}<span class="muted">{' · '}worth {money(stock.value)}</span>{/if}
+        {#if stock.value && stock.value !== '0'}<span class="muted">{' · '}worth {stock.value_estimated ? 'about ' : ''}{money(stock.value)}{#if stock.value_estimated}{' '}<span title="Stock added without a price paid is counted at the part’s estimated price">(includes estimated prices)</span>{/if}</span>{/if}
         {#if stock.min_qty}<span class="muted">{' · '}minimum {u(stock.min_qty)}</span>{/if}
       </p>
       {#if stock.projection}

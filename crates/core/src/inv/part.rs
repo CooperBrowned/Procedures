@@ -212,6 +212,10 @@ pub struct Part {
     /// adding stock (5 mm carbon plate → Aerostructures). Any category, not just a leaf, as pieces.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub piece_category: Option<Placed>,
+    /// RAW-18: the empty weight (g) of one of its containers, a liquid's or a flight-critical
+    /// filament spool's, filled in on each container when it's added.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tare: Option<Qty>,
 }
 
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
@@ -306,6 +310,8 @@ fn check_form(kind: Kind, is_mix: bool, shape: Option<super::raw::Shape>, form: 
     ))
 }
 
+const FILAMENT_TRACKING: &str = "filament is untracked, or a lot per spool when it's flight-critical";
+
 pub fn suggest_tracking(kind: Kind, is_mix: bool, expected_qty: Option<u32>, expires_or_critical: bool) -> Tracking {
     if is_mix {
         return Tracking::None;
@@ -367,6 +373,9 @@ pub struct NewPart {
     /// RAW-01: raw material only.
     #[serde(default)]
     pub shape: Option<Shape>,
+    /// RAW-18: a liquid's or flight-critical filament's container empty weight (g).
+    #[serde(default)]
+    pub tare: Option<Qty>,
 }
 
 /// What [`Part::renumber`] did.
@@ -419,11 +428,18 @@ pub fn create(
         return Err(PartError::MixTracking);
     }
     // RAW-01/02: raw material has a shape and is counted in pieces, or is a liquid (RAW-15);
-    // either way it's always lot-tracked. PART-02: designed and catalog parts are counted in
-    // whole items, and a recipe is a liquid.
+    // either way it's always lot-tracked. RAW-17: filament is untracked unless it's for
+    // flight-critical parts, then a lot per spool. PART-02: designed and catalog parts are
+    // counted in whole items, and a recipe is a liquid.
     let (form, tracking) = match (new.kind, new.shape) {
         (Kind::Raw, None) if !matches!(new.form, super::units::Form::Liquid | super::units::Form::Filament) => {
             return Err(PartError::BadValue("choose the material's shape, Liquid or Filament".into()))
+        }
+        (Kind::Raw, None) if new.form == super::units::Form::Filament => {
+            if new.tracking == Tracking::Serial {
+                return Err(PartError::BadValue(FILAMENT_TRACKING.into()));
+            }
+            (new.form, new.tracking)
         }
         (Kind::Raw, None) => (new.form, Tracking::Lot),
         (Kind::Raw, _) => (required_form(new.kind, new.is_mix, new.shape), Tracking::Lot),
@@ -502,8 +518,20 @@ pub fn create(
         photos: vec![],
         shape: new.shape,
         kerf: None,
+        tare: None,
     };
+    let mut part = part;
+    if let Some(t) = new.tare {
+        part.check_tare(Some(t))?;
+        part.tare = Some(t);
+    }
     Ok((part, number + 1))
+}
+
+/// RAW-15/17/18: a material stocked in containers measured one by one (a lot each, with an
+/// empty weight): a liquid, or filament for flight-critical parts.
+pub fn has_containers(kind: Kind, shape: Option<Shape>, form: Form, tracking: Tracking) -> bool {
+    kind == Kind::Raw && shape.is_none() && (form == Form::Liquid || (form == Form::Filament && tracking == Tracking::Lot))
 }
 
 impl Part {
@@ -606,6 +634,22 @@ impl Part {
     fn not_void(&self) -> Result<(), PartError> {
         if self.void.is_some() {
             return Err(PartError::Void);
+        }
+        Ok(())
+    }
+
+    /// RAW-15/17: stocked in containers, each its own lot with an empty weight (RAW-18).
+    pub fn has_containers(&self) -> bool {
+        has_containers(self.kind, self.shape, self.form, self.tracking)
+    }
+
+    /// RAW-18: an empty weight is for containers, and is 0 g or more.
+    fn check_tare(&self, tare: Option<Qty>) -> Result<(), PartError> {
+        if tare.is_some() && !self.has_containers() {
+            return Err(PartError::BadValue("only a liquid's or flight-critical filament's containers have an empty weight".into()));
+        }
+        if tare.is_some_and(|t| t.is_negative()) {
+            return Err(PartError::BadValue("an empty weight is 0 g or more".into()));
         }
         Ok(())
     }
@@ -821,8 +865,13 @@ impl Part {
                 if field == "tracking" && has_stock {
                     return Err(PartError::TrackingHasStock);
                 }
-                if field == "tracking" && self.kind == Kind::Raw {
+                // RAW-17: filament is untracked or, flight-critical, a lot per spool; every other
+                // raw material is always lot-tracked.
+                if field == "tracking" && self.kind == Kind::Raw && self.form != Form::Filament {
                     return Err(PartError::BadValue("raw material is always lot-tracked".into()));
+                }
+                if field == "tare" {
+                    self.check_tare(Some(Qty::ZERO))?;
                 }
                 if field == "kerf" && !self.is_pieces() {
                     return Err(PartError::NotForKind("a kerf", self.kind.name()));
@@ -940,10 +989,17 @@ impl Part {
                 &mut self.source,
                 serde_json::from_value(value).map_err(|_| bad("source is make or buy"))?,
             )))?,
+            "tare" => {
+                let t = parse_opt_qty(&value, "the empty weight")?;
+                ser(to_value(std::mem::replace(&mut self.tare, t)))?
+            }
             "tracking" => {
                 let t: Tracking = serde_json::from_value(value).map_err(|_| bad("tracking is serial, lot or none"))?;
                 if self.is_mix && t != Tracking::None {
                     return Err(PartError::MixTracking);
+                }
+                if self.form == Form::Filament && self.kind == Kind::Raw && t == Tracking::Serial {
+                    return Err(bad(FILAMENT_TRACKING));
                 }
                 ser(to_value(std::mem::replace(&mut self.tracking, t)))?
             }
@@ -1144,6 +1200,24 @@ impl Part {
     }
 }
 
+impl Part {
+    /// STK-08: what one canonical unit of stock is worth when no price was paid for it: the
+    /// estimated price (PART-11); for a raw piece, its mass at the price per kg (RAW-04).
+    pub fn estimated_price_of(&self, size: Option<&super::raw::Size>) -> Option<Qty> {
+        if self.is_pieces() {
+            let g = size?.mass(self.factors.density, self.factors.areal_density)?;
+            return g.as_ratio().checked_mul(self.est_price?.as_ratio())?.checked_div(super::qty::Ratio::int(1000))?.to_qty();
+        }
+        self.unit_price().map(|(p, _)| p)
+    }
+
+    /// STK-08: an item's price per canonical unit: what was paid, else the estimate, and whether
+    /// it's the estimate.
+    pub fn price_of(&self, it: &super::stock::StockItem) -> Option<(Qty, bool)> {
+        it.unit_price.map(|p| (p, false)).or_else(|| self.estimated_price_of(it.size.as_ref()).map(|p| (p, true)))
+    }
+}
+
 /// Where an estimated price came from (PART-11).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -1164,7 +1238,7 @@ pub enum FieldScope {
 pub fn field_scope(field: &str) -> Option<FieldScope> {
     Some(match field {
         "name" | "notes" | "est_price" | "min_qty" | "source" | "build_hours" | "lead_days" | "manufacturer" | "mpn" | "tracking"
-        | "suppliers" | "alternates" | "former_ipns" | "kerf" => FieldScope::Part,
+        | "suppliers" | "alternates" | "former_ipns" | "kerf" | "tare" => FieldScope::Part,
         "description" | "form" | "factors" | "design_mass" | "parameters" | "bom" | "photos" => FieldScope::Revision,
         _ => return None,
     })
@@ -1278,6 +1352,7 @@ mod tests {
             copied_from: None,
             parameters: vec![],
             shape: None,
+            tare: None,
         }
     }
 
@@ -1725,12 +1800,26 @@ mod tests {
         let (resin, _) = create(&scheme(), &tree(27), 4, l.clone(), "l".into(), "r".into()).unwrap();
         assert_eq!((resin.form, resin.tracking, resin.shape, resin.is_pieces()), (Form::Liquid, Tracking::Lot, None, false));
         assert_eq!(resin.current_ipn(), "M00004");
-        // RAW-17: or 3D printer filament, also by mass and lot-tracked (a spool is a lot); its form
-        // is fixed, and only a raw material without a shape can be filament.
+        // RAW-17: or 3D printer filament, also by mass; its form is fixed, and only a raw material
+        // without a shape can be filament. It's untracked unless it's flight-critical, then a lot
+        // per spool, changeable until it has stock.
         l.form = Form::Filament;
-        let (mut pla, _) = create(&scheme(), &tree(27), 5, l, "f".into(), "r".into()).unwrap();
-        assert_eq!((pla.form, pla.tracking, pla.shape, pla.is_pieces()), (Form::Filament, Tracking::Lot, None, false));
+        let (mut pla, _) = create(&scheme(), &tree(27), 5, l.clone(), "f".into(), "r".into()).unwrap();
+        assert_eq!((pla.form, pla.tracking, pla.shape, pla.is_pieces()), (Form::Filament, Tracking::None, None, false));
         assert!(matches!(pla.apply_field("form", None, json!("liquid"), false), Err(PartError::BadValue(_))));
+        assert!(!pla.has_containers() && resin.has_containers());
+        pla.apply_field("tracking", None, json!("lot"), false).unwrap();
+        assert!(pla.has_containers(), "flight-critical filament comes a lot per spool");
+        assert_eq!(pla.check_field("tracking", None, true).unwrap_err(), PartError::TrackingHasStock);
+        assert!(pla.apply_field("tracking", None, json!("serial"), false).is_err());
+        assert!(resin.clone().apply_field("tracking", None, json!("none"), false).is_err(), "a liquid is always a lot per container");
+        let mut cf = l.clone();
+        cf.tracking = Tracking::Serial;
+        assert!(bad(create(&scheme(), &tree(27), 9, cf.clone(), "f".into(), "r".into())));
+        cf.tracking = Tracking::Lot;
+        cf.tare = Some(Qty::whole(240));
+        let (cf, _) = create(&scheme(), &tree(27), 9, cf, "f".into(), "r".into()).unwrap();
+        assert_eq!((cf.tracking, cf.tare), (Tracking::Lot, Some(Qty::whole(240))));
         let mut bar = new(Kind::Raw);
         bar.shape = Some(Shape::Round);
         bar.form = Form::Filament;
@@ -1739,6 +1828,32 @@ mod tests {
         let mut cat = new(Kind::Catalogue);
         cat.form = Form::Filament;
         assert!(bad(create(&scheme(), &tree(27), 7, cat, "c".into(), "r".into())), "filament is a raw material");
+    }
+
+    /// RAW-18: a container's empty weight is set on liquids and flight-critical filament only.
+    #[test]
+    fn raw_18_empty_weight_only_for_containers() {
+        use serde_json::json;
+        let bad = |r: Result<(Part, u32), PartError>| matches!(r, Err(PartError::BadValue(_)));
+        let mut l = new(Kind::Raw);
+        l.form = Form::Liquid;
+        l.tare = Some(Qty::whole(180));
+        let (mut resin, _) = create(&scheme(), &tree(27), 4, l.clone(), "l".into(), "r".into()).unwrap();
+        assert_eq!(resin.tare, Some(Qty::whole(180)));
+        assert_eq!(resin.apply_field("tare", None, json!("250.5"), true).unwrap(), json!("180"));
+        assert!(resin.apply_field("tare", None, json!("-1"), true).is_err());
+        assert_eq!(resin.apply_field("tare", None, json!(""), true).unwrap(), json!("250.5"));
+        assert_eq!(resin.tare, None);
+        l.form = Form::Filament;
+        l.tracking = Tracking::None;
+        assert!(bad(create(&scheme(), &tree(27), 5, l.clone(), "f".into(), "r".into())), "untracked filament has no tare");
+        l.tare = None;
+        let (mut pla, _) = create(&scheme(), &tree(27), 5, l, "f".into(), "r".into()).unwrap();
+        assert!(pla.apply_field("tare", None, json!("200"), false).is_err());
+        let mut cat = new(Kind::Catalogue);
+        cat.tracking = Tracking::None;
+        let (mut cat, _) = create(&scheme(), &tree(27), 6, cat, "c".into(), "r".into()).unwrap();
+        assert!(cat.apply_field("tare", None, json!("5"), false).is_err());
     }
 
     #[test]

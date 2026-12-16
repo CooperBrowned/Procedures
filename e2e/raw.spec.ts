@@ -265,7 +265,9 @@ test('raw_15 a liquid is a raw material: measured in grams, its lots filed', asy
   const add = page.getByRole('dialog');
   await expect(add.getByRole('group', { name: 'Size of each piece' })).toHaveCount(0);
   await expect(add.getByRole('group', { name: 'Filed under' }).getByLabel('Filed under, level 2')).toHaveValue('c-rs');
-  await add.getByLabel('Quantity').fill('500');
+  // Each container is its own lot (RAW-15, 2026-12-16).
+  await expect(add.getByTestId('containers')).toHaveValue('1');
+  await add.getByLabel('Each container holds').fill('500');
   await shot(page, '15c-add-liquid');
   await add.getByRole('button', { name: 'Add stock' }).click();
   await expect(add).toContainText('Added 500 g of Laminating epoxy');
@@ -274,13 +276,14 @@ test('raw_15 a liquid is a raw material: measured in grams, its lots filed', asy
   await expect(page.getByTestId('item-filed')).toContainText('Composites › Resins');
   await shot(page, '15d-liquid-lot', true);
 
-  // RAW-17: 3D printer filament is its own choice beside Liquid: weighed, one lot per spool.
+  // RAW-17: 3D printer filament is its own choice beside Liquid: counted in spools, untracked
+  // unless it's flight-critical (2026-12-16).
   await page.goto(`/w/${ws}/parts`);
   await page.getByRole('button', { name: 'New part' }).first().click();
   await dlg.getByRole('button', { name: 'Raw material' }).click();
   await dlg.getByLabel('Name').fill('PLA 1.75 mm black');
   await dlg.getByRole('group', { name: 'Shape' }).getByRole('button', { name: /Filament/ }).click();
-  await expect(dlg).toContainText('Each spool is a lot');
+  await expect(dlg).toContainText('Untracked unless it’s for flight-critical parts');
   await dlg.getByLabel('Grams per meter (g/m)').fill('2.98');
   await shot(page, '15e-new-filament');
   await dlg.getByRole('button', { name: 'Create' }).click();
@@ -288,7 +291,7 @@ test('raw_15 a liquid is a raw material: measured in grams, its lots filed', asy
   await page.getByRole('button', { name: 'Add stock' }).click();
   await expect(add.getByRole('group', { name: 'Size of each piece' })).toHaveCount(0);
   await add.getByRole('group', { name: 'Filed under' }).getByLabel('Filed under', { exact: true }).selectOption('c');
-  await add.getByLabel('Quantity').fill('1000');
+  await add.getByLabel('Quantity').fill('1');
   await add.getByRole('button', { name: 'Add stock' }).click();
-  await expect(add).toContainText('Added 1000 g of PLA 1.75 mm black');
+  await expect(add).toContainText('Added 1 spool (1 kg) of PLA 1.75 mm black');
 });
