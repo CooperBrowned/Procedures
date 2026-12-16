@@ -21,3 +21,4 @@ url = "2"
 percent-encoding = "2"
 yrs = { version = "0.28", default-features = false }
 getrandom = { version = "0.2", features = ["js"] }
+futures-util = { version = "0.3", default-features = false, features = ["alloc"] }

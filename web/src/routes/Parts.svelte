@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { savedFirst } from '../lib/offline/fresh';
   import Icon from '../lib/components/Icon.svelte';
   import SortSelect from '../lib/components/SortSelect.svelte';
   import { onDestroy } from 'svelte';
@@ -76,10 +77,10 @@
     }
   }
 
-  loadMeta();
+  savedFirst(loadMeta);
   $effect(() => {
     void [q, category, kind, showObsolete, showVoid, sort, tree, JSON.stringify(paramFilters)];
-    const t = setTimeout(loadParts, q || paramFilters.length ? 150 : 0);
+    const t = setTimeout(() => savedFirst(loadParts), q || paramFilters.length ? 150 : 0);
     return () => clearTimeout(t);
   });
   const off = live.on({ parts: () => loadParts(), tree: () => loadMeta() });

@@ -5,6 +5,7 @@
 mod acl;
 mod admin;
 mod auth;
+mod batch;
 mod db;
 mod draft_room;
 mod draftdoc;
@@ -39,7 +40,7 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
     http::with_security_headers(resp)
 }
 
-async fn route(req: Request, env: &Env) -> std::result::Result<Response, ApiError> {
+pub(crate) async fn route(req: Request, env: &Env) -> std::result::Result<Response, ApiError> {
     let path = req.path();
     let method = req.method();
 
@@ -71,6 +72,7 @@ async fn route(req: Request, env: &Env) -> std::result::Result<Response, ApiErro
         (Method::Post, ["auth", "test-login"]) => auth::test_login(req, env).await,
 
         (Method::Get, ["api", "me"]) => auth::me(&req, env).await,
+        (Method::Post, ["api", "batch"]) => batch::run(req, env).await,
         (Method::Patch, ["api", "me"]) => auth::update_me(req, env).await,
 
         (Method::Get, ["api", "admin", "orgs"]) => admin::list_orgs(&req, env).await,

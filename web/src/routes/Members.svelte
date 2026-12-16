@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { savedFirst } from '../lib/offline/fresh';
   import { isNoAccess, ROLE_HELP, ROLE_LABEL, workspaces, type InviteLink, type Member, type WorkspaceDetail, type WsRole } from '../lib/api';
   import LoadState from '../lib/components/LoadState.svelte';
   import PageHeader from '../lib/components/PageHeader.svelte';
@@ -51,7 +52,7 @@
       loadError = isNoAccess(e) ? 'You’re not a member of this workspace.' : e instanceof Error ? e.message : String(e);
     }
   }
-  load();
+  savedFirst(load);
 
   async function run(task: () => Promise<void>) {
     busy = true;

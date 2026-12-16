@@ -1,9 +1,10 @@
 import type { MakeSpec } from '../editor/content';
 // Inventory API (§20–§29): everything lives under /api/workspaces/{id}/inv/ and is answered by
-// that workspace's Durable Object. Inventory is online-only (OFF-03 amended), so nothing here
-// reads through the offline cache.
+// that workspace's Durable Object. Inventory is online-only (OFF-03 amended): what's saved on the
+// device is only for showing a page at once while the server answers (NFR-06), never offline.
 
-import { ApiError } from '../api';
+import { ApiError, batchedGet } from '../api';
+import { cachedGet, forgetPending } from '../offline/cache';
 import { pieceCode, type Blank, type CutAt, type Shape, type Size } from './raw';
 
 /** PART-02: designed (revisions), catalogue (bought as-is) or raw material (§30). */
@@ -715,7 +716,20 @@ export function runoutShort(r: Runout | null | undefined): string {
   return r?.kind === 'days' ? `runs out ~${new Date(r.date_ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: new Date(r.date_ms).getFullYear() === new Date().getFullYear() ? undefined : 'numeric' })}` : '';
 }
 
+/** Inventory is online-only (STK-15): a GET's answer is saved only to show the page at once next
+ * time (NFR-06), never to stand in offline. */
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const method = (init.method ?? 'GET').toUpperCase();
+  if (method === 'GET' && Object.keys(init).length === 0) return cachedGet(path, () => batchedGet<T>(path), { quick: true });
+  if (method !== 'GET') forgetPending();
+  try {
+    return await fetchJson<T>(path, init);
+  } finally {
+    if (method !== 'GET') forgetPending();
+  }
+}
+
+async function fetchJson<T>(path: string, init: RequestInit): Promise<T> {
   const headers = new Headers(init.headers);
   if (init.body !== undefined) headers.set('Content-Type', 'application/json');
   const res = await fetch(path, { ...init, headers, credentials: 'same-origin' });
@@ -728,8 +742,10 @@ const enc = encodeURIComponent;
 
 /** A request whose refusal carries details (import errors): never throws on an HTTP status. */
 async function send<T>(path: string, body: unknown): Promise<{ ok: boolean; status: number; body: T & { error?: string } }> {
+  forgetPending();
   const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), credentials: 'same-origin' });
   const json = res.headers.get('Content-Type')?.includes('application/json') ? await res.json() : { error: res.statusText };
+  forgetPending();
   return { ok: res.ok, status: res.status, body: json };
 }
 

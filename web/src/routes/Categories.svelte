@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { savedFirst } from '../lib/offline/fresh';
   import { isNoAccess, workspaces, type WorkspaceDetail } from '../lib/api';
   import LoadState from '../lib/components/LoadState.svelte';
   import PageHeader from '../lib/components/PageHeader.svelte';
@@ -50,7 +51,7 @@
   }
   $effect(() => {
     void yearParam;
-    load();
+    savedFirst(load);
   });
 
   const byId = $derived(new Map(cats.map((c) => [c.id, c])));

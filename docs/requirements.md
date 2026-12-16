@@ -382,6 +382,8 @@ Total ≈ 10 GB → IMG-08 thresholds protect the cap. Above this, R2 costs abou
 - **NFR-03** No data loss: in a chaos test (§18, T-SYNC), 0 of N submitted events or images may be missing after sync.
 - **NFR-04** Browser support: current and previous major versions of Safari (iOS + macOS), Chrome (Android + desktop), Firefox, Edge.
 - **NFR-05** The codebase SHALL have automated tests for every SHALL that can be automated, run in CI on every push.
+- **NFR-06** *(Added v0.3.)* A page opened before on this device SHALL show at once from what the device saved last time, while its data is still asked for; if the server's answer differs, the page SHALL update to it without asking again. Inventory (online-only, STK-15) is saved only for this: never shown offline, never refreshed in the background, and dropped after 7 days unused. A field being typed in is not replaced when the page updates.
+- **NFR-07** *(Added v0.3.)* Reads a page asks for together SHALL go to the server as one request (at most 12 paths), each answered exactly as if asked alone, with the same sign-in and permission checks; only API reads that answer JSON can be batched (not photos, live connections or batches). If the batch fails, each read is asked for alone.
 
 ---
 
@@ -535,6 +537,8 @@ Method: **A** = automated test (unit/integration/E2E in CI), **M** = manual test
 | NFR-03 | Chaos test: 3 devices, random disconnects, 1,000 events + 50 images → 0 lost | A |
 | NFR-04 | E2E suite across browser matrix | A |
 | NFR-05 | Coverage report maps tests to requirement IDs | I |
+| NFR-06 | Unit: a load window shows the saved copy, reloads when the server differs, reuses the answers; inventory saved only for display | A |
+| NFR-07 | Integration: a batch answers each path as alone, per caller; only API reads, at most 12, same-origin | A |
 
 ### 18.2 Part II — Inventory
 

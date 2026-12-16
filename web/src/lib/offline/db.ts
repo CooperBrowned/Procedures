@@ -16,6 +16,8 @@ export interface CachedResponse {
   /** Procedure this belongs to, for "keep offline forever" and access purges. */
   procedureId?: string;
   runId?: string;
+  /** Saved only to show a page at once (cache.ts SaveOpts.quick). */
+  quick?: boolean;
 }
 
 export interface OutboxItem {

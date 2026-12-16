@@ -32,7 +32,7 @@ test('ui_09 home shows my recent procedures, parts and stock', async ({ page }) 
   const item = (await api(page, 'POST', inv('stock'), { part_id: part.part.id, qty: '1', location_id: 'root' })).body.items[0];
 
   await page.goto(`/w/${ws}`);
-  await expect(page.getByRole('heading', { name: 'Recent' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Recent', exact: true })).toBeVisible();
   const list = page.locator('ul.recent');
   const rows = list.locator('li');
   await expect(rows).toHaveCount(3);

@@ -7,6 +7,7 @@
   import RunList from '../lib/components/RunList.svelte';
   import { inventory, itemName, type LowStockRow } from '../lib/inventory/api';
   import { recentItems } from '../lib/offline/cache';
+  import { savedFirst } from '../lib/offline/fresh';
   import { navigate, router } from '../lib/router.svelte';
   import { runsApi, type RunSummary } from '../lib/run/api';
   import ScanDialog from '../lib/scan/ScanDialog.svelte';
@@ -94,20 +95,12 @@
   }
   const title = $derived(ws ? (ws.personal ? 'Personal' : ws.name) : '');
 
+  // NFR-07: everything is asked for at once, so it goes out as one request rather than a chain.
+  // Drafts need my role here: when the switcher's list already says I can edit, they go too.
+  const drafter = (role: string | null | undefined) => role === 'editor' || role === 'admin';
   async function load() {
-    try {
-      ws = await workspaces.get(id);
-      error = '';
-    } catch (e) {
-      if (isNoAccess(e)) noAccess = true;
-      else error = e instanceof Error ? e.message : String(e);
-      return;
-    }
-    if (ws.role === 'editor' || ws.role === 'admin')
-      workspaces
-        .drafts(id)
-        .then((d) => (drafts = d))
-        .catch(() => {});
+    const draftsAsked = drafter(current.list?.find((w) => w.id === id)?.role) ? workspaces.drafts(id) : null;
+    const asked = workspaces.get(id);
     runsApi
       .inWorkspace(id, { overdue: true })
       .then((r) => (overdueCount = r.runs.length))
@@ -141,19 +134,34 @@
         partCount = Object.values(t.used).reduce((a, b) => a + b, 0);
       })
       .catch(() => {});
+    runsApi
+      .assigned()
+      .then((r) => (assigned = r))
+      .catch(() => {});
+    recentItems<RunSummary>(8)
+      .then((r) => {
+        recentRuns = r.runs.filter((x) => x.state === 'open' && !x.inactive).slice(0, 5);
+        viewedProcs = r.procedures;
+      })
+      .catch(() => {});
+    try {
+      ws = await asked;
+      error = '';
+    } catch (e) {
+      draftsAsked?.catch(() => {});
+      if (isNoAccess(e)) noAccess = true;
+      else error = e instanceof Error ? e.message : String(e);
+      return;
+    }
+    if (drafter(ws.role))
+      (draftsAsked ?? workspaces.drafts(id))
+        .then((d) => {
+          if (drafter(ws?.role)) drafts = d;
+        })
+        .catch(() => {});
+    else draftsAsked?.catch(() => {});
   }
-  load();
-
-  recentItems<RunSummary>(8)
-    .then((r) => {
-      recentRuns = r.runs.filter((x) => x.state === 'open' && !x.inactive).slice(0, 5);
-      viewedProcs = r.procedures;
-    })
-    .catch(() => {});
-  runsApi
-    .assigned()
-    .then((r) => (assigned = r))
-    .catch(() => {});
+  savedFirst(load);
 
   // Get started: each line goes once it's done, and the whole list can be hidden for good.
   const hideKey = () => `procedures.getStarted.hidden:${id}`;

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { savedFirst } from '../lib/offline/fresh';
   import { library, PROC_SORTS, type Listing } from '../lib/api';
   import ItemList from '../lib/components/ItemList.svelte';
   import LoadState from '../lib/components/LoadState.svelte';
@@ -27,7 +28,7 @@
 
   $effect(() => {
     void [showInactive, sort];
-    load();
+    savedFirst(load);
   });
 </script>
 

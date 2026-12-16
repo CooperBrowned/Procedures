@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { savedFirst } from '../lib/offline/fresh';
   import { isNoAccess, ROLE_LABEL, workspaces, type Member, type WorkspaceDetail } from '../lib/api';
   import LoadState from '../lib/components/LoadState.svelte';
   import PageHeader from '../lib/components/PageHeader.svelte';
@@ -23,15 +24,17 @@
 
   async function load() {
     try {
-      ws = await workspaces.get(id);
-      nameDraft = ws.name;
+      const w = await workspaces.get(id);
+      // A name being typed isn't replaced when the page catches up (NFR-06).
+      if (!ws || nameDraft === ws.name) nameDraft = w.name;
+      ws = w;
       members = await workspaces.members(id);
       error = '';
     } catch (e) {
       error = isNoAccess(e) ? 'You’re not a member of this workspace.' : e instanceof Error ? e.message : String(e);
     }
   }
-  load();
+  savedFirst(load);
 
   async function setArchived(archived: boolean) {
     if (!ws) return;

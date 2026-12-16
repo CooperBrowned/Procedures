@@ -1,6 +1,6 @@
 // Thin JSON client for the Worker API. Cookies carry the session (AUTH-06).
 
-import { cachedGet } from './offline/cache';
+import { cachedGet, forgetPending } from './offline/cache';
 
 export class ApiError extends Error {
   constructor(
@@ -20,11 +20,78 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return body as T;
 }
 
+// NFR-07: GETs asked for in the same moment (a page and the bars around it loading) go out as one
+// /api/batch request, so the server's slow first answer after a quiet spell is waited for once.
+// The server answers each as if asked on its own; if the batch itself fails, each is asked alone.
+const BATCH_WAIT_MS = 10;
+const BATCH_MAX = 12;
+const STATUS_TEXT: Record<number, string> = { 401: 'Unauthorized', 403: 'Forbidden', 404: 'Not Found' };
+type Queued = { path: string; resolve: (v: unknown) => void; reject: (e: unknown) => void };
+let queue: Queued[] = [];
+let flushTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** A plain GET, sent along with any others asked for within a few milliseconds. */
+export function batchedGet<T>(path: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    queue.push({ path, resolve: resolve as (v: unknown) => void, reject });
+    flushTimer ??= setTimeout(flush, BATCH_WAIT_MS);
+  });
+}
+
+function flush() {
+  const q = queue;
+  queue = [];
+  flushTimer = null;
+  for (let i = 0; i < q.length; i += BATCH_MAX) void send(q.slice(i, i + BATCH_MAX));
+}
+
+function alone(item: Queued) {
+  request(item.path).then(item.resolve, item.reject);
+}
+
+async function send(items: Queued[]) {
+  if (items.length === 1) return alone(items[0]!);
+  let res: Response;
+  try {
+    res = await fetch('/api/batch', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ paths: items.map((i) => i.path) }),
+    });
+  } catch (e) {
+    // Offline: each fails as it would have alone, so each falls back to its saved copy.
+    for (const i of items) i.reject(e);
+    return;
+  }
+  const body = res.ok ? await res.json().catch(() => null) : null;
+  const results: { status: number; body: unknown }[] | undefined = body?.results;
+  if (!Array.isArray(results) || results.length !== items.length) {
+    items.forEach(alone);
+    return;
+  }
+  items.forEach((item, k) => {
+    const r = results[k]!;
+    if (r.status >= 200 && r.status < 300) item.resolve(r.body);
+    else item.reject(new ApiError(r.status, (r.body as { error?: string } | null)?.error ?? STATUS_TEXT[r.status] ?? `HTTP ${r.status}`));
+  });
+}
+
 /** GETs read through the device cache so the app works offline (OFF-02); writes go straight out. */
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const method = (init.method ?? 'GET').toUpperCase();
-  if (method !== 'GET' || !path.startsWith('/api/')) return request<T>(path, init);
-  return cachedGet(path, () => request<T>(path, init));
+  if (method === 'GET' && path.startsWith('/api/')) {
+    const plain = Object.keys(init).length === 0;
+    return cachedGet(path, () => (plain ? batchedGet<T>(path) : request<T>(path, init)));
+  }
+  if (method === 'GET') return request<T>(path, init);
+  // A read after a write never shares a request made before it.
+  forgetPending();
+  try {
+    return await request<T>(path, init);
+  } finally {
+    forgetPending();
+  }
 }
 
 export interface Me {

@@ -1,6 +1,24 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { cachedGet, clearCache, EVICT_AFTER_MS, evict, imagesIn, MISS_RETRY_MS, OfflineError, passDue, REFRESH_EVERY_MS, readCached, saveCached, setKeep, warmImages } from './cache';
+import {
+  cachedGet,
+  clearCache,
+  EVICT_AFTER_MS,
+  evict,
+  forgetPending,
+  imagesIn,
+  inWindow,
+  MISS_RETRY_MS,
+  OfflineError,
+  passDue,
+  QUICK_EVICT_AFTER_MS,
+  REFRESH_EVERY_MS,
+  readCached,
+  saveCached,
+  setKeep,
+  warmImages,
+  type LoadWindow,
+} from './cache';
 import { openStore } from './db';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -131,5 +149,94 @@ describe('offline cache', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  // NFR-06: a page opened before shows from its saved copy while the server answers.
+  it('nfr_06_a_load_window_shows_the_saved_copy_and_says_when_the_server_differs', async () => {
+    await saveCached('/api/procedures/p1', { v: 1 });
+    await saveCached('/api/procedures/p2', { v: 2 });
+    let answer!: (v: unknown) => void;
+    const slow = () => new Promise<unknown>((r) => (answer = r));
+    const w: LoadWindow = { mode: 'saved', since: Date.now(), stale: [] };
+    let shown: unknown[] = [];
+    await inWindow(w, async () => {
+      shown = await Promise.all([cachedGet('/api/procedures/p1', slow), cachedGet('/api/procedures/p2', async () => ({ v: 2 }))]);
+    });
+    // Shown at once, before the server answered.
+    expect(shown).toEqual([{ v: 1 }, { v: 2 }]);
+    answer({ v: 9 });
+    expect(await Promise.all(w.stale)).toEqual([true, false]);
+    expect(await readCached('/api/procedures/p1')).toEqual({ v: 9 });
+    // The second load takes the answers that came back, without asking again.
+    const never = vi.fn(async () => ({ v: -1 }));
+    let again: unknown;
+    await inWindow({ mode: 'reuse', since: w.since, stale: [] }, async () => {
+      again = await cachedGet('/api/procedures/p1', never);
+    });
+    expect(again).toEqual({ v: 9 });
+    expect(never).not.toHaveBeenCalled();
+    // Outside a window, network first as before.
+    expect(await cachedGet('/api/procedures/p1', async () => ({ v: 10 }))).toEqual({ v: 10 });
+  });
+
+  it('nfr_06_nothing_saved_waits_for_the_server_and_losing_access_reloads', async () => {
+    const w: LoadWindow = { mode: 'saved', since: Date.now(), stale: [] };
+    let got: unknown;
+    await inWindow(w, async () => {
+      got = await cachedGet('/api/procedures/new', async () => ({ v: 1 }));
+    });
+    expect(got).toEqual({ v: 1 });
+    expect(await Promise.all(w.stale)).toEqual([false]);
+    await saveCached('/api/procedures/gone', { v: 1 });
+    const w2: LoadWindow = { mode: 'saved', since: Date.now(), stale: [] };
+    await inWindow(w2, () => cachedGet('/api/procedures/gone', () => Promise.reject(Object.assign(new Error('no'), { status: 403 }))));
+    expect(await Promise.all(w2.stale)).toEqual([true]);
+    expect(await readCached('/api/procedures/gone')).toBeUndefined();
+  });
+
+  it('nfr_06_overlapping_loads_each_close_their_own_window', async () => {
+    await saveCached('/api/procedures/p1', { v: 1 });
+    let endA!: () => void;
+    const a = inWindow({ mode: 'saved', since: Date.now(), stale: [] }, () => new Promise<void>((r) => (endA = r)));
+    const b = inWindow({ mode: 'saved', since: Date.now(), stale: [] }, async () => {});
+    await b;
+    endA();
+    await a;
+    // Both closed: reads are network first again.
+    expect(await cachedGet('/api/procedures/p1', async () => ({ v: 2 }))).toEqual({ v: 2 });
+  });
+
+  it('nfr_06_the_same_read_at_once_is_one_request_but_never_across_a_write', async () => {
+    const fetcher = vi.fn(async () => ({ v: 1 }));
+    await Promise.all([cachedGet('/api/procedures/p1', fetcher), cachedGet('/api/procedures/p1', fetcher)]);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    const first = cachedGet('/api/procedures/p1', fetcher);
+    forgetPending();
+    await Promise.all([first, cachedGet('/api/procedures/p1', fetcher)]);
+    expect(fetcher).toHaveBeenCalledTimes(3);
+  });
+
+  it('nfr_06_stk_15_inventory_is_saved_only_to_show_at_once', async () => {
+    const path = '/api/workspaces/w1/inv/tree';
+    expect(await cachedGet(path, async () => ({ v: 1 }), { quick: true })).toEqual({ v: 1 });
+    // Never stands in offline.
+    const offline = () => Promise.reject(new TypeError('Failed to fetch'));
+    await expect(cachedGet(path, offline, { quick: true })).rejects.toBeInstanceOf(TypeError);
+    // In a load window it shows, and offline the page loads again to say it can't.
+    const w: LoadWindow = { mode: 'saved', since: Date.now(), stale: [] };
+    let got: unknown;
+    await inWindow(w, async () => {
+      got = await cachedGet(path, offline, { quick: true });
+    });
+    expect(got).toEqual({ v: 1 });
+    expect(await Promise.all(w.stale)).toEqual([true]);
+    // A week unused and it's gone; offline copies (OFF-02b) keep their 30 days.
+    vi.setSystemTime(Date.now() - QUICK_EVICT_AFTER_MS - DAY);
+    await saveCached(path, { v: 1 }, { quick: true });
+    await saveCached('/api/procedures/p1', { v: 1 });
+    vi.useRealTimers();
+    expect(await evict()).toBe(1);
+    expect(await readCached(path)).toBeUndefined();
+    expect(await readCached('/api/procedures/p1')).toBeDefined();
   });
 });

@@ -1,4 +1,5 @@
 import { library, workspaces, type WorkspaceSummary, type WsInfo } from '../api';
+import { readCached } from '../offline/cache';
 
 // docs/ui-flows/navigation.md §1: the app is always in a workspace, the "current" one. It's the
 // workspace of the page you're on, else the one you last used on this device.
@@ -39,6 +40,7 @@ class CurrentWorkspace {
 
   load(force = false): Promise<void> {
     if (this.loading && !force) return this.loading;
+    let answered = false;
     const shared = library
       .shared()
       .then((l) => (this.sharedCount = l.procedures.length))
@@ -50,9 +52,30 @@ class CurrentWorkspace {
       })
       .catch(() => {
         this.list ??= [];
-      });
+      })
+      .finally(() => (answered = true));
+    // NFR-06: the switcher and tabs show from what's saved here while the server answers.
+    if (this.list === null)
+      readCached<WorkspaceSummary[]>('/api/workspaces')
+        .then((saved) => {
+          if (saved && !answered && this.list === null) this.list = saved;
+        })
+        .catch(() => {});
     this.loading = Promise.all([mine, shared]).then(() => {});
     return this.loading;
+  }
+
+  /** Loads, and resolves as soon as the list is known: saved on this device, else from the server. */
+  quick(force = false): Promise<void> {
+    const asked = this.load(force);
+    if (this.list) return Promise.resolve();
+    return readCached<WorkspaceSummary[]>('/api/workspaces')
+      .catch(() => undefined)
+      .then((saved) => {
+        if (saved && this.list === null) this.list = saved;
+        // Nowhere to go from what's saved: wait for the server (Shared with me, or Welcome).
+        return this.list && this.home() ? undefined : asked;
+      });
   }
 
   /** A page in workspace `id` is open: it becomes current and is remembered on this device. */

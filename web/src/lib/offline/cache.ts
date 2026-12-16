@@ -35,7 +35,20 @@ export async function readCached<T>(path: string): Promise<T | undefined> {
   return (await (await openStore()).get('responses', path))?.data as T | undefined;
 }
 
-export async function saveCached(path: string, data: unknown, opts: { touch?: boolean; manifest?: boolean } = {}) {
+/**
+ * How a saved answer is used. `quick`: saved only so the page shows at once next time (inventory,
+ * which is online-only, STK-15): never served offline, never refreshed in the background, and
+ * dropped after a week unused.
+ */
+export interface SaveOpts {
+  touch?: boolean;
+  manifest?: boolean;
+  quick?: boolean;
+}
+
+export const QUICK_EVICT_AFTER_MS = 7 * DAY;
+
+export async function saveCached(path: string, data: unknown, opts: SaveOpts = {}) {
   const db = await openStore();
   const prev = await db.get('responses', path);
   const now = Date.now();
@@ -48,6 +61,7 @@ export async function saveCached(path: string, data: unknown, opts: { touch?: bo
     procedureId: o.procedureId ?? prev?.procedureId,
     runId: o.runId ?? prev?.runId,
   };
+  if (opts.quick) entry.quick = true;
   if (opts.manifest || (prev as { manifest?: boolean } | undefined)?.manifest) (entry as { manifest?: boolean }).manifest = true;
   await db.put('responses', entry);
 }
@@ -62,28 +76,120 @@ export async function purgeFor(path: string) {
   }
 }
 
+// ---- Reading through the cache ----------------------------------------------------------------
+
+// Requests on their way, so two parts of the screen asking for the same thing share one. A write
+// (forgetPending) cuts the sharing off, so nothing read after it can get an answer from before it.
+const pending = new Map<string, Promise<unknown>>();
+
+export function forgetPending() {
+  pending.clear();
+}
+
+/** The network answer for `path`, saved for next time; shared with a request already on its way. */
+function network<T>(path: string, fetcher: () => Promise<T>, opts: SaveOpts): Promise<T> {
+  const mine = pending.get(path);
+  if (mine) return mine as Promise<T>;
+  // fetcher() runs before this request is listed, so a fetcher that itself reads through the
+  // cache (the run page does) makes its own request rather than waiting on this one.
+  const p = fetcher().then(
+    async (data) => {
+      await saveCached(path, data, opts).catch(() => {});
+      if (pending.get(path) === p) pending.delete(path);
+      return data;
+    },
+    async (e: unknown) => {
+      if (pending.get(path) === p) pending.delete(path);
+      const status = statusOf(e);
+      // SHR-08: 403/404 means access is gone, so the saved copy goes too.
+      if (status === 403 || status === 404) await purgeFor(path).catch(() => {});
+      throw e;
+    },
+  );
+  pending.set(path, p);
+  return p;
+}
+
 /**
- * GET through the cache: network first; on success the response is saved, on a network failure
- * the saved copy is returned. 403/404 means access is gone, so the saved copy is purged.
+ * While a page first loads, its reads may show the saved copy at once (a window of mode `saved`):
+ * the server's answer is still asked for, and `stale` collects whether it differed (or access went),
+ * so the page can load again. That second load runs in a window of mode `reuse`, where reads take
+ * the answers that came back since `since` instead of asking again.
  */
+export interface LoadWindow {
+  mode: 'saved' | 'reuse';
+  since: number;
+  stale: Promise<boolean>[];
+}
+// Windows open now, newest last: loads can overlap (a page's two loaders), and each closes its own.
+const windows: LoadWindow[] = [];
+
+/** Run `load` with `w` open; reads started while it runs (before it settles) use it. */
+export async function inWindow(w: LoadWindow, load: () => unknown): Promise<void> {
+  windows.push(w);
+  try {
+    await load();
+  } catch {
+    // the page shows its own errors
+  } finally {
+    windows.splice(windows.indexOf(w), 1);
+  }
+}
+
 const SLOW_MS = 4_000;
 
-export async function cachedGet<T>(path: string, fetcher: () => Promise<T>, opts: { touch?: boolean } = {}): Promise<T> {
+/**
+ * GET through the cache. Normally network first: on success the response is saved; on a network
+ * failure the saved copy is returned, and on a slow network it's shown after a few seconds while
+ * the answer still updates the cache. Inside a load window (above), the saved copy comes first.
+ */
+export function cachedGet<T>(path: string, fetcher: () => Promise<T>, opts: SaveOpts = {}): Promise<T> {
+  const w = windows.at(-1);
+  if (w?.mode === 'saved') {
+    const net = network(path, fetcher, opts);
+    net.catch(() => {}); // answered below, once the saved copy has been read
+    const saved = readEntry(path);
+    w.stale.push(
+      saved.then(async (entry) => {
+        if (!entry) return false;
+        try {
+          return JSON.stringify(await net) !== JSON.stringify(entry.data);
+        } catch (e) {
+          // Offline, a saved copy stands, except for what must be online (quick); signed out or
+          // no access, the page loads again to say so.
+          return isNetworkError(e) ? !!opts.quick : statusOf(e) !== 0;
+        }
+      }),
+    );
+    return saved.then((entry) => (entry ? (entry.data as T) : networkFirst(path, net, opts)));
+  }
+  if (w?.mode === 'reuse') {
+    const mine = pending.get(path);
+    if (mine) return mine as Promise<T>;
+    return readEntry(path).then((entry) =>
+      entry && entry.savedAt >= w.since ? (entry.data as T) : networkFirst(path, network(path, fetcher, opts), opts),
+    );
+  }
+  return networkFirst(path, network(path, fetcher, opts), opts);
+}
+
+function readEntry(path: string): Promise<CachedResponse | undefined> {
+  return openStore()
+    .then((db) => db.get('responses', path))
+    .catch(() => undefined);
+}
+
+async function networkFirst<T>(path: string, net: Promise<T>, opts: SaveOpts): Promise<T> {
+  if (opts.quick) return net;
   try {
-    const network = fetcher().then(async (data) => {
-      await saveCached(path, data, opts).catch(() => {});
-      return data;
-    });
-    network.catch(() => {}); // if the saved copy wins, a later failure is not an error
+    net.catch(() => {}); // if the saved copy wins, a later failure is not an error
     // Slow network: show the saved copy after a few seconds; the answer still updates the cache.
     const slow = new Promise<T | undefined>((resolve) =>
       setTimeout(() => readCached<T>(path).then(resolve, () => resolve(undefined)), SLOW_MS),
     );
-    const first = await Promise.race([network, slow]);
-    return first !== undefined ? (first as T) : await network;
+    const first = await Promise.race([net, slow]);
+    return first !== undefined ? (first as T) : await net;
   } catch (e) {
-    const status = statusOf(e);
-    if (status === 403 || status === 404) await purgeFor(path).catch(() => {});
     if (!isNetworkError(e)) throw e;
     const hit = await readCached<T>(path).catch(() => undefined);
     if (hit !== undefined) return hit;
@@ -130,7 +236,8 @@ export async function evict(now = Date.now()): Promise<number> {
     const usedAt = r.runId ? (runUsed.get(r.runId) ?? r.usedAt) : r.usedAt;
     const kept =
       (r as { manifest?: boolean }).manifest || (r.procedureId && keep.procedures.includes(r.procedureId)) || (r.runId && keptRuns.has(r.runId));
-    if (now - usedAt > EVICT_AFTER_MS && !kept && r.path.match(/^\/api\/(procedures|revisions|runs)\//)) {
+    const old = r.quick ? now - usedAt > QUICK_EVICT_AFTER_MS : now - usedAt > EVICT_AFTER_MS && !kept && r.path.match(/^\/api\/(procedures|revisions|runs)\//);
+    if (old) {
       await db.delete('responses', r.path);
       removed++;
     }
@@ -233,6 +340,7 @@ export async function syncCache() {
     const now = Date.now();
     const recent = (await db.getAll('responses')).filter(
       (r) =>
+        !r.quick &&
         now - r.savedAt > 60_000 &&
         (now - r.usedAt <= EVICT_AFTER_MS || (r.procedureId && keep.procedures.includes(r.procedureId)) || (r.runId && keep.runs.includes(r.runId))),
     );

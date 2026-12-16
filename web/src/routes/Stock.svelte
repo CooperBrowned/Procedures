@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { savedFirst } from '../lib/offline/fresh';
   import SortSelect from '../lib/components/SortSelect.svelte';
   import { onDestroy } from 'svelte';
   import { isNoAccess, workspaces, type WorkspaceDetail } from '../lib/api';
@@ -55,10 +56,10 @@
       else error = e instanceof Error ? e.message : String(e);
     }
   }
-  loadMeta();
+  savedFirst(loadMeta);
   $effect(() => {
     void [q, location, status, sort];
-    const t = setTimeout(load, q ? 150 : 0);
+    const t = setTimeout(() => savedFirst(load), q ? 150 : 0);
     return () => clearTimeout(t);
   });
   const off = live.on({ stock: () => load(), locations: () => loadMeta() });

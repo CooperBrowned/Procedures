@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { savedFirst } from '../lib/offline/fresh';
   import { isNoAccess, library, type Activity, type ProcedureDetail } from '../lib/api';
   import Breadcrumb from '../lib/components/Breadcrumb.svelte';
   import Dialog from '../lib/components/Dialog.svelte';
@@ -68,7 +69,7 @@
   $effect(() => {
     void id;
     activity = null;
-    load();
+    savedFirst(load);
   });
   $effect(() => {
     library.viewed(id);
@@ -77,10 +78,12 @@
   $effect(() => {
     const f = { ...filters };
     if (!proc) return;
-    runsApi
-      .list(id, f)
-      .then((r) => (runs = r))
-      .catch(() => (runs = []));
+    savedFirst(() =>
+      runsApi
+        .list(id, f)
+        .then((r) => (runs = r))
+        .catch(() => (runs = [])),
+    );
   });
 
   async function newRevision() {

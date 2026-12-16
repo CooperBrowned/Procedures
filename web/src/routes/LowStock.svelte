@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { savedFirst } from '../lib/offline/fresh';
   import { onDestroy } from 'svelte';
   import { isNoAccess, workspaces, type WorkspaceDetail } from '../lib/api';
   import LoadState from '../lib/components/LoadState.svelte';
@@ -31,7 +32,7 @@
       else error = e instanceof Error ? e.message : String(e);
     }
   }
-  load();
+  savedFirst(load);
   const off = live.on({ stock: load, parts: load });
   onDestroy(off);
   const unit = (r: LowStockRow) => FORMS.find((f) => f.value === r.part.form)?.unit ?? 'ea';

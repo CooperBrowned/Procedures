@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { savedFirst } from '../lib/offline/fresh';
   import NewProcedureDialog from '../lib/components/NewProcedureDialog.svelte';
   import { isNoAccess, PROC_SORTS, workspaces, type WorkspaceDetail } from '../lib/api';
   import ImportDialog from '../lib/components/ImportDialog.svelte';
@@ -51,7 +52,7 @@
   });
   $effect(() => {
     void [q, category, showInactive, sort, tree];
-    const t = setTimeout(load, q ? 150 : 0);
+    const t = setTimeout(() => savedFirst(load), q ? 150 : 0);
     return () => clearTimeout(t);
   });
 

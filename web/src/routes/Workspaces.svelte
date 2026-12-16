@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { savedFirst } from '../lib/offline/fresh';
   import { ROLE_LABEL, workspaces, type WorkspaceSummary } from '../lib/api';
   import Icon from '../lib/components/Icon.svelte';
   import LoadState from '../lib/components/LoadState.svelte';
@@ -24,7 +25,7 @@
       error = e instanceof Error ? e.message : String(e);
     }
   }
-  load();
+  savedFirst(load);
 
   const href = (w: WorkspaceSummary) => `/w/${w.id}`;
   const hasPersonal = $derived((list ?? []).some((w) => w.personal));

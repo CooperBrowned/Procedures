@@ -13,7 +13,7 @@
   let linkError = $state('');
   let creating = $state(false);
 
-  current.load(true).then(() => {
+  current.quick(true).then(() => {
     const home = current.home();
     if (home) router.go(home, { replace: true });
     else if (current.sharedCount > 0) router.go('/shared', { replace: true });

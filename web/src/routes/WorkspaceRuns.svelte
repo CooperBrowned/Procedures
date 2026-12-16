@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { savedFirst } from '../lib/offline/fresh';
   import { isNoAccess } from '../lib/api';
   import FiltersMenu from '../lib/components/FiltersMenu.svelte';
   import LoadState from '../lib/components/LoadState.svelte';
@@ -60,7 +61,7 @@
   $effect(() => {
     localStorage.setItem(KEY, JSON.stringify(f));
     void [f.state, f.assignee, f.overdue, f.issues, f.sort, id, q, category, tree];
-    const t = setTimeout(load, q ? 150 : 0);
+    const t = setTimeout(() => savedFirst(load), q ? 150 : 0);
     return () => clearTimeout(t);
   });
   const filterCount = $derived((f.assignee ? 1 : 0) + (f.overdue && f.state === 'open' ? 1 : 0) + (f.issues ? 1 : 0) + (category ? 1 : 0));

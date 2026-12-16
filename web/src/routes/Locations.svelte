@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { savedFirst } from '../lib/offline/fresh';
   import SortSelect from '../lib/components/SortSelect.svelte';
   import CountLocationDialog from '../lib/inventory/CountLocationDialog.svelte';
   import { onDestroy } from 'svelte';
@@ -67,10 +68,10 @@
       error = e instanceof Error ? e.message : String(e);
     }
   }
-  loadAll();
+  savedFirst(loadAll);
   $effect(() => {
     void [selected, deep, sort];
-    loadView();
+    savedFirst(loadView);
   });
   const off = live.on({
     locations: () => (loadAll(), loadView()),

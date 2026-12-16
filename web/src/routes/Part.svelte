@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { savedFirst } from '../lib/offline/fresh';
   import Icon from '../lib/components/Icon.svelte';
   import NewProcedureDialog from '../lib/components/NewProcedureDialog.svelte';
   import { onDestroy, tick } from 'svelte';
@@ -79,7 +80,7 @@
       else error = e instanceof Error ? e.message : String(e);
     }
   }
-  load();
+  savedFirst(load);
   function loadUsedIn() {
     api.whereUsed(partId).then((u) => (usedIn = u)).catch(() => {});
     api.procedures(partId).then((p) => (procs = p)).catch(() => {});

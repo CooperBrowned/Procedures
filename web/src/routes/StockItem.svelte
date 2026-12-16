@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { savedFirst } from '../lib/offline/fresh';
   import { onDestroy } from 'svelte';
   import { isNoAccess, workspaces, type Member, type WorkspaceDetail } from '../lib/api';
   import LoadState from '../lib/components/LoadState.svelte';
@@ -53,7 +54,7 @@
       else error = e instanceof Error ? e.message : String(e);
     }
   }
-  load();
+  savedFirst(load);
   const off = live.on({ stock: (_, items) => detail && (items.includes(itemId) || detail.contents.some((c) => items.includes(c.item.id))) && load(), locations: load });
   onDestroy(off);
 

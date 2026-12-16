@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { savedFirst } from '../lib/offline/fresh';
   import { onDestroy } from 'svelte';
   import { isNoAccess, workspaces, type WorkspaceDetail } from '../lib/api';
   import LoadState from '../lib/components/LoadState.svelte';
@@ -46,7 +47,7 @@
   }
   $effect(() => {
     void [partId, rev, location, status, q, sort];
-    load();
+    savedFirst(load);
   });
   const off = live.on({ stock: (parts) => parts.includes(partId) && load(), locations: () => load() });
   onDestroy(off);
