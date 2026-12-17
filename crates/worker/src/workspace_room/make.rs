@@ -619,7 +619,7 @@ impl WorkspaceRoom {
                     .collect();
                 picks = prefill(&c, need);
             }
-            let label = |it: &StockItem| it.serial.clone().or(it.lot.clone()).unwrap_or_else(|| "Untracked".into());
+            let label = |it: &StockItem| it.serial.clone().or(it.lot.clone()).unwrap_or_else(|| "Quantity only".into());
             lines.push(json!({
                 "index": idx,
                 "source": source,

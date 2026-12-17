@@ -568,20 +568,19 @@
         </dd>
         <dt>Tracking</dt>
         {#if part.kind === 'raw' && part.form === 'filament'}
-          <!-- RAW-17: filament is untracked, or a lot per spool when it's flight-critical. -->
+          <!-- RAW-17: filament is quantity only, or Lot (one per spool, behind the scenes) when it's flight-critical. -->
           <dd data-testid="filament-tracking">
             {#if partEditable && !detail.has_stock}
               <select aria-label="Tracking" value={part.tracking} onchange={(e) => save('tracking')((e.currentTarget as HTMLSelectElement).value).catch((err) => feedback.toast(err.message, 'error'))}>
-                <option value="none">Untracked: how many spools</option>
-                <option value="lot">Flight-critical: a lot per spool</option>
+                {#each TRACKING.filter((t) => t.value !== 'serial') as t (t.value)}<option value={t.value}>{t.label}</option>{/each}
               </select>
             {:else}
-              {part.tracking === 'lot' ? 'Flight-critical: a lot per spool' : 'Untracked: how many spools'}
+              {TRACKING.find((t) => t.value === part!.tracking)?.label}
             {/if}
           </dd>
         {:else if part.kind === 'raw'}
-          <!-- RAW-15: a liquid material, like any material, is always lot-tracked: a lot per container. -->
-          <dd>{part.form === 'liquid' ? 'A lot per container' : 'Lot'}</dd>
+          <!-- RAW-15: a material, liquid or not, is always lot-tracked (a liquid's lot per container is handled when stock is added). -->
+          <dd>Lot</dd>
           <dt>Stock filed under</dt>
           <dd data-testid="piece-category">
             {#if pieceCatLabel}<span class="mono">{pieceCatLabel.code}</span> {pieceCatLabel.path}

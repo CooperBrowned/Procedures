@@ -9,7 +9,7 @@
   import { SHAPES, shapeInfo, type Shape } from './raw';
 
   const LIQUID_HELP = 'Resin, solvent, oil: measured by mass (grams), and by volume once the density is set. Each container is its own lot.';
-  const FILAMENT_HELP = 'PLA, PETG, ABS, TPU: counted in spools and kept in grams, and by length once its grams per meter is set. Untracked unless it’s for flight-critical parts.';
+  const FILAMENT_HELP = 'PLA, PETG, ABS, TPU: counted in spools and kept in grams, and by length once its grams per meter is set. Tracked by quantity only, unless it’s for flight-critical parts.';
 
   // PART-02..05, UNIT-01: a part needs a kind, a name, a leaf category, a unit form and tracking.
   // The IPN it will get is shown before it's created (IPN-11).
@@ -273,7 +273,7 @@
           </div>
           <span class="small muted">Both optional: a spool is 1 kg unless you say; grams per meter lets it be entered by length (1.75 mm PLA is about 2.98 g/m). Its price per gram comes from a supplier or is set on its page.</span>
           <label class="check-inline"><input type="checkbox" bind:checked={critical} data-testid="flight-critical" /> Flight-critical</label>
-          <span class="small muted">{critical ? 'Each spool is its own lot (LT1, LT2…), used up and weighed on its own.' : 'Untracked: just how many spools you have. Tick it for filament that goes into flight-critical parts.'}</span>
+          <span class="small muted">{critical ? 'Each spool is its own lot (LT1, LT2…), used up and weighed on its own.' : 'Quantity only: just how many spools you have. Tick it for filament that goes into flight-critical parts.'}</span>
         {:else if shape}
           <div class="row wrap">
             <label class="grow">{shape === 'sheet' ? 'Areal density (g/m²)' : 'Density (g/cm³)'} <input class="short" bind:value={density} inputmode="decimal" placeholder={shape === 'sheet' ? 'e.g. 300' : 'e.g. 2.70'} /></label>

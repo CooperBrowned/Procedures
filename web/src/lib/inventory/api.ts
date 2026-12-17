@@ -1017,7 +1017,7 @@ export function requiredForm(p: { kind: Kind; is_mix?: boolean; shape?: string |
 export const TRACKING: { value: Tracking; label: string; help: string }[] = [
   { value: 'serial', label: 'Serial', help: 'Each unit gets its own serial number (SN1, SN2…). Best for things you make or track one by one.' },
   { value: 'lot', label: 'Lot', help: 'Stock comes in lots (LT1, LT2…), each with its own quantity. Best for batches, things that expire, or flight-critical consumables.' },
-  { value: 'none', label: 'None', help: 'Just quantities. Best for bulk hardware and consumables.' },
+  { value: 'none', label: 'Quantity only', help: 'How much there is at each place, without separate lots or serials. Best for bulk hardware and consumables.' },
 ];
 
 /** PART-05: the suggestion shown in the create form. */

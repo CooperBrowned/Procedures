@@ -310,7 +310,7 @@ fn check_form(kind: Kind, is_mix: bool, shape: Option<super::raw::Shape>, form: 
     ))
 }
 
-const FILAMENT_TRACKING: &str = "filament is untracked, or a lot per spool when it's flight-critical";
+const FILAMENT_TRACKING: &str = "filament is tracked by quantity only, or by lot when it's flight-critical";
 
 pub fn suggest_tracking(kind: Kind, is_mix: bool, expected_qty: Option<u32>, expires_or_critical: bool) -> Tracking {
     if is_mix {

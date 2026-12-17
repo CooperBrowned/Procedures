@@ -59,7 +59,7 @@ test('raw_17_18 filament in spools; a flight-critical spool counted on the scale
   await shot(page, 'filament-new', dlg);
   await dlg.getByRole('button', { name: 'Create' }).click();
   await expect(page.getByRole('heading', { name: 'PETG black' })).toBeVisible();
-  await expect(page.getByTestId('filament-tracking')).toContainText('Untracked');
+  await expect(page.getByTestId('filament-tracking')).toHaveText('Quantity only');
   const petg = page.url().split('/').at(-1)!;
   await api(page, 'PATCH', inv(`parts/${petg}`), { field: 'est_price', value: '0.02' });
   await page.reload();
@@ -88,7 +88,7 @@ test('raw_17_18 filament in spools; a flight-critical spool counted on the scale
   await axe(page);
   await dlg.getByRole('button', { name: 'Create' }).click();
   await expect(page.getByRole('heading', { name: 'CF nylon' })).toBeVisible();
-  await expect(page.getByTestId('filament-tracking')).toContainText('Flight-critical');
+  await expect(page.getByTestId('filament-tracking')).toHaveText('Lot');
 
   await page.getByRole('button', { name: 'Add stock' }).click();
   await fileUnder(add);

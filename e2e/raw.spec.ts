@@ -283,7 +283,7 @@ test('raw_15 a liquid is a raw material: measured in grams, its lots filed', asy
   await dlg.getByRole('button', { name: 'Raw material' }).click();
   await dlg.getByLabel('Name').fill('PLA 1.75 mm black');
   await dlg.getByRole('group', { name: 'Shape' }).getByRole('button', { name: /Filament/ }).click();
-  await expect(dlg).toContainText('Untracked unless it’s for flight-critical parts');
+  await expect(dlg).toContainText('Tracked by quantity only, unless it’s for flight-critical parts');
   await dlg.getByLabel('Grams per meter (g/m)').fill('2.98');
   await shot(page, '15e-new-filament');
   await dlg.getByRole('button', { name: 'Create' }).click();

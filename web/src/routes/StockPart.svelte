@@ -110,7 +110,7 @@
         {#each stock.items as v (v.item.id)}
           <li>
             <a class="row wrap" href={`/w/${id}/stock/${v.item.id}`} onclick={navigate}>
-              <span class="mono">{v.item.filed && v.filed_code ? `${v.filed_code} · ` : ''}{pieceCode(v.item) ?? 'Untracked'}</span>{#if v.item.name}<span class="item-name" data-testid="item-name">{v.item.name}</span>{/if}
+              {#if [v.item.filed && v.filed_code, pieceCode(v.item)].some(Boolean)}<span class="mono">{[v.item.filed && v.filed_code, pieceCode(v.item)].filter(Boolean).join(' · ')}</span>{/if}{#if v.item.name}<span class="item-name" data-testid="item-name">{v.item.name}</span>{/if}
               {#if v.letter && !revision}<span class="tag">Rev {v.letter}</span>{/if}
               <span>{v.item.size ? `${v.item.qty} piece${v.item.qty === '1' ? '' : 's'}` : u(v.item.qty)}</span>
               {#if v.item.size}<span class="piece-size">{v.item.qty === '1' ? '' : 'each '}{sizeText(v.item.size)}</span>{/if}{#if v.item.filed?.reserved}<span class="tag reserved" data-testid="piece-reserved" title="Only parts filed in {v.filed_names?.join(' › ')} can use it">Reserved: {v.filed_names?.at(-1) ?? ''}</span>{/if}
