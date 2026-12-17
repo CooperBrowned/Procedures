@@ -3,7 +3,8 @@
 import { qrMatrix, qrRuns } from './qr';
 
 export interface LabelData {
-  kind: 'part' | 'item' | 'location';
+  /** `made`: what an open run will make, `{run}/{part}/{serial or lot}` (LBL-07). */
+  kind: 'part' | 'item' | 'location' | 'made';
   id: string;
   /** The short link the QR code opens (LBL-01). */
   url: string;

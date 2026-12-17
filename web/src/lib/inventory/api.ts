@@ -871,14 +871,16 @@ function partsParams(q: PartsQuery): URLSearchParams {
 }
 
 /** LBL-01: where a scanned label points (members of its workspace only). */
-export const resolveCode = (code: string) => call<{ workspace_id: string; kind: 'part' | 'item' | 'location'; id: string }>(`/api/q/${enc(code)}`);
+/** LBL-01; LBL-07: a label printed during a run opens the run (`kind: 'run'`) until it has made the item. */
+export const resolveCode = (code: string) => call<{ workspace_id: string; kind: 'part' | 'item' | 'location' | 'run'; id: string }>(`/api/q/${enc(code)}`);
 
 /** LBL-05: parts and stock matching `q` in each of my workspaces. */
 export const searchInventory = (q: string) =>
   call<{ workspace: { id: string; name: string }; parts: PartSummary[]; items: ItemView[] }[]>(`/api/search/inventory?q=${enc(q)}`);
 
 /** The page a label's record lives on. */
-export function recordPath(r: { workspace_id: string; kind: 'part' | 'item' | 'location'; id: string }): string {
+export function recordPath(r: { workspace_id: string; kind: 'part' | 'item' | 'location' | 'run'; id: string }): string {
+  if (r.kind === 'run') return `/r/${enc(r.id)}`;
   const ws = `/w/${enc(r.workspace_id)}`;
   if (r.kind === 'part') return `${ws}/parts/${enc(r.id)}`;
   if (r.kind === 'item') return `${ws}/stock/${enc(r.id)}`;
@@ -947,7 +949,7 @@ export function inventory(ws: string) {
     /** MAKE-03 prompt: locked procedures that make or use this part. */
     procedures: (id: string) => call<ProcRef[]>(`${part(id)}/procedures`),
     /** LBL-01: the QR short code for each record, made on first use. */
-    qrCodes: (records: { kind: 'part' | 'item' | 'location'; id: string }[]) =>
+    qrCodes: (records: { kind: 'part' | 'item' | 'location' | 'made'; id: string }[]) =>
       call<{ kind: string; id: string; code: string }[]>(`/api/workspaces/${enc(ws)}/qr`, post({ records })),
     whereUsed: (id: string) => call<UsedIn[]>(`${part(id)}/where-used`),
     locations: () => call<{ root: string; locations: { location: Location; items: number }[] }>(`${base}/locations`),

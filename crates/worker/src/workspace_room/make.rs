@@ -694,6 +694,31 @@ impl WorkspaceRoom {
         self.sql().exec("SELECT part_id, series, number FROM reserved WHERE run_id = ? ORDER BY seq", vec![run_id.into()])?.to_array()
     }
 
+    /// LBL-07: a label printed during a run, before the item it names exists, is
+    /// `{run}/{part}/{number}`: good while that number is reserved for that run.
+    fn made_label(&self, id: &str) -> Result<Option<(String, String)>> {
+        let mut it = id.splitn(3, '/');
+        let (Some(run), Some(part), Some(number)) = (it.next(), it.next(), it.next()) else { return Ok(None) };
+        if run.is_empty() || number.is_empty() {
+            return Ok(None);
+        }
+        let held = self.reserved_for(run)?.iter().any(|h| h.part_id == part && h.number == number);
+        Ok(held.then(|| (part.to_string(), number.to_string())))
+    }
+
+    /// The stock item such a label names once the run has made it: the part's item with that
+    /// serial or lot (the first made, not a piece cut from it later).
+    fn made_item(&self, id: &str) -> Result<Option<String>> {
+        let Some((part, number)) = self.made_label(id)? else { return Ok(None) };
+        let n = number.as_str();
+        let found = self.items_where(
+            "part_id = ? AND (serial = ? OR lot = ?) ORDER BY created_ms",
+            vec![part.as_str().into(), n.into(), n.into()],
+            1,
+        )?;
+        Ok(found.into_iter().next().map(|i| i.id))
+    }
+
     /// Give a run that's starting the serial numbers (or lot) of what it makes. Idempotent: a
     /// retried start gets the same numbers back.
     fn reserve(&self, b: ReserveBody) -> Result<Response> {
@@ -1394,6 +1419,17 @@ impl WorkspaceRoom {
                     Ok(b) => self.reserve(b),
                     Err(e) => fail(400, format!("bad reservation: {e}")),
                 },
+                // LBL-07: where a label printed during a run points now.
+                "made_item" => {
+                    #[derive(Deserialize)]
+                    struct B {
+                        id: String,
+                    }
+                    match req.json::<B>().await {
+                        Ok(b) => reply(&json!({ "item_id": self.made_item(&b.id)? }), 200),
+                        Err(e) => fail(400, format!("bad label: {e}")),
+                    }
+                }
                 "register" => match req.json::<RegisterBody>().await {
                     Ok(b) => self.register(b),
                     Err(e) => fail(400, format!("bad registration: {e}")),
@@ -1413,6 +1449,7 @@ impl WorkspaceRoom {
                                     "part" => self.load_part(id)?.is_some(),
                                     "item" => self.load_item(id)?.is_some(),
                                     "location" => locs.contains(id),
+                                    "made" => self.made_label(id)?.is_some(),
                                     _ => false,
                                 };
                                 ok.push(found);

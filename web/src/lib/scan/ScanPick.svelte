@@ -24,7 +24,7 @@
   } = $props();
   let error = $state('');
 
-  const NOUN = { part: 'part', item: 'stock item', location: 'location' } as const;
+  const NOUN = { part: 'part', item: 'stock item', location: 'location', run: 'run' } as const;
 
   async function scanned(text: string) {
     error = '';
@@ -39,6 +39,7 @@
     try {
       const r = await resolveCode(code);
       if (r.workspace_id !== workspaceId) error = 'That label belongs to another workspace.';
+      else if (r.kind === 'run') error = 'That label is for something a run hasn’t made yet.';
       else if (r.kind !== kind) error = `That’s a ${NOUN[r.kind]} label. Scan a ${NOUN[kind]} label.`;
       else {
         open = false;

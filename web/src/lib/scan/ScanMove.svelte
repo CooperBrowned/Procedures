@@ -45,7 +45,8 @@
         const l = await api.location(r.id);
         workspace = r.workspace_id;
         target = { id: r.id, label: l.path.join(' › ') };
-      } else error = 'That’s a part label. Scan a stock item’s label, or a location’s.';
+      } else if (r.kind === 'run') error = 'That label is for something a run hasn’t made yet.';
+      else error = 'That’s a part label. Scan a stock item’s label, or a location’s.';
     } catch {
       error = 'That label isn’t in any of your workspaces.';
     }

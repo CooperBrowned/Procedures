@@ -57,7 +57,7 @@
           code = '';
           return;
         } else {
-          error = 'That’s not a stock item label.';
+          error = r.kind === 'run' ? 'That label is for something a run hasn’t made yet.' : 'That’s not a stock item label.';
           code = '';
           return;
         }

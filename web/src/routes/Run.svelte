@@ -56,8 +56,9 @@
   const summary = $derived(conn.detail?.summary);
   const nodes = $derived(run ? flatNodes(run.content) : []);
   const completed = $derived(!!run?.state.completion);
-  // Serial numbers (or lots) given when the run started, so a step can have them written on the part.
-  const reserved = $derived((conn.detail?.reserved ?? []).filter((o) => o.serials.length || o.lot));
+  // Serial numbers (or lots) given when the run started, so a step can have them written on the part,
+  // with what it makes that has no number.
+  const reserved = $derived(conn.detail?.reserved ?? []);
   // A run started offline has no numbers yet: only the server gives them out, once per run.
   const awaitingNumbers = $derived(!conn.detail?.reserved && !!run?.content.make?.outputs.length);
   const canAct = $derived(conn.canEdit && !completed);
@@ -101,6 +102,26 @@
       .then((v) => (offcutViews = v.filter((x) => x.item.status === 'ok')))
       .catch(() => {});
   });
+  // LBL-07: labels for what an open run will make, to put on the part as it's built. Their QR opens
+  // the run until it's complete, then the item it made. Unnumbered outputs get their part's label.
+  async function labelReserved() {
+    const ws = proc?.workspace?.id;
+    if (!ws || !reserved.length) return;
+    try {
+      const api = inventory(ws);
+      const cats = await Promise.all(reserved.map((o) => api.part(o.part_id).then((d) => d.summary.category_code ?? null, () => null)));
+      madeLabels = reserved.flatMap((o, i): LabelRecord[] => {
+        const base = { ipn: o.ipn, name: o.name, category: cats[i] };
+        const numbers = o.serials.length ? o.serials : o.lot ? [o.lot] : [];
+        if (!numbers.length) return [{ kind: 'part' as const, id: o.part_id, ...base }];
+        return numbers.map((n) => ({ kind: 'made' as const, id: `${id}/${o.part_id}/${n}`, code: n, ...base }));
+      });
+      labelsTitle = 'Labels for what this run makes';
+      labelsOpen = true;
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e), 'error');
+    }
+  }
   async function labelMade(which: 'made' | 'offcuts' = 'made') {
     const ws = proc?.workspace?.id;
     const ids = (which === 'made' ? run?.state.completion?.make?.made : run?.state.completion?.make?.offcuts) ?? [];
@@ -564,14 +585,23 @@
       <p class="banner" role="status">Serial numbers for what this run makes are given when it syncs.</p>
     {/if}
     {#if !completed && reserved.length}
-      <div class="banner stack-tight reserved" role="status" aria-label="Numbers for what this run makes">
-        {#each reserved as o (o.part_id)}
-          <p>
-            Makes <strong>{o.name}</strong> <span class="mono">{o.ipn}</span> ·
-            {o.serials.length ? `Serial${o.serials.length === 1 ? '' : 's'}` : 'Lot'}
-            <strong class="mono">{o.serials.length ? o.serials.join(', ') : o.lot}</strong>
-          </p>
-        {/each}
+      <div class="banner row wrap reserved" role="status" aria-label="What this run makes">
+        <div class="grow stack-tight">
+          {#each reserved as o (o.part_id)}
+            <p>
+              Makes <strong>{o.name}</strong> <span class="mono">{o.ipn}</span>
+              {#if o.serials.length || o.lot}
+                · {o.serials.length ? `Serial${o.serials.length === 1 ? '' : 's'}` : 'Lot'}
+                <strong class="mono">{o.serials.length ? o.serials.join(', ') : o.lot}</strong>
+              {/if}
+            </p>
+          {/each}
+        </div>
+        {#if proc?.workspace && !preview}
+          <button class="button small" onclick={labelReserved} disabled={conn.status !== 'online'} title={conn.status === 'online' ? undefined : 'Labels need a connection'}>
+            Print label{reserved.reduce((n, o) => n + Math.max(1, o.serials.length), 0) === 1 ? '' : 's'}
+          </button>
+        {/if}
       </div>
     {/if}
     {#if !completed && !preview && !run.state.inactive && plan && proc?.workspace}
@@ -604,7 +634,7 @@
         <button class="button small primary" onclick={() => labelMade('offcuts')}>Print label{offcutViews.length === 1 ? '' : 's'}</button>
       </div>
     {/if}
-    {#if completed && proc?.workspace && (madeViews.length || offcutViews.length)}
+    {#if proc?.workspace && (madeViews.length || offcutViews.length || (!completed && reserved.length))}
       <LabelDialog bind:open={labelsOpen} workspaceId={proc.workspace.id} records={madeLabels} title={labelsTitle} />
     {/if}
     {#if completed}

@@ -90,7 +90,16 @@ test('make_07 build a battery pack from stock in the browser', async ({ browser 
   await page.getByRole('dialog').getByRole('button', { name: 'Start run' }).click();
   await expect(page).toHaveURL(/\/r\//);
   // The pack's serial number is given at the start, so a step can have it written on the part.
-  await expect(page.getByRole('status', { name: 'Numbers for what this run makes' })).toContainText(/Battery pack\s+S\d+A\s+·\s+Serial\s+SN1/);
+  const makes = page.getByRole('status', { name: 'What this run makes' });
+  await expect(makes).toContainText(/Battery pack\s+S\d+A\s+·\s+Serial\s+SN1/);
+  // LBL-07: its label can be printed now, to go on the pack as it's built.
+  if (process.env.AUDIT) await page.screenshot({ path: `ui-audit-shots/raw/${test.info().project.name}/37-run-makes.jpg`, quality: 70 });
+  await makes.getByRole('button', { name: 'Print label' }).click();
+  const labels = page.getByRole('dialog', { name: 'Labels for what this run makes' });
+  await expect(labels.getByText('The QR code opens the run until it’s completed, then the stock item it made')).toBeVisible();
+  if (process.env.AUDIT) await page.screenshot({ path: `ui-audit-shots/raw/${test.info().project.name}/38-run-label.jpg`, quality: 70 });
+  await page.keyboard.press('Escape');
+  await expect(labels).toHaveCount(0);
   await page.getByLabel('Stock used for Cells').selectOption({ index: 1 });
   await page.getByLabel('How much').fill('4');
   await page.getByRole('button', { name: 'Add', exact: true }).click();

@@ -66,6 +66,7 @@
     let id: string;
     try {
       const r = await resolveCode(c);
+      if (r.kind === 'run') return void (scanNote = 'That label is for something a run hasn’t made yet.');
       if (r.kind !== 'item') return void (scanNote = 'That’s not a stock item label.');
       id = r.id;
     } catch {

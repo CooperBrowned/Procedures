@@ -178,6 +178,59 @@ describe('Make (MAKE-01..11)', () => {
     ]);
   });
 
+  it('LBL-07 a label printed during a run opens the run, then the item it made, and picks it as an input', async () => {
+    const { c, ws, part, lock, add } = await workspace();
+    const cell = await part({ kind: 'catalogue', name: '18650 cell', tracking: 'lot' });
+    let pack = await part({ kind: 'designed', name: 'Battery pack', tracking: 'serial' });
+    await c.put(inv(ws, `parts/${pack.id}/revisions/${pack.revisions[0].id}/bom`), { lines: [{ child_part_id: cell.id, qty: '1' }] });
+    pack = await lock(pack);
+    await add({ part_id: cell.id, qty: '10' });
+    const d = await procedure(c, ws, spec({ outputs: [line(pack, '1')] }));
+    const locked = await c.post(`/api/revisions/${d.revisionId}/lock`);
+    expect(locked.status, JSON.stringify(locked.body)).toBe(200);
+    const { dev, runId } = await start(c, d.revisionId, locked.body.hash);
+    expect((await c.get(`/api/runs/${runId}`)).body.reserved[0].serials).toEqual(['SN1']);
+
+    // Only a number reserved for that run gets a code.
+    const qr = (id: string) => c.post(`/api/workspaces/${ws}/qr`, { records: [{ kind: 'made', id }] });
+    expect((await qr(`${runId}/${pack.id}/SN2`)).status).toBe(404);
+    expect((await qr(`not-a-run/${pack.id}/SN1`)).status).toBe(404);
+    expect((await qr(`${runId}/${cell.id}/SN1`)).status).toBe(404);
+    const r = await qr(`${runId}/${pack.id}/SN1`);
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    const code = r.body[0].code as string;
+    expect((await qr(`${runId}/${pack.id}/SN1`)).body[0].code).toBe(code);
+    // Before it's made, the label opens the run.
+    expect((await c.get(`/api/q/${code}`)).body).toEqual({ workspace_id: ws, kind: 'run', id: runId });
+
+    await submit(c, dev, runId, { type: 'node.completed', payload: { node_id: d.step } });
+    const plan = (await c.get(`/api/runs/${runId}/make`)).body;
+    const res = await c.post(`/api/runs/${runId}/complete`, {
+      event: dev.make(runId, { type: 'run.completed', payload: {} }),
+      completion: { inputs: plan.inputs.map((i: any, k: number) => ({ key: i.key, picks: plan.picks[k].picks })), outputs: [{ index: 0, good: '1', location_id: 'root' }] },
+    });
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    // Once made, it opens the item.
+    const made = (await c.get(inv(ws, `parts/${pack.id}/stock`))).body.items[0].item;
+    expect(made.serial).toBe('SN1');
+    expect((await c.get(`/api/q/${code}`)).body).toEqual({ workspace_id: ws, kind: 'item', id: made.id });
+
+    // Scanned at a part check of a run that uses the pack, it picks that item.
+    let harness = await part({ kind: 'designed', name: 'Harness', tracking: 'serial' });
+    await c.put(inv(ws, `parts/${harness.id}/revisions/${harness.revisions[0].id}/bom`), { lines: [{ child_part_id: pack.id, qty: '1' }] });
+    harness = await lock(harness);
+    const d2 = await procedure(c, ws, spec({ outputs: [line(harness, '1')] }), { part: pack.id });
+    const locked2 = await c.post(`/api/revisions/${d2.revisionId}/lock`);
+    expect(locked2.status, JSON.stringify(locked2.body)).toBe(200);
+    const second = await start(c, d2.revisionId, locked2.body.hash);
+    await submit(c, second.dev, second.runId, {
+      type: 'verify.part_set',
+      payload: { node_id: d2.step, verification_id: d2.partCheck!, picks: [{ code: `https://example.test/q/${code}`, qty: '1' }] },
+    });
+    const plan2 = (await c.get(`/api/runs/${second.runId}/make`)).body;
+    expect(plan2.picks[0].picks.map((p: any) => p.item_id)).toEqual([made.id]);
+  });
+
   it('MAKE-09 a run that uses a mix makes a batch record and the outputs link to it', async () => {
     const { c, ws, part, lock, add } = await workspace();
     const resin = await part({ kind: 'raw', name: 'Resin', form: 'liquid', tracking: 'lot' });

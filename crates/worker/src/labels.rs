@@ -2,6 +2,8 @@
 //!
 //! A label's QR code encodes `/q/{code}`. The code points at a record by id (never its IPN), so
 //! re-filing a part keeps old labels working; opening it needs membership of the workspace.
+//! A label printed during a run (LBL-07) names what the run will make, `{run}/{part}/{number}`:
+//! it opens the run until then, and the stock item once it's made.
 
 use crate::acl::require_ws;
 use crate::auth::require_user;
@@ -53,8 +55,9 @@ pub async fn codes(req: Request, env: &Env, workspace_id: &str) -> Result<Respon
         return Err(ApiError::bad_request(format!("label 1–{MAX_RECORDS} records at a time")));
     }
     for r in &body.records {
-        if !matches!(r.kind.as_str(), "part" | "item" | "location") || r.id.is_empty() || r.id.len() > 64 {
-            return Err(ApiError::bad_request("records are parts, stock items or locations"));
+        let max = if r.kind == "made" { 160 } else { 64 };
+        if !matches!(r.kind.as_str(), "part" | "item" | "location" | "made") || r.id.is_empty() || r.id.len() > max {
+            return Err(ApiError::bad_request("records are parts, stock items, locations or what a run makes"));
         }
     }
     let db = d1(env)?;
@@ -126,16 +129,24 @@ pub async fn resolve_pick_codes(db: &worker::D1Database, workspace_id: &str, bod
             let Some(code) = p.get("code").and_then(|v| v.as_str()).and_then(label_code) else { continue };
             #[derive(serde::Deserialize)]
             struct R {
+                kind: String,
                 record_id: String,
             }
             let row: Option<R> = first(
                 db,
-                "SELECT record_id FROM qr_codes WHERE code = ?1 AND workspace_id = ?2 AND kind = 'item'",
+                "SELECT kind, record_id FROM qr_codes WHERE code = ?1 AND workspace_id = ?2 AND kind IN ('item', 'made')",
                 &[s(&code), s(workspace_id)],
             )
             .await?;
-            if let Some(r) = row {
-                p["item_id"] = serde_json::Value::String(r.record_id);
+            match row {
+                Some(r) if r.kind == "item" => p["item_id"] = serde_json::Value::String(r.record_id),
+                // LBL-07: a label printed during the run that made it: matched by its number.
+                Some(r) => {
+                    if let Some(number) = made_number(&r.record_id) {
+                        p["code"] = serde_json::Value::String(number.to_string());
+                    }
+                }
+                None => {}
             }
         }
     }
@@ -154,7 +165,23 @@ pub async fn resolve(req: &Request, env: &Env, code: &str) -> Result<Response, A
     let row = row.ok_or_else(ApiError::no_access)?;
     // Unknown and not-yours look the same.
     require_ws(&db, &user, &row.workspace_id, WsRole::Viewer).await?;
+    if row.kind == "made" {
+        // LBL-07: the stock item once the run has made it, the run until then.
+        let (status, v) =
+            crate::inventory::internal(env, &row.workspace_id, &user, "made_item", serde_json::json!({ "id": row.record_id })).await?;
+        let item = if status == 200 { v["item_id"].as_str().map(str::to_string) } else { None };
+        let (kind, id) = match item {
+            Some(i) => ("item", i),
+            None => ("run", row.record_id.split('/').next().unwrap_or_default().to_string()),
+        };
+        return http::json(&serde_json::json!({ "workspace_id": row.workspace_id, "kind": kind, "id": id }));
+    }
     http::json(&serde_json::json!({ "workspace_id": row.workspace_id, "kind": row.kind, "id": row.record_id }))
+}
+
+/// The serial or lot in a run label's record (`{run}/{part}/{number}`).
+fn made_number(record_id: &str) -> Option<&str> {
+    record_id.splitn(3, '/').nth(2).filter(|n| !n.is_empty())
 }
 
 /// GET /api/search/inventory?q= — LBL-05: parts and stock in every workspace I'm a member of.
@@ -214,7 +241,7 @@ async fn do_get(env: &Env, ws: &str, user: &crate::db::User, role: &str, path: &
 
 #[cfg(test)]
 mod tests {
-    use super::label_code;
+    use super::{label_code, made_number};
 
     #[test]
     fn label_codes_from_scans_and_typing() {
@@ -224,5 +251,7 @@ mod tests {
         assert_eq!(label_code("L0001"), None);
         assert_eq!(label_code("SN000123"), Some("sn000123".to_string()));
         assert_eq!(label_code("https://example.test/q/short"), None);
+        assert_eq!(made_number("run1/part1/SN3"), Some("SN3"));
+        assert_eq!(made_number("run1/part1/"), None);
     }
 }
