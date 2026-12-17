@@ -74,7 +74,7 @@ fn used(r: &UseRow) -> Qty {
     before.checked_sub(after).unwrap_or_default()
 }
 
-fn ops_has(op: &str) -> String {
+pub(super) fn ops_has(op: &str) -> String {
     format!("(',' || ops || ',') LIKE '%,{op},%'")
 }
 
@@ -785,6 +785,8 @@ impl WorkspaceRoom {
                         notes: l.notes.clone(),
                         substitutes: l.substitutes.clone(),
                         blank: l.blank.clone(),
+                        used_up: l.used_up,
+                        split: l.split.clone(),
                     })
                     .collect(),
                 _ => vec![],
@@ -961,6 +963,8 @@ impl WorkspaceRoom {
                     notes: l.notes.clone(),
                     substitutes: l.substitutes.iter().map(|s| new_ids[s].0.clone()).collect(),
                     blank: l.blank.clone(),
+                    used_up: l.used_up,
+                    split: l.split.clone(),
                 });
             }
             match part.revisions.first_mut() {

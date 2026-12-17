@@ -853,7 +853,9 @@ impl WorkspaceRoom {
                     })),
                     "flags": line_flags(&cat, l),
                     "unit_cost": cost, "unit_mass": mass,
-                    "ext_cost": cost.and_then(|c| c.checked_mul(l.qty)), "ext_mass": mass.and_then(|m| m.checked_mul(l.qty)),
+                    // BOM-11: a split line carries its share of the child.
+                    "ext_cost": cost.and_then(|c| c.checked_mul(l.rollup_factor())), "ext_mass": mass.and_then(|m| m.checked_mul(l.rollup_factor())),
+                    "tracking": child.map(|c| c.tracking),
                     "substitutes": l.substitutes.iter().filter_map(|s| parts.get(s)).map(|p| json!({ "id": p.id, "ipn": p.current_ipn(), "name": p.name })).collect::<Vec<_>>(),
                 })
             })
@@ -1141,6 +1143,12 @@ struct LineIn {
     /// RAW-09: a raw-material line's blank.
     #[serde(default)]
     blank: Option<procedures_core::inv::raw::Blank>,
+    /// BOM-10: a serial child used up instead of fitted.
+    #[serde(default)]
+    used_up: bool,
+    /// BOM-11: split out of the child (`qty` is then 1).
+    #[serde(default)]
+    split: Option<procedures_core::inv::bom::Split>,
 }
 
 #[derive(Deserialize)]
@@ -1918,7 +1926,13 @@ impl WorkspaceRoom {
                                 // RAW-09: a raw line counts the blanks its pieces give.
                                 type PerKey<'a> = (Option<&'a str>, Option<&'a procedures_core::inv::raw::Blank>);
                                 let mut per: BTreeMap<PerKey, Qty> = BTreeMap::new();
+                                // BOM-11: a split line counts the parts each one gives, not a quantity.
+                                let mut split = None;
                                 for l in using.last().map_or(&[][..], |r| r.bom.as_slice()).iter().filter(|l| l.child_part_id == *part_id) {
+                                    if l.split.is_some() {
+                                        split = Some(l);
+                                        continue;
+                                    }
                                     let q = per.entry((l.child_revision_id.as_deref(), l.blank.as_ref())).or_default();
                                     *q = q.checked_add(l.qty).unwrap_or(*q);
                                 }
@@ -1930,6 +1944,11 @@ impl WorkspaceRoom {
                                         enough = Some(enough.map_or(can, |e| e.min(can)));
                                     }
                                 }
+                                if let Some(l) = split {
+                                    let have = self.available_for(part_id, l.child_revision_id.as_deref(), l.blank.as_ref(), &users)?.0;
+                                    let can = l.enough_for(have);
+                                    enough = Some(enough.map_or(can, |e| e.min(can)));
+                                }
                                 let per_one = per.values().try_fold(Qty::ZERO, |a, q| a.checked_add(*q));
                                 let blanks: Vec<_> = per.keys().filter_map(|(_, b)| *b).collect();
                                 out.push(json!({
@@ -1940,6 +1959,7 @@ impl WorkspaceRoom {
                                     "unit": p.effective_form().0.canonical_unit(),
                                     "is_mix": p.is_mix,
                                     "blanks": blanks,
+                                    "split": split.and_then(|l| l.split.clone()),
                                 }));
                             }
                         }
@@ -2025,6 +2045,9 @@ impl WorkspaceRoom {
                                 notes: l.notes,
                                 substitutes: l.substitutes,
                                 blank: l.blank,
+                                // Fitted or used up only means something for a serial child.
+                                used_up: l.used_up && child.tracking == procedures_core::inv::stock::Tracking::Serial && l.split.is_none(),
+                                split: l.split,
                             });
                         }
                         let old = match part.set_bom(&cat, rev_id, lines) {
@@ -2165,6 +2188,8 @@ impl WorkspaceRoom {
                                     notes: String::new(),
                                     substitutes: vec![],
                                     blank: None,
+                                    used_up: false,
+                                    split: None,
                                 }),
                             }
                         }

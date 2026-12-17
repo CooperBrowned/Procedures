@@ -32,6 +32,69 @@ pub struct BomLine {
     /// RAW-09: a raw-material line's blank; `qty` is then a whole number of blanks.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blank: Option<Blank>,
+    /// BOM-10: a serial child is **used up** making this part (it becomes this part) instead of
+    /// fitted into it. Any other child is always used up.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub used_up: bool,
+    /// BOM-11: this part is split out of the child, with others; `qty` is then 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub split: Option<Split>,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
+/// BOM-11: one of the child gives `per` of this part (with other parts cut from it too), and
+/// those `per` carry `share` percent of its cost and mass between them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Split {
+    pub per: Qty,
+    pub share: Qty,
+}
+
+pub const MAX_SPLIT_PER: i64 = 1000;
+
+/// `n / d` rounded up, for whole counts.
+fn ceil_ratio(n: Qty, d: Qty) -> Qty {
+    if !d.is_positive() {
+        return Qty::ZERO;
+    }
+    let one = Qty::whole(1).micro();
+    let whole = n.micro().div_euclid(d.micro()) + i128::from(n.micro().rem_euclid(d.micro()) != 0);
+    Qty::from_micro(whole.saturating_mul(one))
+}
+
+impl BomLine {
+    /// BOM-05/11: how much of the child's cost and mass one of this part carries: the quantity,
+    /// or for a split line its share of the child for one piece.
+    pub fn rollup_factor(&self) -> Qty {
+        match &self.split {
+            Some(s) => {
+                s.per.micro().checked_mul(100).and_then(|den| Ratio::new(s.share.micro(), den)).and_then(Ratio::to_qty).unwrap_or_default()
+            }
+            None => self.qty,
+        }
+    }
+
+    /// How many of the child making `n` of this part takes: `qty × n`, or for a split line the
+    /// whole number of children that give `n` (BOM-11).
+    pub fn children_for(&self, n: Qty) -> Qty {
+        match &self.split {
+            Some(s) => ceil_ratio(n, s.per),
+            None => self.qty.checked_mul(n).unwrap_or_default(),
+        }
+    }
+
+    /// TRC-01/BOM-06: how many of this part `have` of the child is enough for.
+    pub fn enough_for(&self, have: Qty) -> i128 {
+        match &self.split {
+            Some(s) => (have.micro() / Qty::whole(1).micro()).saturating_mul(s.per.micro() / Qty::whole(1).micro()),
+            None if self.qty.is_positive() => have.micro() / self.qty.micro(),
+            None => 0,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -131,6 +194,16 @@ pub enum BomError {
     BadBlank(String, String),
     #[error("{0} is cut into whole blanks: give a whole number")]
     WholeBlanks(String),
+    #[error("{0}: one gives a whole number of this part, 1 to {MAX_SPLIT_PER}")]
+    SplitPer(String),
+    #[error("{0}: the share of its cost is more than 0 and at most 100%")]
+    SplitShare(String),
+    #[error("{0} is split once per BOM: give the line the number of this part it gives")]
+    SplitTwice(String),
+    #[error("a recipe's ingredients are mixed, not split")]
+    SplitInMix,
+    #[error("{0} is a recipe: it's mixed, not split")]
+    SplitMix(String),
 }
 
 /// RAW-09: a raw-material line names a blank of the part's shape and a whole number of them;
@@ -173,6 +246,17 @@ fn check_line(cat: &dyn Catalog, l: &BomLine) -> Result<(), BomError> {
         return Err(BomError::NotPositive);
     }
     let p = cat.part(&l.child_part_id).ok_or_else(|| BomError::UnknownPart(l.child_part_id.clone()))?;
+    if let Some(s) = &l.split {
+        if p.is_mix {
+            return Err(BomError::SplitMix(l.child_part_id.clone()));
+        }
+        if !s.per.is_whole() || !s.per.is_positive() || s.per.micro() > Qty::whole(MAX_SPLIT_PER).micro() || l.qty != Qty::whole(1) {
+            return Err(BomError::SplitPer(l.child_part_id.clone()));
+        }
+        if !s.share.is_positive() || s.share.micro() > Qty::whole(100).micro() {
+            return Err(BomError::SplitShare(l.child_part_id.clone()));
+        }
+    }
     match (p.kind, &l.child_revision_id) {
         (Kind::Designed, None) => Err(BomError::NeedsRevision(l.child_part_id.clone())),
         (Kind::Catalogue | Kind::Raw, Some(_)) => Err(BomError::NoRevisionAllowed(l.child_part_id.clone())),
@@ -188,6 +272,15 @@ pub fn check_structure(cat: &dyn Catalog, part_id: &str, bom: &[BomLine]) -> Res
     }
     for l in bom {
         check_line(cat, l)?;
+    }
+    if bom.iter().any(|l| l.split.is_some()) && cat.part(part_id).is_some_and(|p| p.is_mix) {
+        return Err(BomError::SplitInMix);
+    }
+    let mut split_from = BTreeSet::new();
+    for l in bom.iter().filter(|l| l.split.is_some()) {
+        if !split_from.insert(&l.child_part_id) {
+            return Err(BomError::SplitTwice(l.child_part_id.clone()));
+        }
     }
     fn walk(cat: &dyn Catalog, lines: &[BomLine], path: &mut Vec<String>, depth: usize) -> Result<(), BomError> {
         if depth > MAX_DEPTH {
@@ -314,8 +407,9 @@ pub fn rollup(cat: &dyn Catalog, key: &Key) -> Rollup {
         let mut from_children = Rollup::default();
         for l in bom {
             let c = line_unit(cat, l, depth + 1);
-            from_children.cost = from_children.cost.checked_add(c.cost.checked_mul(l.qty).unwrap_or_default()).unwrap_or_default();
-            from_children.mass = from_children.mass.checked_add(c.mass.checked_mul(l.qty).unwrap_or_default()).unwrap_or_default();
+            let f = l.rollup_factor();
+            from_children.cost = from_children.cost.checked_add(c.cost.checked_mul(f).unwrap_or_default()).unwrap_or_default();
+            from_children.mass = from_children.mass.checked_add(c.mass.checked_mul(f).unwrap_or_default()).unwrap_or_default();
             from_children.missing_cost.extend(c.missing_cost);
             from_children.missing_mass.extend(c.missing_mass);
         }
@@ -357,8 +451,9 @@ pub fn rollup(cat: &dyn Catalog, key: &Key) -> Rollup {
     let mut r = Rollup::default();
     for l in bom {
         let c = line_unit(cat, l, 1);
-        r.cost = r.cost.checked_add(c.cost.checked_mul(l.qty).unwrap_or_default()).unwrap_or_default();
-        r.mass = r.mass.checked_add(c.mass.checked_mul(l.qty).unwrap_or_default()).unwrap_or_default();
+        let f = l.rollup_factor();
+        r.cost = r.cost.checked_add(c.cost.checked_mul(f).unwrap_or_default()).unwrap_or_default();
+        r.mass = r.mass.checked_add(c.mass.checked_mul(f).unwrap_or_default()).unwrap_or_default();
         r.missing_cost.extend(c.missing_cost);
         r.missing_mass.extend(c.missing_mass);
     }
@@ -388,6 +483,13 @@ pub struct Input {
     /// RAW-09: the blank cut from a raw material; `qty` is then a number of blanks.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blank: Option<Blank>,
+    /// BOM-10: for a serial part from an output's BOM, how its BOM says it goes in (fitted or
+    /// used up); the procedure may choose the other way, and `mode` is then that choice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bom_mode: Option<InputMode>,
+    /// BOM-11: what the outputs are split out of: as many as the output needing most asks for.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub split: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -409,6 +511,7 @@ fn expand(
     qty: Qty,
     via: Option<&str>,
     depth: usize,
+    fitted: bool,
     out: &mut Vec<Input>,
 ) {
     let Some(p) = cat.part(part_id) else { return };
@@ -417,12 +520,12 @@ fn expand(
             for l in &r.bom {
                 let q = l.qty.checked_mul(qty).unwrap_or_default();
                 let via = Some(via.unwrap_or(part_id));
-                expand(cat, &l.child_part_id, l.child_revision_id.as_deref(), l.blank.as_ref(), q, via, depth + 1, out);
+                expand(cat, &l.child_part_id, l.child_revision_id.as_deref(), l.blank.as_ref(), q, via, depth + 1, !l.used_up, out);
             }
             return;
         }
     }
-    let mode = if p.tracking == Tracking::Serial { InputMode::Install } else { InputMode::Consume };
+    let mode = if p.tracking == Tracking::Serial && fitted { InputMode::Install } else { InputMode::Consume };
     out.push(Input {
         part_id: part_id.into(),
         revision_id: rev.map(Into::into),
@@ -430,22 +533,30 @@ fn expand(
         mode,
         via_mix: via.map(Into::into),
         blank: blank.cloned(),
+        bom_mode: None,
+        split: false,
     });
 }
 
 /// MAKE-02: a procedure's inputs = Σ outputs' BOMs × quantity (mixes expanded) + process
 /// materials + explicit install/uninstall lines, merged by part, revision, mode and mix.
+/// `used_up`: the procedure's own choice for serial parts from the BOMs (BOM-10), by part.
+/// BOM-11: parts split out of one child share it, so a run needs as many as the output that
+/// asks for most, not the sum (1 tube and 4 flaps, each 1 per section, take 1 section).
 pub fn derive_inputs(
     cat: &dyn Catalog,
     outputs: &[PlannedLine],
     process: &[PlannedLine],
     installs: &[PlannedLine],
     uninstalls: &[PlannedLine],
+    used_up: &BTreeMap<String, bool>,
 ) -> Result<Vec<Input>, BomError> {
     if outputs.len() > MAX_OUTPUTS {
         return Err(BomError::TooManyOutputs);
     }
     let mut raw = Vec::new();
+    type SplitKey = (String, Option<String>, Option<Blank>);
+    let mut splits: Vec<(SplitKey, Qty)> = Vec::new();
     for o in outputs {
         let p = cat.part(&o.part_id).ok_or_else(|| BomError::UnknownPart(o.part_id.clone()))?;
         if p.is_mix {
@@ -455,16 +566,39 @@ pub fn derive_inputs(
             return Err(BomError::NotPositive);
         }
         for l in bom_of(cat, &(o.part_id.clone(), o.revision_id.clone())) {
+            if l.split.is_some() {
+                let k = (l.child_part_id.clone(), l.child_revision_id.clone(), l.blank.clone());
+                let n = l.children_for(o.qty);
+                match splits.iter_mut().find(|(x, _)| *x == k) {
+                    Some((_, q)) if q.micro() < n.micro() => *q = n,
+                    Some(_) => {}
+                    None => splits.push((k, n)),
+                }
+                continue;
+            }
             let q = l.qty.checked_mul(o.qty).unwrap_or_default();
-            expand(cat, &l.child_part_id, l.child_revision_id.as_deref(), l.blank.as_ref(), q, None, 1, &mut raw);
+            let before = raw.len();
+            expand(cat, &l.child_part_id, l.child_revision_id.as_deref(), l.blank.as_ref(), q, None, 1, !l.used_up, &mut raw);
+            for i in &mut raw[before..] {
+                let serial = cat.part(&i.part_id).is_some_and(|c| c.tracking == Tracking::Serial);
+                if i.via_mix.is_none() && serial {
+                    i.bom_mode = Some(i.mode);
+                    if let Some(u) = used_up.get(&i.part_id) {
+                        i.mode = if *u { InputMode::Consume } else { InputMode::Install };
+                    }
+                }
+            }
         }
+    }
+    for ((part_id, revision_id, blank), qty) in splits {
+        raw.push(Input { part_id, revision_id, qty, mode: InputMode::Consume, via_mix: None, blank, bom_mode: None, split: true });
     }
     for l in process {
         if !l.qty.is_positive() {
             return Err(BomError::NotPositive);
         }
         let before = raw.len();
-        expand(cat, &l.part_id, l.revision_id.as_deref(), l.blank.as_ref(), l.qty, None, 1, &mut raw);
+        expand(cat, &l.part_id, l.revision_id.as_deref(), l.blank.as_ref(), l.qty, None, 1, false, &mut raw);
         for i in &mut raw[before..] {
             if i.via_mix.is_none() {
                 i.mode = InputMode::Consume;
@@ -480,23 +614,34 @@ pub fn derive_inputs(
                 mode,
                 via_mix: None,
                 blank: None,
+                bom_mode: None,
+                split: false,
             });
         }
     }
-    type InKey = (String, Option<String>, InputMode, Option<String>, Option<Blank>);
-    let mut merged: BTreeMap<InKey, Qty> = BTreeMap::new();
+    type InKey = (String, Option<String>, InputMode, Option<String>, Option<Blank>, bool);
+    let mut merged: BTreeMap<InKey, (Qty, Option<InputMode>)> = BTreeMap::new();
     let mut order = Vec::new();
     for i in raw {
-        let k = (i.part_id, i.revision_id, i.mode, i.via_mix, i.blank);
+        let k = (i.part_id, i.revision_id, i.mode, i.via_mix, i.blank, i.split);
         match merged.get_mut(&k) {
-            Some(q) => *q = q.checked_add(i.qty).unwrap_or(*q),
+            Some((q, m)) => {
+                *q = q.checked_add(i.qty).unwrap_or(*q);
+                *m = m.or(i.bom_mode);
+            }
             None => {
                 order.push(k.clone());
-                merged.insert(k, i.qty);
+                merged.insert(k, (i.qty, i.bom_mode));
             }
         }
     }
-    Ok(order.into_iter().map(|k| Input { qty: merged[&k], part_id: k.0, revision_id: k.1, mode: k.2, via_mix: k.3, blank: k.4 }).collect())
+    Ok(order
+        .into_iter()
+        .map(|k| {
+            let (qty, bom_mode) = merged[&k];
+            Input { qty, part_id: k.0, revision_id: k.1, mode: k.2, via_mix: k.3, blank: k.4, bom_mode, split: k.5 }
+        })
+        .collect())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -513,6 +658,9 @@ pub struct LineNeed {
     /// RAW-10: of `have`, the blanks from pieces already the blank's size (no cuts).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub have_preferred: Option<Qty>,
+    /// BOM-11: this part is split out of the child, `split_per` from each.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub split_per: Option<Qty>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -531,8 +679,13 @@ pub type Available<'a> = dyn Fn(&str, Option<&str>, Option<&Blank>) -> (Qty, Opt
 /// apart, each against all its stock.
 pub fn build_check(cat: &dyn Catalog, key: &Key, n: Qty, available: &Available) -> BuildCheck {
     let mut raw = Vec::new();
+    let mut split_lines = Vec::new();
     for l in bom_of(cat, key) {
-        expand(cat, &l.child_part_id, l.child_revision_id.as_deref(), l.blank.as_ref(), l.qty, None, 1, &mut raw);
+        if l.split.is_some() {
+            split_lines.push(l);
+            continue;
+        }
+        expand(cat, &l.child_part_id, l.child_revision_id.as_deref(), l.blank.as_ref(), l.qty, None, 1, true, &mut raw);
     }
     let mut per: BTreeMap<(String, Option<String>, Option<Blank>), Qty> = BTreeMap::new();
     let mut order = Vec::new();
@@ -558,9 +711,31 @@ pub fn build_check(cat: &dyn Catalog, key: &Key, n: Qty, available: &Available) 
                 let can = Ratio::new(have.micro(), per_unit.micro()).map_or(0, |r| r.num().div_euclid(r.den()));
                 max = Some(max.map_or(can, |m: i128| m.min(can)));
             }
-            LineNeed { part_id: k.0, revision_id: k.1, blank: k.2, per_unit, need, have, short, have_preferred }
+            LineNeed { part_id: k.0, revision_id: k.1, blank: k.2, per_unit, need, have, short, have_preferred, split_per: None }
         })
-        .collect();
+        .collect::<Vec<_>>();
+    let mut lines = lines;
+    // BOM-11: a split line needs whole children: one per `per` made.
+    for l in split_lines {
+        let Some(s) = &l.split else { continue };
+        let (have, have_preferred) = available(&l.child_part_id, l.child_revision_id.as_deref(), l.blank.as_ref());
+        let need = l.children_for(n);
+        let short = need.checked_sub(have).filter(|s| s.is_positive()).unwrap_or_default();
+        let can = l.enough_for(have);
+        max = Some(max.map_or(can, |m: i128| m.min(can)));
+        let per_unit = Ratio::new(1, s.per.micro() / Qty::whole(1).micro()).and_then(Ratio::to_qty).unwrap_or_default();
+        lines.push(LineNeed {
+            part_id: l.child_part_id.clone(),
+            revision_id: l.child_revision_id.clone(),
+            blank: l.blank.clone(),
+            per_unit,
+            need,
+            have,
+            short,
+            have_preferred,
+            split_per: Some(s.per),
+        });
+    }
     BuildCheck { max_buildable: max.unwrap_or(0), lines }
 }
 
@@ -597,6 +772,8 @@ mod tests {
             notes: String::new(),
             substitutes: vec![],
             blank: None,
+            used_up: false,
+            split: None,
         }
     }
 
@@ -711,7 +888,7 @@ mod tests {
         let c = catalog();
         let outputs = [PlannedLine { part_id: "grain".into(), revision_id: Some("gA".into()), qty: q("4"), blank: None }];
         let process = [PlannedLine { part_id: "liner".into(), revision_id: None, qty: q("1"), blank: None }];
-        let inputs = derive_inputs(&c, &outputs, &process, &[], &[]).unwrap();
+        let inputs = derive_inputs(&c, &outputs, &process, &[], &[], &BTreeMap::new()).unwrap();
         let find =
             |p: &str, via: Option<&str>| inputs.iter().find(|i| i.part_id == p && i.via_mix.as_deref() == via).map(|i| (i.qty, i.mode));
         assert_eq!(find("ap", Some("mix")), Some((q("3264"), InputMode::Consume)), "4 × 1200 × 0.68");
@@ -719,11 +896,11 @@ mod tests {
         assert_eq!(find("liner", None), Some((q("5"), InputMode::Consume)), "4 from BOM + 1 process material");
         assert!(inputs.iter().all(|i| i.part_id != "mix"), "the mix itself is never an input");
         let rocket = [PlannedLine { part_id: "rocket".into(), revision_id: Some("rA".into()), qty: q("1"), blank: None }];
-        let inputs = derive_inputs(&c, &rocket, &[], &[], &[]).unwrap();
+        let inputs = derive_inputs(&c, &rocket, &[], &[], &[], &BTreeMap::new()).unwrap();
         assert!(inputs.iter().any(|i| i.part_id == "bay" && i.mode == InputMode::Install));
         assert!(inputs.iter().any(|i| i.part_id == "grain" && i.mode == InputMode::Install && i.qty == q("4")));
         let mix_out = [PlannedLine { part_id: "mix".into(), revision_id: Some("mA".into()), qty: q("1"), blank: None }];
-        assert_eq!(derive_inputs(&c, &mix_out, &[], &[], &[]), Err(BomError::MixOutput));
+        assert_eq!(derive_inputs(&c, &mix_out, &[], &[], &[], &BTreeMap::new()), Err(BomError::MixOutput));
     }
 
     #[test]
@@ -790,7 +967,93 @@ mod tests {
         assert_eq!(long.have_preferred, Some(q("2")));
         // A process material with a blank keeps it through derive_inputs.
         let process = [PlannedLine { part_id: "rod".into(), revision_id: None, qty: q("3"), blank: Some(blank.clone()) }];
-        let inputs = derive_inputs(&c, &[], &process, &[], &[]).unwrap();
+        let inputs = derive_inputs(&c, &[], &process, &[], &[], &BTreeMap::new()).unwrap();
         assert_eq!(inputs[0].blank, Some(blank));
+    }
+
+    /// An airbrake section (serial, $100, 1000 g) is cut into one airbrake tube (serial) and
+    /// four flaps (lot): the tube takes 60% of it, the four flaps 40% between them.
+    fn split_catalog() -> MemCatalog {
+        let mut c = catalog();
+        let mut section = part(Kind::Designed, Form::Count, Tracking::Serial);
+        section.est_price = Some(q("100"));
+        section.design_mass = Some(q("1000"));
+        c.parts.insert("section".into(), section);
+        c.revisions.insert(("section".into(), "sA".into()), rev("A", true, vec![]));
+        c.parts.insert("tube".into(), part(Kind::Designed, Form::Count, Tracking::Serial));
+        c.parts.insert("flap".into(), part(Kind::Designed, Form::Count, Tracking::Lot));
+        let split = |id: &str, per: &str, share: &str| {
+            let mut l = line(id, "section", Some("sA"), "1");
+            l.split = Some(Split { per: q(per), share: q(share) });
+            l
+        };
+        c.revisions.insert(("tube".into(), "tA".into()), rev("A", true, vec![split("t1", "1", "60")]));
+        c.revisions.insert(("flap".into(), "fA".into()), rev("A", true, vec![split("f1", "4", "40")]));
+        c
+    }
+
+    #[test]
+    fn bom_10_serial_children_fitted_or_used_up() {
+        let mut c = catalog();
+        let mut used = line("1", "bay", Some("bA"), "1");
+        used.used_up = true;
+        c.revisions.insert(("rocket".into(), "rA".into()), rev("A", true, vec![used, line("2", "grain", Some("gA"), "4")]));
+        let rocket = [PlannedLine { part_id: "rocket".into(), revision_id: Some("rA".into()), qty: q("1"), blank: None }];
+        let inputs = derive_inputs(&c, &rocket, &[], &[], &[], &BTreeMap::new()).unwrap();
+        let mode = |ins: &[Input], p: &str| ins.iter().find(|i| i.part_id == p).map(|i| (i.mode, i.bom_mode));
+        assert_eq!(mode(&inputs, "bay"), Some((InputMode::Consume, Some(InputMode::Consume))));
+        assert_eq!(mode(&inputs, "grain"), Some((InputMode::Install, Some(InputMode::Install))));
+        // The procedure may choose otherwise; its BOM's way is kept beside it.
+        let choice = BTreeMap::from([("bay".to_string(), false), ("grain".to_string(), true)]);
+        let inputs = derive_inputs(&c, &rocket, &[], &[], &[], &choice).unwrap();
+        assert_eq!(mode(&inputs, "bay"), Some((InputMode::Install, Some(InputMode::Consume))));
+        assert_eq!(mode(&inputs, "grain"), Some((InputMode::Consume, Some(InputMode::Install))));
+        // Non-serial children have no choice to show.
+        assert_eq!(mode(&inputs, "liner"), None);
+    }
+
+    #[test]
+    fn bom_11_split_lines_share_one_child() {
+        let c = split_catalog();
+        // Rules: a whole number from each, a share in (0, 100], one line per child, not a recipe.
+        let mut l = c.revisions[&("flap".to_string(), "fA".to_string())].bom[0].clone();
+        assert_eq!(check_line(&c, &l), Ok(()));
+        l.split = Some(Split { per: q("2.5"), share: q("40") });
+        assert_eq!(check_line(&c, &l), Err(BomError::SplitPer("section".into())));
+        l.split = Some(Split { per: q("4"), share: q("0") });
+        assert_eq!(check_line(&c, &l), Err(BomError::SplitShare("section".into())));
+        l.split = Some(Split { per: q("4"), share: q("101") });
+        assert_eq!(check_line(&c, &l), Err(BomError::SplitShare("section".into())));
+        l.split = Some(Split { per: q("4"), share: q("40") });
+        l.qty = q("2");
+        assert_eq!(check_line(&c, &l), Err(BomError::SplitPer("section".into())));
+        l.qty = q("1");
+        assert_eq!(check_structure(&c, "flap", &[l.clone(), l.clone()]), Err(BomError::SplitTwice("section".into())));
+        // Roll-up: a flap carries 40% / 4 = 10% of the section; the tube 60%.
+        let flap = rollup(&c, &("flap".into(), Some("fA".into())));
+        assert_eq!((flap.cost, flap.mass), (q("10"), q("100")));
+        let tube = rollup(&c, &("tube".into(), Some("tA".into())));
+        assert_eq!((tube.cost, tube.mass), (q("60"), q("600")));
+        // A run making the tube and four flaps takes one section, consumed; eight flaps take two.
+        let plan = |tubes: &str, flaps: &str| {
+            let mut o = vec![];
+            if tubes != "0" {
+                o.push(PlannedLine { part_id: "tube".into(), revision_id: Some("tA".into()), qty: q(tubes), blank: None });
+            }
+            o.push(PlannedLine { part_id: "flap".into(), revision_id: Some("fA".into()), qty: q(flaps), blank: None });
+            let ins = derive_inputs(&c, &o, &[], &[], &[], &BTreeMap::new()).unwrap();
+            assert_eq!(ins.len(), 1);
+            assert!(ins[0].split && ins[0].mode == InputMode::Consume && ins[0].part_id == "section");
+            ins[0].qty
+        };
+        assert_eq!(plan("1", "4"), q("1"));
+        assert_eq!(plan("0", "8"), q("2"));
+        assert_eq!(plan("0", "3"), q("1"));
+        assert_eq!(plan("2", "4"), q("2"));
+        // Build check: 3 sections are enough for 12 flaps; 5 flaps need 2.
+        let avail = |_p: &str, _r: Option<&str>, _b: Option<&Blank>| (q("3"), None);
+        let bc = build_check(&c, &("flap".into(), Some("fA".into())), q("5"), &avail);
+        assert_eq!(bc.max_buildable, 12);
+        assert_eq!((bc.lines[0].need, bc.lines[0].per_unit, bc.lines[0].split_per), (q("2"), q("0.25"), Some(q("4"))));
     }
 }

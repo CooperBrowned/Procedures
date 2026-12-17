@@ -30,9 +30,15 @@ pub(super) fn input_key(i: &Input) -> String {
     };
     let base = format!("{mode}:{}:{}:{}", i.part_id, i.revision_id.as_deref().unwrap_or(""), i.via_mix.as_deref().unwrap_or(""));
     // RAW-09: each blank size is its own input. Keys without one stay as they were.
-    match &i.blank {
+    let key = match &i.blank {
         Some(b) => format!("{base}:{}", serde_json::to_string(b).unwrap_or_default()),
         None => base,
+    };
+    // BOM-11: what the outputs are split out of is its own input.
+    if i.split {
+        format!("{key}:split")
+    } else {
+        key
     }
 }
 
@@ -365,7 +371,8 @@ impl WorkspaceRoom {
             let m: Vec<PlannedLine> = spec.materials.iter().map(planned).collect();
             let i: Vec<PlannedLine> = spec.installs.iter().map(planned).collect();
             let u: Vec<PlannedLine> = spec.uninstalls.iter().map(planned).collect();
-            match derive_inputs(&cat, &outputs, &m, &i, &u) {
+            let fit: BTreeMap<String, bool> = spec.fit.iter().map(|f| (f.part_id.clone(), f.used_up)).collect();
+            match derive_inputs(&cat, &outputs, &m, &i, &u, &fit) {
                 Ok(x) => x,
                 Err(e) => {
                     problems.push(e.to_string());
@@ -383,6 +390,19 @@ impl WorkspaceRoom {
                         "{} uses a draft revision of {}: lock it first.",
                         i.via_mix.as_deref().map(name).unwrap_or_default(),
                         p.name
+                    ));
+                }
+            }
+        }
+        // BOM-11: splitting something also gives the other parts split out of it.
+        for i in inputs.iter().filter(|i| i.split) {
+            for (sibling, per) in self.split_siblings(&i.part_id)? {
+                if !outputs.iter().any(|o| o.part_id == sibling.id) {
+                    notes.push(format!(
+                        "Splitting {} also gives {} {}: add it to what this makes, or scrap it when the run is completed.",
+                        name(&i.part_id),
+                        per,
+                        sibling.name
                     ));
                 }
             }
@@ -445,6 +465,9 @@ impl WorkspaceRoom {
             v["blank"] = json!(i.blank);
             v["have_preferred"] = json!(have_preferred);
             v["shape"] = json!(d.parts.get(&i.part_id).and_then(|p| p.shape));
+            // BOM-10/11: how its BOM says it goes in, and whether the outputs are split out of it.
+            v["bom_mode"] = json!(i.bom_mode);
+            v["split"] = json!(i.split);
             inputs.push(v);
         }
         Ok(json!({ "outputs": outputs, "inputs": inputs, "problems": d.problems, "notes": d.notes }))
@@ -687,6 +710,32 @@ impl WorkspaceRoom {
         }
         view["install_targets"] = json!(targets);
         reply(&view, 200)
+    }
+
+    /// BOM-11: the parts whose latest revision is split out of `part_id`, with how many each
+    /// one gives.
+    fn split_siblings(&self, part_id: &str) -> Result<Vec<(Part, Qty)>> {
+        #[derive(Deserialize)]
+        struct Row {
+            parent_id: String,
+        }
+        let rows: Vec<Row> =
+            self.sql().exec("SELECT DISTINCT parent_id FROM bom_edges WHERE child_id = ? LIMIT 200", vec![part_id.into()])?.to_array()?;
+        let mut out = Vec::new();
+        for r in rows {
+            let Some((p, _)) = self.load_part(&r.parent_id)? else { continue };
+            if p.void.is_some() {
+                continue;
+            }
+            let per = p
+                .latest_locked()
+                .or(p.revisions.last())
+                .and_then(|rev| rev.bom.iter().find(|l| l.child_part_id == part_id).and_then(|l| l.split.as_ref()).map(|s| s.per));
+            if let Some(per) = per {
+                out.push((p, per));
+            }
+        }
+        Ok(out)
     }
 
     /// The numbers reserved for a run, in the order they were given.
@@ -1052,6 +1101,9 @@ impl WorkspaceRoom {
         let mut made: Vec<String> = Vec::new();
         let mut scrapped: Vec<Scrap> = Vec::new();
         let mut first_serial: Option<String> = None;
+        // Each serial item made, with its part and revision, so a fitted part goes into the one
+        // whose BOM lists it (not just the first made).
+        let mut serial_made: Vec<(String, String, Option<String>)> = Vec::new();
         let mut serial_next: BTreeMap<String, u32> = BTreeMap::new();
         // Numbers reserved when the run started go first, in order.
         let mut held = self.reserved_for(&b.run_id)?;
@@ -1189,6 +1241,7 @@ impl WorkspaceRoom {
                             None => Some(Series::Serial.format(self.next_serial(&p.id, &mut serial_next)?)),
                         };
                         first_serial.get_or_insert(it.id.clone());
+                        serial_made.push((it.id.clone(), p.id.clone(), o.revision_id.clone()));
                         made.push(it.id.clone());
                         ops.push(StockOp::Add { item: Box::new(it) });
                     }
@@ -1218,6 +1271,14 @@ impl WorkspaceRoom {
         let mut sim = PieceSim::default();
         let mut piece_next: BTreeMap<(String, Option<String>), u32> = BTreeMap::new();
         let users = self.run_users(&d)?;
+        // MAKE-02: room in each serial item made for the parts its BOM fits into it.
+        let mut slots: Vec<(String, String, Qty)> = Vec::new();
+        for (item, part, rev) in &serial_made {
+            let Some(r) = d.parts.get(part).and_then(|p| rev.as_deref().and_then(|r| p.revision(r))) else { continue };
+            for l in r.bom.iter().filter(|l| l.split.is_none()) {
+                slots.push((item.clone(), l.child_part_id.clone(), l.qty));
+            }
+        }
         for i in &d_in.inputs {
             let name = d_in.parts.get(&i.part_id).map_or(String::new(), |p| p.name.clone());
             let picks: Vec<&ItemPick> = c.inputs.iter().filter(|p| p.key == input_key(i)).flat_map(|p| p.picks.iter()).collect();
@@ -1249,7 +1310,16 @@ impl WorkspaceRoom {
                         }
                     }
                     InputMode::Install => {
-                        let parent = first_serial.clone().or(c.install_into.clone());
+                        // MAKE-02: into the item made whose BOM lists it, while it has room for
+                        // more; else the first serial item made, or the one chosen for a repair.
+                        let slot = slots.iter_mut().find(|s| s.1 == it.part_id && s.2.is_positive());
+                        let parent = match slot {
+                            Some(s) => {
+                                s.2 = s.2.checked_sub(Qty::whole(1)).unwrap_or_default();
+                                Some(s.0.clone())
+                            }
+                            None => first_serial.clone().or(c.install_into.clone()),
+                        };
                         let Some(parent) = parent else {
                             return fail(400, "choose the serial item the parts are installed into");
                         };

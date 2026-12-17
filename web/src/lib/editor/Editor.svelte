@@ -898,10 +898,10 @@
   {/if}
   </div>
 {:else}
+  {#if status.synced && steps.length === 0}
+    <p class="card empty muted">No steps yet. {editable ? 'Add the first step below.' : ''}</p>
+  {/if}
   <div class="outline" class:selecting={selected.size > 0} bind:this={list} onpointerdown={onPointerDown} role="list">
-    {#if status.synced && steps.length === 0}
-      <p class="card empty muted">No steps yet. {editable ? 'Add the first step below.' : ''}</p>
-    {/if}
     {#each steps as step, si (step.id)}
       <div role="listitem" class="step-group">
         <div data-sort-group="nodes" data-sort-kind="step" data-sort-id={step.id} data-sort-parent={step.id}>

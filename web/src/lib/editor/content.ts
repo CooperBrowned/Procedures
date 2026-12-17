@@ -53,6 +53,8 @@ export interface MakeSpec {
   installs: MakeLine[];
   uninstalls: MakeLine[];
   build_hours?: string | null;
+  /** BOM-10: this procedure's own way for a serial part from its outputs' BOMs, where it differs from the BOM. */
+  fit?: { part_id: string; used_up: boolean }[];
 }
 
 export const emptyMake = (): MakeSpec => ({ outputs: [], materials: [], installs: [], uninstalls: [], build_hours: null });

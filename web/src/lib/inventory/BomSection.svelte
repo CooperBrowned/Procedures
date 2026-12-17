@@ -10,6 +10,7 @@
   import Menu from '../components/Menu.svelte';
   import type { InventoryLive } from './live.svelte';
   import PartPicker from './PartPicker.svelte';
+  import SplitForm from './SplitForm.svelte';
 
   // §25: a designed revision's BOM. Read-only when locked; a draft is edited as a whole list
   // (one editor at a time, PART-22) and every change is checked again by the server (SEC-04).
@@ -97,6 +98,8 @@
     notes: l.line.notes,
     substitutes: l.line.substitutes,
     ...(l.line.blank ? { blank: l.line.blank } : {}),
+    ...(l.line.used_up ? { used_up: true } : {}),
+    ...(l.line.split ? { split: l.line.split } : {}),
     ...patch,
   });
 
@@ -162,6 +165,8 @@
 
   const k = (v: string) => shiftDecimal(v, 3);
   const qtyText = (l: BomViewLine) => {
+    // BOM-11: a split line is one of the child, giving `per` of this part.
+    if (l.line.split) return `1 gives ${l.line.split.per}`;
     if (l.line.blank) return `${l.line.qty} ${l.line.qty === '1' ? 'blank' : 'blanks'}`;
     const q = perKg ? k(l.line.qty) : l.line.qty;
     return l.child && l.child.unit !== 'ea' ? `${q} ${l.child.unit}` : q;
@@ -240,6 +245,21 @@
                     <button class="button small" disabled={busy} onclick={() => bump(l.line.id)}>Use Rev {l.child.latest.letter}</button>
                   {/if}
                   {#if l.substitutes.length}<div class="small muted">Or: {l.substitutes.map((s) => s.name).join(', ')}</div>{/if}
+                  {#if l.line.split}
+                    <div class="small muted" data-testid="bom-split">
+                      Split out of it: {l.line.split.per === '1' ? 'one' : l.line.split.per} from each, {l.line.split.share}% of its cost and mass
+                    </div>
+                  {:else if l.tracking === 'serial'}
+                    <!-- BOM-10: a serial part is fitted (and can be removed again) or used up making this one. -->
+                    {#if canWrite}
+                      <select class="fit-choice small" aria-label={`How ${l.child?.name} goes into this part`} value={l.line.used_up ? 'used' : 'fitted'} onchange={(e) => update(i, { used_up: (e.currentTarget as HTMLSelectElement).value === 'used' })}>
+                        <option value="fitted">Fitted: stays in it, can be removed</option>
+                        <option value="used">Used up: becomes this part</option>
+                      </select>
+                    {:else}
+                      <div class="small muted" data-testid="bom-fit">{l.line.used_up ? 'Used up making it' : 'Fitted into it'}</div>
+                    {/if}
+                  {/if}
                   {#if l.line.blank}
                     <div class="small row wrap blank-line">
                       <span data-testid="bom-blank">Blank {blankText(l.line.blank)}</span>
@@ -248,7 +268,7 @@
                   {/if}
                 </td>
                 <td data-label={`Qty${perKg ? ' per kg' : ''}`}>
-                  {#if canWrite}
+                  {#if canWrite && !l.line.split}
                     <input class="qty-input" aria-label={`Quantity of ${l.child?.name}`} value={l.line.blank ? l.line.qty : qtyText(l)} onchange={(e) => setQty(i, (e.currentTarget as HTMLInputElement).value)} />
                   {:else}
                     {qtyText(l)}
@@ -276,6 +296,15 @@
                     <div class="stack-tight">
                       {#if l.line.blank && l.child?.shape}
                         <BlankForm shape={l.child.shape} name={l.child.name} blank={l.line.blank} qty={l.line.qty} saveLabel="Save blank" onsave={(blank, qty) => ((openLine = null), update(i, { blank, qty }))} />
+                      {/if}
+                      {#if l.child && !l.child.is_mix && !part.is_mix}
+                        <SplitForm
+                          {workspaceId}
+                          partId={part.id}
+                          child={{ id: l.child.id, name: l.child.name }}
+                          split={l.line.split}
+                          onsave={(split) => ((openLine = split ? null : openLine), update(i, split ? { split, qty: '1', used_up: false } : { split: null }))}
+                        />
                       {/if}
                       <label class="small">Notes <input value={l.line.notes} maxlength="1000" onchange={(e) => update(i, { notes: (e.currentTarget as HTMLInputElement).value })} /></label>
                       <span class="small">Substitutes</span>

@@ -44,6 +44,19 @@ pub struct MakeSpec {
     /// MAKE-11: estimated build time, hours.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub build_hours: Option<String>,
+    /// BOM-10: this procedure's own way for a serial part its outputs' BOMs list, where it
+    /// differs from the BOM: fitted into what it makes, or used up making it. Absent from older
+    /// specs, so their hashes don't change.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fit: Vec<FitChoice>,
+}
+
+/// BOM-10: a procedure's choice for one serial part from its outputs' BOMs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FitChoice {
+    pub part_id: String,
+    pub used_up: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -107,6 +120,14 @@ impl MakeSpec {
                 l.ipn = clean(Field::NodeTitle, &l.ipn)?;
             }
         }
+        if self.fit.len() > MAX_MAKE_LINES || self.fit.iter().any(|f| f.part_id.is_empty() || f.part_id.len() > 64) {
+            return Err(RevisionError::BadMake("a fitted or used-up choice has no part".into()));
+        }
+        // One choice per part: the last one given stands.
+        let mut seen = HashSet::new();
+        let mut fit: Vec<FitChoice> = self.fit.drain(..).rev().filter(|f| seen.insert(f.part_id.clone())).collect();
+        fit.reverse();
+        self.fit = fit;
         if let Some(h) = &mut self.build_hours {
             let d = crate::inv::qty::Qty::parse(h.trim()).filter(|q| !q.is_negative());
             *h = d.ok_or_else(|| RevisionError::BadMake("build time is a number of hours".into()))?.to_string();

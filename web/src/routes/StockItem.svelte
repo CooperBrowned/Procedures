@@ -161,6 +161,7 @@
           </div>
         {:else if canEdit && it!.status === 'installed'}
           <button class="button primary" onclick={() => (op = 'uninstall')}>Remove</button>
+          {#if detail!.fitted_by_run}<button class="button" onclick={() => (op = 'used-up-in-run')}>Used up, not fitted</button>{/if}
         {/if}
       {/snippet}
     </PageHeader>

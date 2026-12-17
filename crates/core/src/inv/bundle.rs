@@ -101,6 +101,12 @@ pub struct BundleLine {
     /// RAW-09: a raw-material line's blank.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blank: Option<super::raw::Blank>,
+    /// BOM-10: a serial child used up instead of fitted.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub used_up: bool,
+    /// BOM-11: split out of the child.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub split: Option<super::bom::Split>,
 }
 
 /// Check a bundle and order its parts children first, so each BOM line's child exists before its
@@ -205,6 +211,8 @@ mod tests {
                     notes: String::new(),
                     substitutes: vec![],
                     blank: None,
+                    used_up: false,
+                    split: None,
                 })
                 .collect(),
             shape: None,

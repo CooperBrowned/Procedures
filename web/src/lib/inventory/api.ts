@@ -210,6 +210,10 @@ export interface MakeInput extends MakePartLine {
   shape?: Shape | null;
   /** RAW-10: of `have`, the blanks from pieces already this size (no cuts). */
   have_preferred?: string | null;
+  /** BOM-10: a serial part from a BOM: how the BOM says it goes in (`mode` may be the procedure's own choice). */
+  bom_mode?: 'consume' | 'install' | null;
+  /** BOM-11: what the outputs are split out of. */
+  split?: boolean;
 }
 
 export interface MakeDerived {
@@ -334,6 +338,16 @@ export interface BomLine {
   substitutes: string[];
   /** RAW-09: a raw-material line's blank; `qty` is then a number of blanks. */
   blank?: Blank | null;
+  /** BOM-10: a serial child used up making this part instead of fitted into it. */
+  used_up?: boolean;
+  /** BOM-11: split out of the child with other parts. */
+  split?: Split | null;
+}
+
+/** BOM-11: one of the child gives `per` of this part, carrying `share` percent of its cost and mass between them. */
+export interface Split {
+  per: string;
+  share: string;
 }
 
 export type LineFlag = { flag: 'superseded'; detail: string } | { flag: 'obsolete' } | { flag: 'void' } | { flag: 'unlocked' };
@@ -366,6 +380,7 @@ export interface BomViewLine {
   ext_cost: string | null;
   ext_mass: string | null;
   substitutes: PartRef[];
+  tracking?: Tracking | null;
 }
 
 export interface BomView {
@@ -387,6 +402,8 @@ export interface LineIn {
   notes?: string;
   substitutes?: string[];
   blank?: Blank | null;
+  used_up?: boolean;
+  split?: Split | null;
 }
 
 export interface KicadLine {
@@ -516,6 +533,8 @@ export interface HistView {
 export interface ItemDetail extends ItemView {
   contents: ItemView[];
   installed_chain: ItemView[];
+  /** BOM-10: the run that fitted it where it is, when one did. */
+  fitted_by_run?: string | null;
   history: HistView[];
   runout: Runout;
 }
@@ -536,6 +555,8 @@ export interface UsedIn {
   is_mix: boolean;
   /** RAW-09: the blank sizes it cuts from this raw material; `per` is then blanks. */
   blanks?: Blank[];
+  /** BOM-11: it's split out of this part. */
+  split?: Split | null;
 }
 
 /** STK-16: one row of the stock list: a part revision, with its total. */
@@ -586,7 +607,7 @@ export interface BuildCheckView {
   /** RAW-12: how many could be built using pieces reserved for other categories, when more. */
   max_with_reserved?: string | null;
   lines: {
-    need: { part_id: string; revision_id: string | null; blank?: Blank | null; per_unit: string; need: string; have: string; short: string; have_preferred?: string | null };
+    need: { part_id: string; revision_id: string | null; blank?: Blank | null; per_unit: string; need: string; have: string; short: string; have_preferred?: string | null; split_per?: string | null };
     name: string | null;
     ipn: string;
     unit: string | null;
@@ -621,7 +642,7 @@ export interface AddStock {
   tare_unit?: string;
 }
 
-export type StockOpName = 'move' | 'adjust' | 'split' | 'status' | 'use-up' | 'install' | 'uninstall' | 'cut';
+export type StockOpName = 'move' | 'adjust' | 'split' | 'status' | 'use-up' | 'install' | 'uninstall' | 'cut' | 'used-up-in-run';
 
 export interface StockOpBody {
   qty?: string;

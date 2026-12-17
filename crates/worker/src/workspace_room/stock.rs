@@ -17,7 +17,7 @@ use procedures_core::inv::qty::Qty;
 use procedures_core::inv::raw::{Blank, CutAt, Size};
 use procedures_core::inv::serials::{project, Projection, Series};
 use procedures_core::inv::stock::{
-    apply_batch, reserved_from, NewPiece, PieceFiling, Status, StockError, StockItem, StockOp, StockState, Tracking,
+    apply_batch, reserved_from, NewPiece, PieceFiling, Status, StockError, StockItem, StockOp, StockState, Tracking, UsedFor,
 };
 use procedures_core::inv::units::to_canonical;
 use serde::{Deserialize, Serialize};
@@ -652,6 +652,25 @@ impl WorkspaceRoom {
     }
 
     /// Apply `ops` atomically and record them. `Err` carries the refusal (nothing written).
+    /// BOM-10: the run that fitted an item where it is now, when one did.
+    fn fitted_by_run(&self, item_id: &str) -> Result<Option<String>> {
+        #[derive(Deserialize)]
+        struct R {
+            run_id: Option<String>,
+        }
+        let last: Vec<R> = self
+            .sql()
+            .exec(
+                &format!(
+                    "SELECT run_id FROM stock_hist WHERE item_id = ? AND status = 'installed' AND {} ORDER BY seq DESC LIMIT 1",
+                    super::exchange::ops_has("install")
+                ),
+                vec![item_id.into()],
+            )?
+            .to_array()?;
+        Ok(last.into_iter().next().and_then(|r| r.run_id))
+    }
+
     pub(super) fn post(
         &self,
         settings: &Settings,
@@ -1256,6 +1275,9 @@ impl WorkspaceRoom {
                     }
                 }
                 v["installed_chain"] = json!(chain);
+                if it.status == Status::Installed {
+                    v["fitted_by_run"] = json!(self.fitted_by_run(iid)?);
+                }
                 // STK-16: when this part revision runs out.
                 v["runout"] = self.runout(&it.part_id, Some(it.revision_id.as_deref()))?;
                 let rows = self.hist("item_id = ?", vec![(*iid).into()], 200)?;
@@ -1358,6 +1380,7 @@ impl WorkspaceRoom {
                 let reason = b.reason.clone().filter(|r| !r.trim().is_empty());
                 let need_qty = || qty.ok_or(());
                 let mut weighed: Option<String> = None;
+                let mut in_run: Option<String> = None;
                 let ops = match *op {
                     "move" => {
                         let Some(to) = b.to_location_id.clone() else { return Ok(Some(fail(400, "choose where to move it")?)) };
@@ -1409,6 +1432,24 @@ impl WorkspaceRoom {
                         };
                         vec![StockOp::UseUp { item_id: it.id.clone(), qty: q, reason: reason.clone(), used_for: None }]
                     }
+                    // BOM-10: a part a run fitted that was really used up making what it's in: it
+                    // comes out and is used up in that run, so what the run made still traces to it.
+                    "used-up-in-run" => {
+                        let run = if it.status == Status::Installed { self.fitted_by_run(&it.id)? } else { None };
+                        let Some(run) = run else {
+                            return Ok(Some(fail(400, "only a part a run fitted: otherwise remove it, then use it up")?));
+                        };
+                        in_run = Some(run.clone());
+                        vec![
+                            StockOp::Uninstall { item_id: it.id.clone(), to_location_id: ROOT.to_string() },
+                            StockOp::UseUp {
+                                item_id: it.id.clone(),
+                                qty: it.qty,
+                                reason: reason.clone(),
+                                used_for: Some(UsedFor::Run(run)),
+                            },
+                        ]
+                    }
                     "install" => {
                         let Some(parent) = b.parent_id.clone() else { return Ok(Some(fail(400, "choose what to install it in")?)) };
                         vec![StockOp::Install { item_id: it.id.clone(), parent_id: parent }]
@@ -1451,7 +1492,8 @@ impl WorkspaceRoom {
                     (Some(w), Some(r)) => Some(format!("{} ({w})", r.trim())),
                     (w, r) => r.or(w),
                 };
-                match self.post(settings, &caller.user_id, ops, None, note)? {
+                let note = if in_run.is_some() { Some(note.unwrap_or_else(|| "Used up, not fitted".into())) } else { note };
+                match self.post(settings, &caller.user_id, ops, in_run, note)? {
                     Ok(p) => reply(&json!({ "items": p.items, "seq": p.seq }), 200),
                     Err(r) => Ok(r),
                 }

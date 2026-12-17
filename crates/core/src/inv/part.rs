@@ -1675,6 +1675,8 @@ mod tests {
             notes: String::new(),
             substitutes: vec![],
             blank: None,
+            used_up: false,
+            split: None,
         });
         let cat = catalog_of(&[&child, &parent]);
         assert!(

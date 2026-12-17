@@ -142,6 +142,14 @@
   const stockOf = (partId: string, blank?: Blank | null) =>
     make.derived?.inputs.find((i) => i.part_id === partId && i.mode === 'consume' && !i.via_mix && sameBlank(i.blank, blank));
   const blanks = (n: string) => (n === '1' ? 'blank' : 'blanks');
+
+  // BOM-10: a serial part from a BOM is fitted or used up as its BOM says, unless this procedure
+  // chooses the other way. Choosing the BOM's own way again drops the choice.
+  function setFit(partId: string, bomMode: string | null | undefined, usedUp: boolean) {
+    const rest = (spec.fit ?? []).filter((f) => f.part_id !== partId);
+    const bomUsedUp = bomMode === 'consume';
+    save({ ...spec, fit: usedUp === bomUsedUp ? rest : [...rest, { part_id: partId, used_up: usedUp }] });
+  }
   const showUses = $derived(editable || bomRows.length > 0 || spec.materials.length > 0);
 
   // The closed panel's one line: everything declared, so a locked revision reads at a glance.
@@ -224,7 +232,14 @@
               <tbody>
                 {#each bomRows as i (i.key)}
                   <tr class:short={i.short !== '0'}>
-                    <td>{i.name}{#if i.via_mix} <span class="small muted">in {i.via_mix}</span>{/if}{#if i.mode !== 'consume'} <span class="tag tag-muted">{i.mode === 'install' ? 'installs' : 'removes'}</span>{/if}{#if extraOf(i)} <span class="small muted">(includes {extraOf(i)?.qty} not on the BOM)</span>{/if}{#if i.blank}<div class="small muted" data-testid="uses-blank">Blank {blankText(i.blank)}</div>{/if}</td>
+                    <td>{i.name}{#if i.via_mix} <span class="small muted">in {i.via_mix}</span>{/if}{#if i.split} <span class="tag tag-muted" title="What this makes is split out of it: as many as the part that needs most asks for">split into what it makes</span>{:else if i.bom_mode && editable}
+                        <select class="fit-choice small" aria-label={`How ${i.name} goes in`} value={i.mode === 'consume' ? 'used' : 'fitted'} onchange={(e) => setFit(i.part_id, i.bom_mode, (e.currentTarget as HTMLSelectElement).value === 'used')}>
+                          <option value="fitted">Fitted{i.bom_mode === 'install' ? ' (as its BOM says)' : ''}</option>
+                          <option value="used">Used up{i.bom_mode === 'consume' ? ' (as its BOM says)' : ''}</option>
+                        </select>
+                      {:else if i.bom_mode}
+                        <span class="tag tag-muted">{i.mode === 'install' ? 'fitted' : 'used up'}</span>{#if i.mode !== i.bom_mode} <span class="small muted">(its BOM says {i.bom_mode === 'install' ? 'fitted' : 'used up'})</span>{/if}
+                      {:else if i.mode !== 'consume'} <span class="tag tag-muted">{i.mode === 'install' ? 'installs' : 'removes'}</span>{/if}{#if extraOf(i)} <span class="small muted">(includes {extraOf(i)?.qty} not on the BOM)</span>{/if}{#if i.blank}<div class="small muted" data-testid="uses-blank">Blank {blankText(i.blank)}</div>{/if}</td>
                     <td data-label="Each run">{i.qty} {i.blank ? blanks(i.qty) : (i.unit ?? '')}</td>
                     <td data-label="In stock">{i.have} {i.blank ? blanks(i.have) : (i.unit ?? '')}{#if Number(i.have_preferred) > 0} <span class="small muted" data-testid="uses-preferred">({i.have_preferred} preferred)</span>{/if}</td>
                     <td>{#if i.short !== '0'}<span class="range-out">Short {i.short}</span>{/if}</td>

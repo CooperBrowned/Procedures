@@ -39,6 +39,11 @@
   let history = $state<LedgerEntry[] | null>(null);
   // PART-20, BOM-02: the parts whose BOMs use this one.
   let usedIn = $state<UsedIn[]>([]);
+  // BOM-11: the parts split out of this one share its cost; together they should take all of it.
+  const splitShare = $derived.by(() => {
+    const s = usedIn.filter((u) => u.split);
+    return s.length ? Math.round(s.reduce((n, u) => n + Number(u.split!.share), 0) * 1e6) / 1e6 : null;
+  });
   let error = $state('');
   let noAccess = $state(false);
   let editing = $state(false);
@@ -775,11 +780,17 @@
 
     {#if usedIn.length}
       <h2>Used in</h2>
+      {#if splitShare !== null && splitShare !== 100}
+        <p class="small notice" role="status" data-testid="split-total">The parts split out of it take {splitShare}% of its cost and mass between them: their shares should add up to 100%.</p>
+      {/if}
       <ul class="list card used-in">
         {#each usedIn as u (u.part.id)}
           <li>
             <a href={`/w/${id}/parts/${u.part.id}`} onclick={navigate}><span class="mono small">{u.part.ipn}</span> {u.part.name}</a>
-            {#if u.blanks?.length}
+            {#if u.split}
+              <!-- BOM-11: split out of this part, with its share of the cost and mass. -->
+              <span class="small muted" data-testid="used-split">Rev {u.revisions.at(-1)} · split out of it: {u.split.per} from each, {u.split.share}% of its cost</span>
+            {:else if u.blanks?.length}
               <!-- RAW-09: what it cuts from this material, in blanks. -->
               <span class="small muted" data-testid="used-blanks">Rev {u.revisions.at(-1)} · uses {u.per} {u.per === '1' ? 'blank' : 'blanks'}: {u.blanks.map(blankText).join('; ')}</span>
             {:else}

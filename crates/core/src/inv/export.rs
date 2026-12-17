@@ -54,7 +54,7 @@ pub fn indented(cat: &dyn Catalog, root: &Key, label: &dyn Fn(&Key) -> Label) ->
         }
         for l in bom_lines(cat, key) {
             let child: Key = (l.child_part_id.clone(), l.child_revision_id.clone());
-            let total = mult.checked_mul(l.qty).unwrap_or_default();
+            let total = mult.checked_mul(l.rollup_factor()).unwrap_or_default();
             let lb = label(&child);
             let (cost, mass) = unit_figures(cat, &child);
             let missing =
@@ -64,7 +64,8 @@ pub fn indented(cat: &dyn Catalog, root: &Key, label: &dyn Fn(&Key) -> Label) ->
                 lb.ipn,
                 lb.name,
                 lb.rev,
-                l.qty.to_string(),
+                // BOM-11: a split line's share of its child for one of the parent.
+                l.rollup_factor().to_string(),
                 total.to_string(),
                 lb.unit,
                 l.ref_des.clone(),
@@ -86,7 +87,7 @@ pub fn flattened(cat: &dyn Catalog, root: &Key, label: &dyn Fn(&Key) -> Label) -
     fn walk(cat: &dyn Catalog, key: &Key, mult: Qty, depth: usize, totals: &mut BTreeMap<Key, Qty>) {
         for l in bom_lines(cat, key) {
             let child: Key = (l.child_part_id.clone(), l.child_revision_id.clone());
-            let total = mult.checked_mul(l.qty).unwrap_or_default();
+            let total = mult.checked_mul(l.rollup_factor()).unwrap_or_default();
             if depth < MAX_DEPTH && !bom_lines(cat, &child).is_empty() {
                 walk(cat, &child, total, depth + 1, totals);
             } else {
@@ -159,6 +160,8 @@ mod tests {
             notes: String::new(),
             substitutes: vec![],
             blank: None,
+            used_up: false,
+            split: None,
         }
     }
 

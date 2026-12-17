@@ -308,7 +308,8 @@ impl Expander<'_, '_> {
             return;
         }
         for l in bom_lines(self.input.cat, &part) {
-            let q = l.qty.checked_mul(made).unwrap_or(made);
+            // BOM-11: a split line takes whole children (siblings in one plan aren't pooled).
+            let q = l.children_for(made);
             self.node(
                 format!("{key}/{}", l.id),
                 Some(key.clone()),
@@ -446,6 +447,8 @@ mod tests {
             notes: String::new(),
             substitutes: vec![],
             blank: None,
+            used_up: false,
+            split: None,
         }
     }
 

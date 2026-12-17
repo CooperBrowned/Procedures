@@ -69,7 +69,7 @@
                     <!-- RAW-09: counted in blanks of this size, as the pieces that fit would give. -->
                     {#if l.need.blank}<div class="small muted" data-testid="check-blank">Blanks {blankText(l.need.blank)}</div>{/if}
                   </td>
-                  <td data-label="Needed">{l.need.need}{l.unit && l.unit !== 'ea' ? ` ${l.unit}` : ''}</td>
+                  <td data-label="Needed">{l.need.need}{l.unit && l.unit !== 'ea' ? ` ${l.unit}` : ''}{#if l.need.split_per}<div class="small muted" data-testid="check-split">each gives {l.need.split_per}</div>{/if}</td>
                   <td data-label="Available">
                     {l.need.have}{l.unit && l.unit !== 'ea' ? ` ${l.unit}` : ''}
                     <!-- RAW-10: pieces already the blank's size need no cuts. -->

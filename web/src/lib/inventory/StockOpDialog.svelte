@@ -18,7 +18,7 @@
     view,
     locations,
     ondone,
-  }: { op: StockOpName | 'scrap' | 'damaged' | 'ok' | null; workspaceId: string; view: ItemView; locations: Location[]; ondone: (items: StockItem[]) => void } = $props();
+  }: { op: StockOpName | 'scrap' | 'damaged' | 'ok' | null; workspaceId: string; view: ItemView & { installed_chain?: ItemView[] }; locations: Location[]; ondone: (items: StockItem[]) => void } = $props();
 
   let open = $state(false);
   let qty = $state('');
@@ -54,7 +54,7 @@
   const toG = (v: string, unit: string) => Number(v) * ({ g: 1, kg: 1000, oz: 28.349523125, lb: 453.59237 }[unit] ?? NaN);
   const tareG = $derived(it.tare ? Number(it.tare) : tareIn.trim() ? Number(tareIn) : null);
   const netG = $derived(gross.trim() && tareG !== null ? toG(gross, grossUnit) - tareG : null);
-  const TITLES = { cut: 'Cut', move: 'Move', adjust: 'Count', split: 'Split', 'use-up': 'Use', install: 'Install', uninstall: 'Remove (uninstall)', status: 'Change status', scrap: 'Scrap', damaged: 'Mark damaged', ok: 'Mark OK' } as const;
+  const TITLES = { cut: 'Cut', move: 'Move', adjust: 'Count', split: 'Split', 'use-up': 'Use', install: 'Install', uninstall: 'Remove (uninstall)', 'used-up-in-run': 'Used up, not fitted', status: 'Change status', scrap: 'Scrap', damaged: 'Mark damaged', ok: 'Mark OK' } as const;
 
   $effect(() => {
     const o = op;
@@ -131,6 +131,9 @@
           break;
         case 'uninstall':
           res = await api.stockOp(it.id, 'uninstall', { to_location_id: to });
+          break;
+        case 'used-up-in-run':
+          res = await api.stockOp(it.id, 'used-up-in-run', reason.trim() ? { reason: reason.trim() } : {});
           break;
         case 'scrap':
           res = await api.stockOp(it.id, 'status', { status: 'scrapped', reason: r });
@@ -228,6 +231,10 @@
             {#each reasonChips as r (r)}<button type="button" class="pick-chip" aria-pressed={reason === r} onclick={() => (reason = r)}>{r}</button>{/each}
           </div>
         {/if}
+      {/if}
+      {#if op === 'used-up-in-run'}
+        <p data-testid="used-up-note">The run that fitted it into {view.installed_chain?.[0] ? itemName(view.installed_chain[0]) : 'what it’s in'} used it up instead: it comes out of there and is used up in that run, so what the run made still traces back to it. This can’t be undone.</p>
+        <label>Note (optional) <input bind:value={reason} maxlength="2000" /></label>
       {/if}
       {#if op === 'use-up'}<p class="small muted">Used up means gone into something for good. To put it inside an assembly where it can come out again, use Install.</p>{/if}
       {#if op === 'scrap'}<p class="small muted">Scrapped stock is kept on record but leaves its location for good.</p>{/if}
