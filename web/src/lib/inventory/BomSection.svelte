@@ -11,6 +11,7 @@
   import type { InventoryLive } from './live.svelte';
   import PartPicker from './PartPicker.svelte';
   import SplitForm from './SplitForm.svelte';
+  import FitChoice from './FitChoice.svelte';
 
   // §25: a designed revision's BOM. Read-only when locked; a draft is edited as a whole list
   // (one editor at a time, PART-22) and every change is checked again by the server (SEC-04).
@@ -166,7 +167,7 @@
   const k = (v: string) => shiftDecimal(v, 3);
   const qtyText = (l: BomViewLine) => {
     // BOM-11: a split line is one of the child, giving `per` of this part.
-    if (l.line.split) return `1 gives ${l.line.split.per}`;
+    if (l.line.split) return l.line.split.per === '1' ? '1' : `1 gives ${l.line.split.per}`;
     if (l.line.blank) return `${l.line.qty} ${l.line.qty === '1' ? 'blank' : 'blanks'}`;
     const q = perKg ? k(l.line.qty) : l.line.qty;
     return l.child && l.child.unit !== 'ea' ? `${q} ${l.child.unit}` : q;
@@ -246,19 +247,14 @@
                   {/if}
                   {#if l.substitutes.length}<div class="small muted">Or: {l.substitutes.map((s) => s.name).join(', ')}</div>{/if}
                   {#if l.line.split}
-                    <div class="small muted" data-testid="bom-split">
-                      Split out of it: {l.line.split.per === '1' ? 'one' : l.line.split.per} from each, {l.line.split.share}% of its cost and mass
+                    <!-- BOM-11: a split part is always used up making the parts split out of it. -->
+                    <div class="fit-choice">
+                      <span class="tag tag-muted" data-testid="fit-mode">Used up</span>
+                      <span class="small muted" data-testid="bom-split">Split out of it: {l.line.split.per === '1' ? 'one' : l.line.split.per} from each, {l.line.split.share}% of its cost and mass</span>
                     </div>
                   {:else if l.tracking === 'serial'}
                     <!-- BOM-10: a serial part is fitted (and can be removed again) or used up making this one. -->
-                    {#if canWrite}
-                      <select class="fit-choice small" aria-label={`How ${l.child?.name} goes into this part`} value={l.line.used_up ? 'used' : 'fitted'} onchange={(e) => update(i, { used_up: (e.currentTarget as HTMLSelectElement).value === 'used' })}>
-                        <option value="fitted">Fitted: stays in it, can be removed</option>
-                        <option value="used">Used up: becomes this part</option>
-                      </select>
-                    {:else}
-                      <div class="small muted" data-testid="bom-fit">{l.line.used_up ? 'Used up making it' : 'Fitted into it'}</div>
-                    {/if}
+                    <FitChoice name={l.child?.name ?? ''} usedUp={!!l.line.used_up} editable={canWrite} onchange={(u) => update(i, { used_up: u })} />
                   {/if}
                   {#if l.line.blank}
                     <div class="small row wrap blank-line">

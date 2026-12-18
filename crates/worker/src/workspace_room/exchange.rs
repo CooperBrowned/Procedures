@@ -74,6 +74,12 @@ fn used(r: &UseRow) -> Qty {
     before.checked_sub(after).unwrap_or_default()
 }
 
+/// TRC-02: a part a run used up went into the items it made whose BOM lists it, or into all of
+/// them when none does (a process material, or a run without BOMs).
+fn went_into(kids: &[(String, BTreeSet<String>)], made: &str, part: &str) -> bool {
+    !kids.iter().any(|(_, k)| k.contains(part)) || kids.iter().any(|(id, k)| id == made && k.contains(part))
+}
+
 pub(super) fn ops_has(op: &str) -> String {
     format!("(',' || ops || ',') LIKE '%,{op},%'")
 }
@@ -164,6 +170,30 @@ impl WorkspaceRoom {
         Ok(out)
     }
 
+    /// TRC-02: each item a run made, with the parts its revision's BOM lists.
+    fn made_bom_children(&self, run: &str) -> Result<Vec<(String, BTreeSet<String>)>> {
+        #[derive(Deserialize)]
+        struct Made {
+            item_id: String,
+        }
+        let made: Vec<Made> = self
+            .sql()
+            .exec(&format!("SELECT DISTINCT item_id FROM stock_hist WHERE run_id = ? AND {}", ops_has("add")), vec![run.into()])?
+            .to_array()?;
+        let mut out = Vec::new();
+        for m in made {
+            let Some(it) = self.load_item(&m.item_id)? else { continue };
+            let kids = match (self.load_part(&it.part_id)?, it.revision_id.as_deref()) {
+                (Some((p, _)), Some(r)) => {
+                    p.revision(r).map(|r| r.bom.iter().map(|l| l.child_part_id.clone()).collect()).unwrap_or_default()
+                }
+                _ => BTreeSet::new(),
+            };
+            out.push((it.id, kids));
+        }
+        Ok(out)
+    }
+
     /// TRC-02: what's installed in an item, what its run used up to make it, and that run.
     fn genealogy(
         &self,
@@ -179,8 +209,12 @@ impl WorkspaceRoom {
         let mut consumed = Vec::new();
         let mut batches = Vec::new();
         if let Some(run) = &it.made_by_run {
+            let kids = self.made_bom_children(run)?;
             for u in self.uses_where("run_id = ?", run)? {
                 let Some(c) = self.load_item(&u.item_id)? else { continue };
+                if !went_into(&kids, &it.id, &c.part_id) {
+                    continue;
+                }
                 let node = if deeper && !seen.contains(&c.id) {
                     self.genealogy(&c, depth + 1, seen, locs, parts)?
                 } else {
@@ -240,9 +274,10 @@ impl WorkspaceRoom {
                     vec![run.as_str().into()],
                 )?
                 .to_array()?;
+            let kids = self.made_bom_children(&run)?;
             let mut nodes = Vec::new();
             for m in made {
-                if seen.contains(&m.item_id) {
+                if seen.contains(&m.item_id) || !went_into(&kids, &m.item_id, &it.part_id) {
                     continue;
                 }
                 let Some(c) = self.load_item(&m.item_id)? else { continue };

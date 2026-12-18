@@ -164,5 +164,37 @@ describe('split and used-up BOM lines (BOM-10, BOM-11)', () => {
     expect((await c.get(inv(ws, `stock/${spare.id}`))).body.fitted_by_run ?? null).toBeNull();
     r = await c.post(inv(ws, `stock/${spare.id}/used-up-in-run`), {});
     expect(r.status).toBe(400);
+
+    // TRC-02/03: the coupler too: each tube made traces only to its own CF tube, both ways.
+    expect((await c.post(inv(ws, `stock/${couplerItem.id}/used-up-in-run`), {})).status).toBe(200);
+    const madeCoupler = (await c.get(inv(ws, `parts/${coupler.id}/stock`))).body.items[0].item.id;
+    const from = async (made: string) => (await c.get(inv(ws, `stock/${made}/genealogy`))).body.consumed.map((x: any) => x.node.part?.name);
+    expect(await from(madeBody)).toEqual(['CF body tube']);
+    expect(await from(madeCoupler)).toEqual(['CF coupler tube']);
+    const went = (await c.get(inv(ws, `stock/${couplerItem.id}/trace`))).body;
+    expect(went.roots[0].used_in[0].made.map((m: any) => m.part?.name)).toEqual(['Airbrake coupler tube']);
+  });
+
+  it('STK-18 a stock item can be relabeled as another locked revision of its part', async () => {
+    const { c, ws, part, lock, add } = await shop();
+    const tube = await lock(await part({ kind: 'designed', name: 'Airbrake tube', tracking: 'serial' }));
+    const item = (await add({ part_id: tube.id, qty: '1' })).body.items[0];
+    const revA = tube.revisions[0];
+    const draft = (await c.post(inv(ws, `parts/${tube.id}/revisions`), {})).body.part.revisions.at(-1);
+    const op = (body: unknown) => c.post(inv(ws, `stock/${item.id}/revision`), body);
+    // Locked only, with a reason, and not the one it is.
+    expect((await op({ revision_id: draft.id, reason: 'same' })).status).toBe(400);
+    const b = await lock((await c.get(inv(ws, `parts/${tube.id}`))).body.part);
+    const revB = b.revisions.at(-1);
+    expect((await op({ revision_id: revB.id })).status).toBe(400);
+    expect((await op({ revision_id: revA.id, reason: 'same' })).status).toBe(400);
+    expect((await op({ revision_id: 'nope', reason: 'same' })).status).toBe(400);
+    const r = await op({ revision_id: revB.id, reason: 'Rev B only changed the drawing notes' });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    const d = (await c.get(inv(ws, `stock/${item.id}`))).body;
+    expect([d.item.revision_id, d.letter, d.ipn]).toEqual([revB.id, 'B', revB.ipn]);
+    expect(d.history.find((h: any) => h.row.ops === 'set_revision')?.row.note).toBe('Rev A to Rev B: Rev B only changed the drawing notes');
+    // Stock of Rev B counts it now.
+    expect((await c.get(inv(ws, `parts/${tube.id}/stock?rev=${revB.id}`))).body.available).toBe('1');
   });
 });

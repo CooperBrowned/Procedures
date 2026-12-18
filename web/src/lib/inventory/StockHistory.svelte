@@ -86,7 +86,7 @@
           </div>
           <span class="small">
             {#if r.row.before_q !== null && r.row.before_q !== r.row.after_q}{r.row.before_q} → {r.row.after_q}{:else if r.row.before_q === null}{r.row.after_q}{/if}
-            {#if r.from !== r.to}{r.from ?? ''}{r.from && r.to ? ' → ' : ''}{r.to ?? ''}{:else if r.to}{' · '}{r.to}{/if}
+            {#if r.from !== r.to}{r.from ?? ''}{r.from && r.to ? ' → ' : ''}{r.to ?? ''}{:else if r.to}{r.row.before_q !== null && r.row.before_q === r.row.after_q ? '' : ' · '}{r.to}{/if}
             {#if r.row.status !== 'ok'}{' · '}{STATUS_LABEL[r.row.status]}{/if}
             {#if r.row.note}{' · '}<em>{r.row.note}</em>{/if}
           </span>

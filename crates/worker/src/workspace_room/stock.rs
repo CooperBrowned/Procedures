@@ -195,6 +195,9 @@ struct OpBody {
     gross: Option<String>,
     #[serde(default)]
     gross_unit: String,
+    /// STK-18: the revision the item is relabeled as.
+    #[serde(default)]
+    revision_id: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -1450,6 +1453,23 @@ impl WorkspaceRoom {
                             },
                         ]
                     }
+                    // STK-18: interchangeable with another locked revision of its part.
+                    "revision" => {
+                        let Some((p, _)) = self.load_part(&it.part_id)? else { return Ok(Some(fail(404, "no such part")?)) };
+                        let Some(to) = b.revision_id.as_deref().and_then(|r| p.revision(r)) else {
+                            return Ok(Some(fail(400, "choose a revision of this part")?));
+                        };
+                        if !to.locked {
+                            return Ok(Some(fail(400, format!("Rev {} is a draft: lock it first", to.letter))?));
+                        }
+                        let Some(why) = reason.clone() else {
+                            return Ok(Some(fail(400, "say why it's the same as that revision")?));
+                        };
+                        let from =
+                            it.revision_id.as_deref().and_then(|r| p.revision(r)).map_or_else(|| "?".to_string(), |r| r.letter.clone());
+                        weighed = Some(format!("Rev {from} to Rev {}", to.letter));
+                        vec![StockOp::SetRevision { item_id: it.id.clone(), revision_id: to.id.clone(), reason: why }]
+                    }
                     "install" => {
                         let Some(parent) = b.parent_id.clone() else { return Ok(Some(fail(400, "choose what to install it in")?)) };
                         vec![StockOp::Install { item_id: it.id.clone(), parent_id: parent }]
@@ -1489,6 +1509,7 @@ impl WorkspaceRoom {
                 };
                 // RAW-18: a count by weight keeps both weights with its reason.
                 let note = match (weighed, reason) {
+                    (Some(w), Some(r)) if *op == "revision" => Some(format!("{w}: {}", r.trim())),
                     (Some(w), Some(r)) => Some(format!("{} ({w})", r.trim())),
                     (w, r) => r.or(w),
                 };

@@ -221,6 +221,8 @@ export interface MakeDerived {
   inputs: MakeInput[];
   problems: string[];
   notes: string[];
+  /** MAKE-14: lines of a superseded revision, with the latest locked one. */
+  stale?: { list: 'makes' | 'uses' | 'installs' | 'removes'; part_id: string; name: string; from: string; to: string; to_revision_id: string; to_ipn: string }[];
 }
 
 export interface ProcRef {
@@ -642,7 +644,7 @@ export interface AddStock {
   tare_unit?: string;
 }
 
-export type StockOpName = 'move' | 'adjust' | 'split' | 'status' | 'use-up' | 'install' | 'uninstall' | 'cut' | 'used-up-in-run';
+export type StockOpName = 'move' | 'adjust' | 'split' | 'status' | 'use-up' | 'install' | 'uninstall' | 'cut' | 'used-up-in-run' | 'revision';
 
 export interface StockOpBody {
   qty?: string;
@@ -658,6 +660,8 @@ export interface StockOpBody {
   /** RAW-18: a count as the container's weight on the scale, in `gross_unit` (g when blank). */
   gross?: string;
   gross_unit?: string;
+  /** STK-18: the locked revision it's relabeled as. */
+  revision_id?: string;
 }
 
 /** STK-04: the two "used" states worded so they can't be confused. */
@@ -681,6 +685,7 @@ export const OP_LABEL: Record<string, string> = {
   install: 'Installed',
   uninstall: 'Removed',
   cut: 'Cut',
+  set_revision: 'Revision changed',
   filed: 'Filed under',
 };
 

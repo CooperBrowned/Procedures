@@ -4,6 +4,7 @@
   import { inventory, type PartSummary } from '../inventory/api';
   import BlankForm from '../inventory/BlankForm.svelte';
   import PartPicker from '../inventory/PartPicker.svelte';
+  import FitChoice from '../inventory/FitChoice.svelte';
   import { blankText, sameBlank, type Blank } from '../inventory/raw';
   import { emptyMake, type MakeLine, type MakeSpec } from './content';
   import { setMake } from './doc';
@@ -152,6 +153,23 @@
   }
   const showUses = $derived(editable || bomRows.length > 0 || spec.materials.length > 0);
 
+  // MAKE-14: a new revision of a procedure starts with the part revisions the last one used; when
+  // newer ones are locked, one tap moves every line to the latest.
+  const LIST_OF: Record<string, ListKey> = { makes: 'outputs', uses: 'materials', installs: 'installs', removes: 'uninstalls' };
+  const stale = $derived(make.derived?.stale ?? []);
+  // The notice above says what's superseded, with the fix; the notes needn't say it again.
+  const notesShown = $derived((make.derived?.notes ?? []).filter((n) => !(editable && stale.length && n.includes('a superseded revision:'))));
+  function bumpAll() {
+    const next: MakeSpec = { ...spec };
+    for (const key of ['outputs', 'materials', 'installs', 'uninstalls'] as ListKey[]) {
+      next[key] = spec[key].map((l) => {
+        const s = stale.find((x) => LIST_OF[x.list] === key && x.part_id === l.part_id);
+        return s ? { ...l, revision_id: s.to_revision_id, ipn: s.to_ipn } : l;
+      });
+    }
+    save(next);
+  }
+
   // The closed panel's one line: everything declared, so a locked revision reads at a glance.
   const names = (l: MakeLine[]) => l.map((x) => (Number(x.qty) === 1 ? x.name : `${x.qty} × ${x.name}`)).join(', ');
   const summary = $derived(
@@ -167,6 +185,15 @@
   );
 </script>
 
+{#if make.workspaceId && editable && stale.length}
+  <div class="notice stack-tight make-stale" role="status" data-testid="make-stale">
+    <strong>{stale.length === 1 ? 'A part this uses has' : `${stale.length} parts this uses have`} a newer revision</strong>
+    <ul class="small">
+      {#each stale as s (s.list + s.part_id)}<li>{s.name}: Rev {s.from} → Rev {s.to}</li>{/each}
+    </ul>
+    <div><button type="button" class="button small primary" onclick={bumpAll}>Bump all to latest</button></div>
+  </div>
+{/if}
 {#if make.workspaceId && !(locked && empty)}
   <details class="card make-panel" bind:open>
     <summary>
@@ -232,13 +259,8 @@
               <tbody>
                 {#each bomRows as i (i.key)}
                   <tr class:short={i.short !== '0'}>
-                    <td>{i.name}{#if i.via_mix} <span class="small muted">in {i.via_mix}</span>{/if}{#if i.split} <span class="tag tag-muted" title="What this makes is split out of it: as many as the part that needs most asks for">split into what it makes</span>{:else if i.bom_mode && editable}
-                        <select class="fit-choice small" aria-label={`How ${i.name} goes in`} value={i.mode === 'consume' ? 'used' : 'fitted'} onchange={(e) => setFit(i.part_id, i.bom_mode, (e.currentTarget as HTMLSelectElement).value === 'used')}>
-                          <option value="fitted">Fitted{i.bom_mode === 'install' ? ' (as its BOM says)' : ''}</option>
-                          <option value="used">Used up{i.bom_mode === 'consume' ? ' (as its BOM says)' : ''}</option>
-                        </select>
-                      {:else if i.bom_mode}
-                        <span class="tag tag-muted">{i.mode === 'install' ? 'fitted' : 'used up'}</span>{#if i.mode !== i.bom_mode} <span class="small muted">(its BOM says {i.bom_mode === 'install' ? 'fitted' : 'used up'})</span>{/if}
+                    <td>{i.name}{#if i.via_mix} <span class="small muted">in {i.via_mix}</span>{/if}{#if i.split} <span class="tag tag-muted" title="What this makes is split out of it: as many as the part that needs most asks for">split into what it makes</span>{:else if i.bom_mode}
+                        <FitChoice name={i.name ?? ''} usedUp={i.mode === 'consume'} bomUsedUp={i.bom_mode === 'consume'} {editable} onchange={(u) => setFit(i.part_id, i.bom_mode, u)} />
                       {:else if i.mode !== 'consume'} <span class="tag tag-muted">{i.mode === 'install' ? 'installs' : 'removes'}</span>{/if}{#if extraOf(i)} <span class="small muted">(includes {extraOf(i)?.qty} not on the BOM)</span>{/if}{#if i.blank}<div class="small muted" data-testid="uses-blank">Blank {blankText(i.blank)}</div>{/if}</td>
                     <td data-label="Each run">{i.qty} {i.blank ? blanks(i.qty) : (i.unit ?? '')}</td>
                     <td data-label="In stock">{i.have} {i.blank ? blanks(i.have) : (i.unit ?? '')}{#if Number(i.have_preferred) > 0} <span class="small muted" data-testid="uses-preferred">({i.have_preferred} preferred)</span>{/if}</td>
@@ -293,9 +315,9 @@
           {#each make.derived.problems as p (p)}<li class="field-error">{p}</li>{/each}
         </ul>
       {/if}
-      {#if make.derived?.notes.length}
+      {#if notesShown.length}
         <ul class="stack-tight">
-          {#each make.derived.notes as n (n)}<li class="small muted">{n}</li>{/each}
+          {#each notesShown as n (n)}<li class="small muted">{n}</li>{/each}
         </ul>
       {/if}
     </div>

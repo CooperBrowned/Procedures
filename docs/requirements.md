@@ -590,6 +590,7 @@ Method: **A** = automated test (unit/integration/E2E in CI), **M** = manual test
 | STK-13 | Two clients see stock changes ≤ 1 s p95 | A |
 | STK-14 | Low-stock list; projection on a fixture usage series; "not enough history" below 3 uses | A |
 | STK-16 | Runout from uses and stocktakes (less, more, same; under a day; quiet stretch); one row per revision with totals, filters, qty sort; opening a row | A |
+| STK-18 | Change a stock item to another locked revision: warning, reason, history; refused for drafts, same revision, no reason | A+I |
 | STK-15 | Offline: stock/part writes unavailable; cached procedure shows part names/IPNs | A+M |
 | BOM-01..03 | Lines with pinned revisions, ref des, substitutes, 500 cap; flags for superseded/obsolete/void; bump one/all; cycles and depth > 16 refused | A |
 | BOM-04 | Mix recipe scales into a parent | A |
@@ -610,6 +611,7 @@ Method: **A** = automated test (unit/integration/E2E in CI), **M** = manual test
 | MAKE-07a | Made good + scrapped re-plans what's used; over plan refused unless confirmed | A+I |
 | MAKE-12 | Take at start: labeled pieces and offcut; replay is the same take; completion asks only for the rest; refused after completion | A+I |
 | MAKE-13 | Cancel gives stock back (or scraps it) once; bare inactive refused; canceled can't take or complete; un-cancel needs stock again | A+I |
+| MAKE-14 | Draft procedure lists parts with newer revisions; Bump all to latest moves every line | A |
 | LBL-01 | QR opens the record; still opens after re-filing | A |
 | LBL-02 | Label SVG/PNG/PDF/QR-only/.txt for each target size; multi-label sheet | A |
 | LBL-03 | STL/3MF text label is valid (slicer import) at the stated size and thickness | A+M |
@@ -831,6 +833,7 @@ Part II adds workspaces, a parts catalog, part numbers, BOMs, stock, and procedu
 - **STK-14** A part MAY have a **minimum quantity**. The workspace SHALL have a **Low stock** list of parts at or below their minimum, and every part with a minimum SHALL show a **projected date** it will reach the minimum, from a least-squares line through its net usage over the last 90 days **[ASSUMED]**, uses and stocktakes alike (STK-16) ("not enough history" when there are fewer than 3). No reordering or purchase orders in v1.
 - **STK-16** Every part revision SHALL have a **projected runout date**: when its available stock (STK-07) reaches zero, by the STK-14 line through the last 90 days of **uses** (use up, scrap, install) and **stocktakes** (count corrections, whatever they found: less counts as use, more cancels use, the same steadies the rate). The line ends at today, so a quiet stretch since the last use pushes the date out; history shorter than a day (a shelf counted in a minute) is read as that much over one day, not as a rate per minute. The date, with the uses and stocktakes it rests on, SHALL show on the stock item's page (for its revision), on the part's stock section (all revisions) and on each row of the stock list. The **stock list** SHALL show **one row per part revision** with the total quantity of the items that match its filters, their serials or lots (the first three and a count), their place (or how many places), and damaged or installed counts; it sorts as INV-06 does, a row taking its first item's place (largest quantity: the row's total). A row of one item opens that item; a row of several opens the revision's list of serials, lots or places, with the list's filters kept and a **Show all**.
 - **STK-17** A stock item MAY have a **name** of its own (at most 100 characters, e.g. "Fin stock"), given when it's added or changed on its page (recorded in its history). It SHALL be shown after the item's code on its page, in stock lists, in pickers and on its label, and stock search SHALL find it. Offcuts keep their piece's name.
+- **STK-18** *(Added 2026-12-17.)* A designed part's stock item SHALL be changeable to another **locked revision** of its part, from its page (**Change revision**, also in its ⋯ menu, beside an **Open part**), after a warning that it then counts as that revision everywhere (label, part number, BOMs, runs, build check), and with a required reason. Its history SHALL record the change, from and to, with the reason. For an item made to one revision that matches another exactly (the design didn't change, or they're interchangeable).
 - **STK-15** Inventory SHALL be **online-only** in v1: no offline stock or part writes. Cached procedure revisions (OFF-02) SHALL carry the names and IPNs of the parts they reference so they render offline.
 
 ## 25. Bills of materials (`BOM`)
@@ -862,6 +865,7 @@ Part II adds workspaces, a parts catalog, part numbers, BOMs, stock, and procedu
 - **MAKE-11** A procedure revision SHALL have an estimated **build time** (hours). Part lead times (PART-09) and build times are kept now for the future schedule view.
 - **MAKE-12** An open run's stock SHALL be **takeable at the start**, before the steps, so it's ready at the bench: the run page shows what's still to get with **Get stock**, which picks and cuts it (blanks are cut as RAW-05, each its own piece) and takes it from stock as used by the run. It's also takeable from a stock item's **Use** and **Cut** dialogs, which SHALL ask each time what it's for, with nothing chosen to start with: **Use it**, **Use it in a run** (then which of the open runs that use the part) or, when cutting, **Keep both pieces** (RAW-14). Only what's used as it is can be taken early (not parts fitted, nor what goes into a mix). Taking is online, editor-only, idempotent on its `take_id`, and refused once the run is complete or canceled. Completion counts what was taken and asks only for the rest.
 - **MAKE-13** An open run that uses stock SHALL be **canceled**, not just marked inactive (amends RUN-05): online, from its menu, with each line taken for it going **back to stock** by default (a cut blank goes back as its own piece) or marked **scrapped**. The release and the inactive event happen together; a retry gives nothing back twice. A bare inactive event on such a run is refused. A canceled run can't take stock or be completed; un-canceling it opens it again with nothing taken, so its stock is taken again.
+- **MAKE-14** *(Added 2026-12-17.)* A draft procedure revision whose parts have newer locked revisions SHALL say so above its Parts panel, each part from and to, with **Bump all to latest**, as a part’s BOM does (BOM-02).
 
 ## 27. Labels and scanning (`LBL`)
 
@@ -876,7 +880,7 @@ Part II adds workspaces, a parts catalog, part numbers, BOMs, stock, and procedu
 ## 28. Traceability, import and export (`TRC`)
 
 - **TRC-01** **Where used:** a part SHALL list the BOMs, mixes and procedures that use it, per revision. Each BOM row SHALL say how much one of its latest using revision takes and how many that part's available stock (STK-07) alone is **enough for**, ignoring the other lines and substitutes (for a mix, how much of the mix), kept up to date as stock changes.
-- **TRC-02** **Genealogy:** a serial item SHALL show a tree of what's installed in it, the lots and batches consumed to make it, and the run that made it, all linked.
+- **TRC-02** **Genealogy:** a serial item SHALL show a tree of what's installed in it, the lots and batches consumed to make it, and the run that made it, all linked. *(Amended 2026-12-17:)* when a run made several items, a part it used up is under those whose BOM lists it (under all of them when none does), and TRC-03 follows it the same way.
 - **TRC-03** **Reverse trace:** a lot SHALL list everything it went into (stock items, batches, runs), recursively.
 - **TRC-04** History views (PART-23, STK-12) SHALL be exportable.
 - **TRC-05** CSV exports SHALL exist for: the parts list (with filters and parameters), stock on hand with value, each BOM (flat and indented, with cost and mass), and any history view.

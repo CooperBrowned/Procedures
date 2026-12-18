@@ -2,7 +2,7 @@
   import { untrack } from 'svelte';
   import Dialog from '../components/Dialog.svelte';
   import { connection } from '../connection.svelte';
-  import { amountText, hasContainers, inventory, itemName, type ItemView, type Location, type StockItem, type StockOpName } from './api';
+  import { amountText, hasContainers, inventory, itemName, type ItemView, type Location, type Revision, type StockItem, type StockOpName } from './api';
   import LocationSelect from './LocationSelect.svelte';
   import PartPicker from './PartPicker.svelte';
   import { recentLocations, recentReasons, useLocation, useReason } from './remember';
@@ -28,6 +28,9 @@
   let parent = $state<{ id: string; label: string } | null>(null);
   let parents = $state<ItemView[]>([]);
   let error = $state('');
+  // STK-18: the other locked revisions of its part it can be relabeled as.
+  let revs = $state<Revision[]>([]);
+  let toRev = $state('');
   let busy = $state(false);
   let recentLocs = $state<string[]>([]);
   let reasons = $state<string[]>([]);
@@ -54,7 +57,7 @@
   const toG = (v: string, unit: string) => Number(v) * ({ g: 1, kg: 1000, oz: 28.349523125, lb: 453.59237 }[unit] ?? NaN);
   const tareG = $derived(it.tare ? Number(it.tare) : tareIn.trim() ? Number(tareIn) : null);
   const netG = $derived(gross.trim() && tareG !== null ? toG(gross, grossUnit) - tareG : null);
-  const TITLES = { cut: 'Cut', move: 'Move', adjust: 'Count', split: 'Split', 'use-up': 'Use', install: 'Install', uninstall: 'Remove (uninstall)', 'used-up-in-run': 'Used up, not fitted', status: 'Change status', scrap: 'Scrap', damaged: 'Mark damaged', ok: 'Mark OK' } as const;
+  const TITLES = { cut: 'Cut', move: 'Move', adjust: 'Count', split: 'Split', 'use-up': 'Use', install: 'Install', uninstall: 'Remove (uninstall)', 'used-up-in-run': 'Used up, not fitted', revision: 'Change revision', status: 'Change status', scrap: 'Scrap', damaged: 'Mark damaged', ok: 'Mark OK' } as const;
 
   $effect(() => {
     const o = op;
@@ -75,6 +78,14 @@
         reasons = recentReasons(workspaceId);
         parent = null;
         parents = [];
+        toRev = '';
+        revs = [];
+        if (o === 'revision' && view.part) {
+          inventory(workspaceId)
+            .part(view.part.id)
+            .then((d) => (revs = d.part.revisions.filter((r) => r.locked && r.id !== it.revision_id)))
+            .catch((e) => (error = e instanceof Error ? e.message : String(e)));
+        }
       }
     });
   });
@@ -131,6 +142,9 @@
           break;
         case 'uninstall':
           res = await api.stockOp(it.id, 'uninstall', { to_location_id: to });
+          break;
+        case 'revision':
+          res = await api.stockOp(it.id, 'revision', { revision_id: toRev, reason: reason.trim() });
           break;
         case 'used-up-in-run':
           res = await api.stockOp(it.id, 'used-up-in-run', reason.trim() ? { reason: reason.trim() } : {});
@@ -232,6 +246,24 @@
           </div>
         {/if}
       {/if}
+      {#if op === 'revision'}
+        <div class="notice small" role="note" data-testid="revision-warning">
+          <strong>Only when nothing about it differs.</strong> {itemName(view)} will count as that revision everywhere: its label, its part number, the BOMs and runs that use that
+          revision, and the build check. Do this when it was made to Rev {view.letter ?? '?'} but matches the other revision exactly (the design didn’t change, or the two are
+          interchangeable). Its history keeps the change and your reason.
+        </div>
+        {#if revs.length}
+          <label>Change to
+            <select bind:value={toRev} required>
+              <option value="" disabled>Choose a revision</option>
+              {#each revs as r (r.id)}<option value={r.id}>Rev {r.letter} · {r.ipn}{r.superseded_by ? '' : ' (latest)'}</option>{/each}
+            </select>
+          </label>
+          <label>Why it’s the same <input bind:value={reason} maxlength="2000" required placeholder="e.g. Rev C only changed its drawing notes" /></label>
+        {:else if !error}
+          <p class="small muted">Its part has no other locked revision to change to.</p>
+        {/if}
+      {/if}
       {#if op === 'used-up-in-run'}
         <p data-testid="used-up-note">The run that fitted it into {view.installed_chain?.[0] ? itemName(view.installed_chain[0]) : 'what it’s in'} used it up instead: it comes out of there and is used up in that run, so what the run made still traces back to it. This can’t be undone.</p>
         <label>Note (optional) <input bind:value={reason} maxlength="2000" /></label>
@@ -241,7 +273,7 @@
       {#if error}<p class="error" role="alert">{error}</p>{/if}
       <div class="row dialog-actions">
         <button type="button" class="button" onclick={() => (open = false)}>Cancel</button>
-        <button class="button primary" disabled={!connection.online || busy || ((op === 'move' || op === 'uninstall') && !to) || (op === 'install' && !parent) || (askRun && (inRun === null || (inRun && !forRun)))}>{connection.online ? TITLES[op] : 'Needs a connection'}</button>
+        <button class="button primary" disabled={!connection.online || busy || ((op === 'move' || op === 'uninstall') && !to) || (op === 'install' && !parent) || (op === 'revision' && (!toRev || !reason.trim())) || (askRun && (inRun === null || (inRun && !forRun)))}>{connection.online ? TITLES[op] : 'Needs a connection'}</button>
       </div>
     </form>
   {/if}

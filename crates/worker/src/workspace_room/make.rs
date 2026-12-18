@@ -238,6 +238,8 @@ struct Derived {
     problems: Vec<String>,
     /// Shown, never blocking: "Makes a superseded revision".
     notes: Vec<String>,
+    /// MAKE-14: each line of a superseded revision, and the latest locked one to bump it to.
+    stale: Vec<Value>,
 }
 
 fn qty_of(l: &MakeLine) -> Qty {
@@ -303,6 +305,7 @@ impl WorkspaceRoom {
     fn derive(&self, spec: &MakeSpec, verification_inputs: &[String]) -> Result<Derived> {
         let mut problems = Vec::new();
         let mut notes = Vec::new();
+        let mut stale = Vec::new();
         let ids: Vec<String> = spec.lines().map(|l| l.part_id.clone()).collect();
         let (cat, parts) = self.catalog_for(vec![], &ids)?;
         let name = |id: &str| parts.get(id).map_or_else(|| id.to_string(), |p| p.name.clone());
@@ -323,7 +326,16 @@ impl WorkspaceRoom {
                         None => problems.push(format!("{} has no such revision.", p.name)),
                         Some(rev) if !rev.locked => problems.push(format!("Rev {} of {} is a draft: lock it first.", rev.letter, p.name)),
                         Some(rev) => {
-                            if p.latest_locked().is_some_and(|x| x.id != rev.id) {
+                            if let Some(latest) = p.latest_locked().filter(|x| x.id != rev.id) {
+                                stale.push(json!({
+                                    "list": verb,
+                                    "part_id": p.id,
+                                    "name": p.name,
+                                    "from": rev.letter,
+                                    "to": latest.letter,
+                                    "to_revision_id": latest.id,
+                                    "to_ipn": latest.ipn,
+                                }));
                                 notes.push(format!(
                                     "{} a superseded revision: {} Rev {}.",
                                     if verb == "makes" { "Makes" } else { "Uses" },
@@ -412,7 +424,7 @@ impl WorkspaceRoom {
                 problems.push(format!("A check picks stock for {}, which this procedure doesn't use.", name(v)));
             }
         }
-        Ok(Derived { parts, outputs, inputs, problems, notes })
+        Ok(Derived { parts, outputs, inputs, problems, notes, stale })
     }
 
     fn part_line(&self, parts: &BTreeMap<String, Part>, part_id: &str, rev: Option<&str>) -> Value {
@@ -470,7 +482,7 @@ impl WorkspaceRoom {
             v["split"] = json!(i.split);
             inputs.push(v);
         }
-        Ok(json!({ "outputs": outputs, "inputs": inputs, "problems": d.problems, "notes": d.notes }))
+        Ok(json!({ "outputs": outputs, "inputs": inputs, "problems": d.problems, "notes": d.notes, "stale": d.stale }))
     }
 
     fn installed_count(&self, part_id: &str, rev: Option<&str>) -> Result<Qty> {

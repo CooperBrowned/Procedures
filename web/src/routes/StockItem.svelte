@@ -155,6 +155,8 @@
               { label: 'Install into…', onselect: () => (op = 'install'), hidden: it!.tracking !== 'serial' || it!.status !== 'ok' },
               { label: 'Mark damaged…', onselect: () => (op = 'damaged'), hidden: it!.status === 'damaged' },
               { label: 'Mark OK', onselect: () => (op = 'ok'), hidden: it!.status !== 'damaged' },
+              { label: 'Open part', onselect: () => detail!.part && router.go(`/w/${id}/parts/${detail!.part.id}`), hidden: !detail!.part },
+              { label: 'Change revision…', onselect: () => (op = 'revision'), hidden: !detail!.letter },
               { label: 'Scrap…', onselect: () => (op = 'scrap') },
             ]}
             />
@@ -218,7 +220,13 @@
         {:else if it.status === 'consumed'}Used up
         {:else}—{/if}
       </dd>
-      {#if detail.letter}<dt>Revision</dt><dd>Rev {detail.letter}</dd>{/if}
+      {#if detail.part}
+        <dt>Part</dt>
+        <dd data-testid="item-part">
+          <a href={`/w/${id}/parts/${detail.part.id}`} onclick={navigate}>{detail.part.name}</a>{#if detail.letter}{' · '}Rev {detail.letter}{/if}
+          {#if canEdit && detail.letter && (it.status === 'ok' || it.status === 'damaged' || it.status === 'installed')}<button class="button small inline-edit" onclick={() => (op = 'revision')}>Change revision</button>{/if}
+        </dd>
+      {/if}
       {#if it.status !== 'consumed' && it.status !== 'scrapped' && !raw}
         <!-- STK-16: when this part revision (all of it, not just this item) runs out. -->
         <dt>Runs out</dt>

@@ -58,10 +58,12 @@ test('bom_11 split a section into a tube and flaps, and choose fitted or used up
   // BOM-10: a serial part on the tube's BOM is fitted until it's set to used up.
   await page.goto(`/w/${ws}/parts/${tube.id}`);
   await addSection();
-  const fit = page.getByLabel('How Airbrake section goes into this part');
-  await expect(fit).toHaveValue('fitted');
-  await fit.selectOption('used');
-  await expect(fit).toHaveValue('used');
+  const fit = page.getByRole('group', { name: 'How Airbrake section goes in' });
+  await expect(fit.getByRole('button', { name: 'Fitted' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('fit-hint').first()).toHaveText('Stays in it, and can be removed later.');
+  await fit.getByRole('button', { name: 'Used up' }).click();
+  await expect(fit.getByRole('button', { name: 'Used up' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('fit-hint').first()).toHaveText('Becomes this part: it can’t come out again.');
   await shot(page, '60-bom-used-up');
   // BOM-11: then split: the tube is the one piece of the section with 60% of it.
   await page.getByRole('button', { name: 'More for Airbrake section' }).click();
@@ -92,6 +94,8 @@ test('bom_11 split a section into a tube and flaps, and choose fitted or used up
   await expect(page.locator('.bom-table tbody tr').first()).toContainText('1 gives 4');
   await expect(page.locator('.bom-table tbody tr').first()).toContainText('$10.00');
   await page.getByRole('button', { name: 'Done editing' }).click();
+  // Read-only, it still says the section is used up.
+  await expect(page.locator('.bom-table tbody tr').first().getByTestId('fit-mode')).toHaveText('Used up');
   await shot(page, '63-bom-split-line', true);
   expect(await noSideScroll(page)).toBe(true);
   await page.getByText('Can we build it?').click();
@@ -145,14 +149,69 @@ test('bom_10 a procedure can fit what its BOM uses up', async ({ page }) => {
   await page.getByText('Parts', { exact: true }).click();
   await page.getByLabel('Add something it makes').fill('tube');
   await page.getByRole('option', { name: /Airbrake tube/ }).click();
-  const how = page.getByLabel('How Airbrake section goes in');
-  await expect(how).toHaveValue('used');
-  await expect(how.locator('option:checked')).toHaveText('Used up (as its BOM says)');
-  await how.selectOption('fitted');
-  await expect(how).toHaveValue('fitted');
+  const how = page.getByRole('group', { name: 'How Airbrake section goes in' });
+  const hint = page.locator('.make-uses').getByTestId('fit-hint');
+  await expect(how.getByRole('button', { name: 'Used up' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(hint).toHaveText('As its BOM says.');
+  await how.getByRole('button', { name: 'Fitted' }).click();
+  await expect(how.getByRole('button', { name: 'Fitted' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(hint).toHaveText('Its BOM says used up: this procedure differs.');
   await expect(page.getByText('All changes saved')).toBeVisible();
   await shot(page, '66-procedure-fit-choice');
+  await axe(page);
   // Back to the BOM's way drops the choice.
-  await how.selectOption('used');
-  await expect(how).toHaveValue('used');
+  await how.getByRole('button', { name: 'Used up' }).click();
+  await expect(hint).toHaveText('As its BOM says.');
+
+  // MAKE-14: a newer revision of what it makes is locked: one tap bumps the procedure to it.
+  await expect(page.getByTestId('make-stale')).toHaveCount(0);
+  const revB = (await api(page, 'POST', inv(`parts/${tube.id}/revisions`), {})).body.part.revisions.at(-1);
+  await api(page, 'POST', inv(`parts/${tube.id}/revisions/${revB.id}/lock`));
+  await page.reload();
+  const stale = page.getByTestId('make-stale');
+  await expect(stale).toContainText('A part this uses has a newer revision');
+  await expect(stale).toContainText('Airbrake tube: Rev A → Rev B');
+  await shot(page, '67-procedure-bump-latest');
+  expect(await noSideScroll(page)).toBe(true);
+  await stale.getByRole('button', { name: 'Bump all to latest' }).click();
+  await expect(stale).toHaveCount(0);
+  await expect(page.getByText('All changes saved')).toBeVisible();
+  await page.reload();
+  await expect(page.getByTestId('make-stale')).toHaveCount(0);
+});
+
+test('stk_18 open the part, and change a stock item to an interchangeable revision', async ({ page }) => {
+  await page.goto('/');
+  const email = `rev-${test.info().project.name}-${Date.now()}@example.test`;
+  expect(await page.evaluate(async (email) => (await fetch('/auth/test-login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, name: 'Sam' }) })).status, email)).toBe(200);
+  const ws = (await api(page, 'POST', '/api/workspaces', { name: 'Rev shop' })).body.id as string;
+  const inv = (p: string) => `/api/workspaces/${ws}/inv/${p}`;
+  await api(page, 'PUT', inv('tree'), { level_widths: [1, 2], categories: [{ id: 'm', parent_id: null, code: 'M', name: 'Mechanical' }, { id: 'm-ab', parent_id: 'm', code: 'AB', name: 'Airbrakes' }] });
+  const tube = (await api(page, 'POST', inv('parts'), { kind: 'designed', name: 'Airbrake tube', category_id: 'm-ab', form: 'count', tracking: 'serial' })).body.part;
+  await api(page, 'POST', inv(`parts/${tube.id}/revisions/${tube.revisions[0].id}/lock`));
+  const item = (await api(page, 'POST', inv('stock'), { part_id: tube.id, qty: '1', location_id: 'root' })).body.items[0];
+  const revB = (await api(page, 'POST', inv(`parts/${tube.id}/revisions`), {})).body.part.revisions.at(-1);
+  await api(page, 'POST', inv(`parts/${tube.id}/revisions/${revB.id}/lock`));
+
+  await page.goto(`/w/${ws}/stock/${item.id}`);
+  const partRow = page.getByTestId('item-part');
+  await expect(partRow).toContainText('Airbrake tube · Rev A');
+  await expect(partRow.getByRole('link', { name: 'Airbrake tube' })).toHaveAttribute('href', `/w/${ws}/parts/${tube.id}`);
+  await page.getByRole('button', { name: 'More actions' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Open part' })).toBeVisible();
+  await page.getByRole('menuitem', { name: 'Change revision…' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByTestId('revision-warning')).toContainText('Only when nothing about it differs.');
+  const go = dialog.getByRole('button', { name: 'Change revision' });
+  await expect(go).toBeDisabled();
+  await dialog.getByLabel('Change to').selectOption({ label: `Rev B · ${revB.ipn} (latest)` });
+  await dialog.getByLabel('Why it’s the same').fill('Rev B only changed the drawing notes');
+  await shot(page, '70-change-revision');
+  await axe(page);
+  await go.click();
+  await expect(dialog).toHaveCount(0);
+  await expect(partRow).toContainText('Airbrake tube · Rev B');
+  await expect(page.getByTestId('item-code')).toContainText(revB.ipn);
+  await shot(page, '71-changed-revision', true);
+  expect(await noSideScroll(page)).toBe(true);
 });

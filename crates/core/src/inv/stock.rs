@@ -321,6 +321,13 @@ pub enum StockOp {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         kept: Option<NewPiece>,
     },
+    /// STK-18: the item is another revision of its part, which it's interchangeable with (the
+    /// caller checks the revision is the part's, and locked). A reason is required.
+    SetRevision {
+        item_id: String,
+        revision_id: String,
+        reason: String,
+    },
 }
 
 /// A new piece of a lot (LT3-2), made by a cut.
@@ -345,6 +352,7 @@ impl StockOp {
             StockOp::Install { .. } => "install",
             StockOp::Uninstall { .. } => "uninstall",
             StockOp::Cut { .. } => "cut",
+            StockOp::SetRevision { .. } => "set_revision",
         }
     }
 
@@ -355,6 +363,7 @@ impl StockOp {
             StockOp::AddTo { item_id, .. }
             | StockOp::Adjust { item_id, .. }
             | StockOp::SetStatus { item_id, .. }
+            | StockOp::SetRevision { item_id, .. }
             | StockOp::UseUp { item_id, .. }
             | StockOp::Return { item_id, .. }
             | StockOp::Uninstall { item_id, .. } => vec![item_id],
@@ -385,6 +394,8 @@ pub enum StockError {
     MissingIdentity,
     #[error("this can't be done to an item that is {0:?}")]
     WrongStatus(Status),
+    #[error("choose another revision of a designed part")]
+    SameRevision,
     #[error("only untracked items can be merged")]
     NotUntracked,
     #[error("those items are different parts")]
@@ -630,6 +641,19 @@ impl StockState {
                 part.qty = *qty;
                 self.get_mut(item_id)?.qty = left;
                 self.items.insert(new_item_id.clone(), part);
+            }
+            StockOp::SetRevision { item_id, revision_id, reason } => {
+                if !reason_ok(Some(reason)) {
+                    return Err(StockError::NeedReason);
+                }
+                let it = self.get_mut(item_id)?;
+                if !matches!(it.status, Status::Ok | Status::Damaged | Status::Installed) {
+                    return Err(StockError::WrongStatus(it.status));
+                }
+                if it.revision_id.is_none() || it.revision_id.as_deref() == Some(revision_id) {
+                    return Err(StockError::SameRevision);
+                }
+                it.revision_id = Some(revision_id.clone());
             }
             StockOp::SetStatus { item_id, status, reason } => {
                 let it = self.get_mut(item_id)?;
@@ -1192,5 +1216,19 @@ pub(crate) mod tests {
             *used_for = Some(UsedFor::Run("r".into()));
         }
         assert!(matches!(apply_batch(&s, &[run]).unwrap_err().1, StockError::Raw(_)));
+    }
+
+    #[test]
+    fn stk_18_set_revision_needs_a_reason_and_another_revision() {
+        let mut tube = item("t", "p-tube", Tracking::Serial, "1");
+        tube.serial = Some("SN1".into());
+        tube.revision_id = Some("ra".into());
+        let s = state(vec![tube, item("bolt", "p-bolt", Tracking::None, "5")]);
+        let set = |id: &str, rev: &str, why: &str| StockOp::SetRevision { item_id: id.into(), revision_id: rev.into(), reason: why.into() };
+        assert_eq!(apply_batch(&s, &[set("t", "rb", " ")]).unwrap_err().1, StockError::NeedReason);
+        assert_eq!(apply_batch(&s, &[set("t", "ra", "same")]).unwrap_err().1, StockError::SameRevision);
+        assert_eq!(apply_batch(&s, &[set("bolt", "rb", "same")]).unwrap_err().1, StockError::SameRevision);
+        let after = apply_batch(&s, &[set("t", "rb", "only the drawing notes changed")]).unwrap();
+        assert_eq!(after.get("t").unwrap().revision_id.as_deref(), Some("rb"));
     }
 }

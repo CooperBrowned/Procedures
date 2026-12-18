@@ -5971,12 +5971,21 @@ input.short {
 
 /* BOM-10/11: how a serial line goes in, and the split form in a line's details. */
 .fit-choice {
-  display: block;
-  margin-top: 0.25rem;
-  max-width: 100%;
-  font-size: 0.85rem;
-  padding: 0.2rem 0.4rem;
-  min-height: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 4px;
+}
+.seg-small .seg-btn {
+  min-width: 0;
+  min-height: 32px;
+  padding: 0 12px;
+}
+@media (pointer: coarse) {
+  .seg-small .seg-btn {
+    min-height: 40px;
+  }
 }
 .split-form {
   border: 1px solid var(--border, #d8dbe0);

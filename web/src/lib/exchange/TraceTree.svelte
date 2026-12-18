@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { itemName, type BatchRecord, type GenNode, type ItemView, type TraceNode } from '../inventory/api';
+  import { itemName, STATUS_LABEL, type BatchRecord, type GenNode, type ItemView, type TraceNode } from '../inventory/api';
   import { navigate } from '../router.svelte';
   import TraceTree from './TraceTree.svelte';
 
@@ -12,7 +12,9 @@
 
 {#snippet item(v: ItemView)}
   <a href={`/w/${workspaceId}/stock/${v.item.id}`} onclick={navigate}>{itemName(v)}</a>
-  <span class="small muted"><span class="mono">{v.ipn}</span> · {v.item.qty} {v.unit ?? ''}{v.item.status !== 'ok' ? ` · ${v.item.status}` : ''}</span>
+  <!-- What's left only while it's in stock (and a serial item is always one); otherwise what became of it. -->
+  {@const inStock = v.item.status === 'ok' || v.item.status === 'damaged'}
+  <span class="small muted"><span class="mono">{v.ipn}</span>{#if inStock && v.item.tracking !== 'serial'} · {v.item.qty} {v.unit ?? ''} left{/if}{#if v.item.status !== 'ok'} · {STATUS_LABEL[v.item.status]}{/if}</span>
 {/snippet}
 
 {#snippet batch(b: BatchRecord)}
@@ -32,7 +34,7 @@
       {#if g.consumed?.length}
         <ul class="trace-list">
           {#each g.consumed as c (c.node.item.id)}
-            <li><span class="small">{c.qty} {c.node.unit ?? ''} of</span> <TraceTree node={c.node} {workspaceId} {mode} /></li>
+            <li>{#if c.node.item.tracking !== 'serial'}<span class="small">{c.qty} {c.node.unit ?? ''} of</span> {/if}<TraceTree node={c.node} {workspaceId} {mode} /></li>
           {/each}
         </ul>
       {/if}
