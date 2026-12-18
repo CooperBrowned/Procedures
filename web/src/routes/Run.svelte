@@ -758,7 +758,9 @@
       <div class="action-row">
         <button class="button" disabled={index <= 0} onclick={() => go(nodes[index - 1]?.node.id)} aria-label="Previous step">‹ <span class="hide-narrow">Previous</span></button>
         <button class="button show-narrow" onclick={() => (stepsOpen = true)}>Steps</button>
-        <span class="grow"></span>
+        <!-- The step's own actions take the middle, however many there are, so Previous, Steps
+             and Next never move when a step is completed (here or by someone else). -->
+        <div class="action-main">
         {#if canAct && run.remaining.length === 0}
           <!-- Everything is resolved: finishing the run is the next thing to do. -->
           {#if current && resolved(current.node.id)}<button class="button" disabled={busy} onclick={undo}>Undo</button>{/if}
@@ -771,7 +773,7 @@
             <button class="button primary" disabled={busy || currentBlockers.length > 0} onclick={complete} aria-describedby={currentBlockers.length ? 'blockers-note' : undefined}>Complete</button>
           {/if}
         {/if}
-        <span class="grow"></span>
+        </div>
         <button class="button" disabled={index >= nodes.length - 1} onclick={() => go(nodes[index + 1]?.node.id)} aria-label="Next step"><span class="hide-narrow">Next</span> ›</button>
       </div>
     </div>

@@ -4324,6 +4324,14 @@ main:has(> .run-page) {
   gap: 8px;
 }
 
+.action-main {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  justify-content: center;
+  gap: inherit;
+}
+
 .action-bar .button.primary {
   min-width: 140px;
 }
@@ -4334,9 +4342,6 @@ main:has(> .run-page) {
     gap: 6px;
   }
 
-  .action-row > .grow {
-    display: none;
-  }
 
   .action-bar .button.primary {
     flex: 1 1 auto;

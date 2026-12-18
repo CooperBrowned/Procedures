@@ -76,17 +76,30 @@ test('ui_01 write, lock and run a procedure', async ({ page }) => {
   await page.getByRole('button', { name: 'Comment', exact: true }).click();
   await expect(page.locator('.comment').filter({ hasText: 'O-ring was dry' })).toBeVisible();
 
+  // UI-02: the bar's step buttons stay put whatever the middle holds (Skip and Complete, Undo,
+  // Complete run or nothing), so a step someone else completes doesn't move them under a tap.
+  const where = async () => {
+    const at = async (name: string) => (await bar.getByRole('button', { name }).boundingBox())!;
+    const [prev, next] = [await at('Previous step'), await at('Next step')];
+    return [Math.round(prev.x), Math.round(next.x), Math.round(next.y)];
+  };
+  const before = await where();
+
   // Step 1: tick, complete. Step 2: type a value and complete straight away (it's sent first).
   await page.getByRole('checkbox', { name: /Seal intact/ }).click();
   await bar.getByRole('button', { name: 'Complete', exact: true }).click();
   await expect(page.getByRole('heading', { name: /Record pressure/ })).toBeVisible();
   await page.getByLabel(/Pressure/).fill('42');
   await bar.getByRole('button', { name: 'Complete', exact: true }).click();
+  await expect(bar.getByRole('button', { name: 'Complete run' })).toBeVisible();
+  expect(await where()).toEqual(before);
 
   // Everything done: Complete run is right there at the bottom.
   await bar.getByRole('button', { name: 'Complete run' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Complete run' }).click();
   await expect(page.getByRole('status').filter({ hasText: /Completed by .* read-only/ })).toBeVisible();
+  await expect(bar.getByRole('button', { name: 'Complete run' })).toHaveCount(0);
+  expect(await where()).toEqual(before);
 
   // Rev B: the step shows what was said about it in the run.
   await page.goto(procedurePath);

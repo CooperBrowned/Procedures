@@ -304,7 +304,7 @@ Late events are compared to the run's completion event using HLC.
 ## 14. UI, mobile & accessibility (`UI`)
 
 - **UI-01** Every feature in this document SHALL be fully usable on phones (≥ 360 px wide) and desktop. There is no feature that requires desktop.
-- **UI-02** Touch targets SHALL be ≥ 44×44 px. The run page SHALL be operable one-handed (primary actions reachable at the bottom on mobile).
+- **UI-02** Touch targets SHALL be ≥ 44×44 px. The run page SHALL be operable one-handed (primary actions reachable at the bottom on mobile). *(Amended 2026-12-18:)* the bar's Previous, Steps and Next buttons SHALL keep their place whatever the step's own actions are (Skip and Complete, Undo, Complete run or none), so a step completed by someone else doesn't move them under a tap.
 - **UI-03** The run page SHALL keep the progress bar, sync state, and the current node's primary action visible while scrolling on mobile.
 - **UI-04** Light and dark modes SHALL be supported, following the system setting with a manual override.
 - **UI-05** The app SHALL meet WCAG 2.1 AA for contrast, keyboard operability on desktop, and screen-reader labels on all controls.
