@@ -45,6 +45,9 @@
   const it = $derived(view.item);
   const serial = $derived(it.tracking === 'serial');
   const u = $derived(view.unit ?? 'ea');
+  // RAW-05: a raw item's quantity is a count of whole pieces, so it's asked as how many.
+  const raw = $derived(!!it.size);
+  const pieces = (q: string) => `${q} piece${q === '1' ? '' : 's'}`;
   // RAW-18: a container (a liquid's, a flight-critical spool) can be counted by putting it on the
   // scale whole: the server takes off its empty weight, which can be set here if it has none.
   const container = $derived(!!view.part && hasContainers(view.part));
@@ -169,7 +172,7 @@
   }
 </script>
 
-<Dialog bind:open title={op ? `${TITLES[op]}: ${itemName(view)}` : ''}>
+<Dialog bind:open title={op ? `${op === 'use-up' && raw ? 'Use whole' : TITLES[op]}: ${itemName(view)}` : ''}>
   {#if op}
     <form class="stack" onsubmit={submit}>
       {#if askRun}
@@ -201,8 +204,12 @@
       {#if (op === 'move' || op === 'split' || op === 'use-up' || (op === 'adjust' && !byWeight)) && !serial}
         <div class="row">
           <label class="grow">
-            {op === 'adjust' ? 'Counted quantity' : op === 'move' ? 'How much (blank: all of it)' : op === 'split' ? 'How much to split off' : 'How much was used'}
-            <input bind:value={qty} inputmode="decimal" required={op !== 'move'} />
+            {#if raw}
+              {op === 'adjust' ? 'Counted pieces' : op === 'move' ? 'How many (blank: all of them)' : op === 'split' ? 'How many to split off' : 'How many were used whole'}
+            {:else}
+              {op === 'adjust' ? 'Counted quantity' : op === 'move' ? 'How much (blank: all of it)' : op === 'split' ? 'How much to split off' : 'How much was used'}
+            {/if}
+            <input bind:value={qty} inputmode={raw ? 'numeric' : 'decimal'} required={op !== 'move'} />
           </label>
           <!-- Counted parts can be entered by weight (g) when the part has a unit mass; the server converts. -->
           <!-- Filled in, so it doesn't read as a box to fill: counted parts can switch to grams. -->
@@ -213,9 +220,9 @@
           {/if}
         </div>
         <div class="row wrap">
-          <p class="small muted grow">{op === 'adjust' ? 'The record says' : 'There’s'} {amountText(it.qty, u, view.part)} in this item.</p>
+          <p class="small muted grow">{#if raw}{op === 'adjust' ? 'The record says' : it.qty === '1' ? 'There’s' : 'There are'} {pieces(it.qty)} in this item.{:else}{op === 'adjust' ? 'The record says' : 'There’s'} {amountText(it.qty, u, view.part)} in this item.{/if}</p>
           {#if op === 'use-up' || op === 'move' || op === 'split'}
-            <div class="pick-chips"><button type="button" class="pick-chip" aria-pressed={qty === it.qty && unit === u} onclick={() => ((qty = it.qty), (unit = u))}>All of it</button></div>
+            <div class="pick-chips"><button type="button" class="pick-chip" aria-pressed={qty === it.qty && unit === u} onclick={() => ((qty = it.qty), (unit = u))}>{raw ? (it.qty === '1' ? 'The piece' : `All ${it.qty}`) : 'All of it'}</button></div>
           {/if}
         </div>
       {/if}
@@ -273,7 +280,7 @@
       {#if error}<p class="error" role="alert">{error}</p>{/if}
       <div class="row dialog-actions">
         <button type="button" class="button" onclick={() => (open = false)}>Cancel</button>
-        <button class="button primary" disabled={!connection.online || busy || ((op === 'move' || op === 'uninstall') && !to) || (op === 'install' && !parent) || (op === 'revision' && (!toRev || !reason.trim())) || (askRun && (inRun === null || (inRun && !forRun)))}>{connection.online ? TITLES[op] : 'Needs a connection'}</button>
+        <button class="button primary" disabled={!connection.online || busy || ((op === 'move' || op === 'uninstall') && !to) || (op === 'install' && !parent) || (op === 'revision' && (!toRev || !reason.trim())) || (askRun && (inRun === null || (inRun && !forRun)))}>{connection.online ? (op === 'use-up' && raw ? 'Use whole' : TITLES[op]) : 'Needs a connection'}</button>
       </div>
     </form>
   {/if}

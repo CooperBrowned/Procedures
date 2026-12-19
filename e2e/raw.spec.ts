@@ -109,6 +109,18 @@ test('raw_01 raw material: shape, sizes in inches, a cut with its drawing, the o
   await expect(page.getByTestId('item-code')).toHaveText(/^M00001 · \d\dMAL · LT1$/);
   await shot(page, '05-stock-item', true);
 
+  // Using raw stock whole asks how many pieces, not how much.
+  await page.getByRole('button', { name: 'Use whole', exact: true }).click();
+  const whole = page.getByRole('dialog');
+  await expect(whole.getByRole('heading')).toHaveText(/^Use whole: /);
+  await expect(whole.getByLabel('How many were used whole')).toBeVisible();
+  await expect(whole).toContainText('There are 3 pieces in this item.');
+  await expect(whole.getByRole('button', { name: 'All 3' })).toBeVisible();
+  await expect(whole.getByRole('button', { name: 'Use whole', exact: true })).toBeVisible();
+  await shot(page, '05b-use-whole');
+  await whole.getByRole('button', { name: 'Close' }).click();
+  await expect(whole).toHaveCount(0);
+
   // Cut 4 in off one: a bar is cut across, so it's one length; the drawing shows used, left
   // and the cut, with sizes; the dialog says the piece cut off is used.
   const lotUrl = page.url();
